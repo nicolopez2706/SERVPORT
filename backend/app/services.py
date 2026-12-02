@@ -1001,8 +1001,9 @@ def links_repair(user, dry_run=True):
 
 
 def people(user):
-    """Correo -> nombre, para mostrar nombres en vez de correos. Lo puede ver cualquier usuario."""
-    require(user, "view")
+    """Correo -> nombre, para mostrar nombres en vez de correos. Lo puede ver cualquier usuario (de cualquier módulo)."""
+    if not (can(user["role"], "view") or can(user["role"], "crono")):
+        require(user, "view")
     con = connect()
     try:
         return {r["email"]: r["name"] for r in con.execute("SELECT email,name FROM users")}

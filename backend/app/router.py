@@ -3,10 +3,17 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import assistant, engine, events, magnus, services
+from . import assistant, cronos, engine, events, magnus, services
 from .config import settings
-from .permissions import PERMS, PermissionDenied, require
+from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
+
+
+def _id(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        raise ValueError("Falta elegir a qué corresponde (identificador inválido).")
 
 
 class HttpError(Exception):
@@ -35,13 +42,19 @@ def _health(u, m, q, b):
             "data_dir": str(settings.data_dir), "libreoffice": exe, "read_only": settings.read_only, "n8n": {"configured": bool(settings.n8n_url), "secret": bool(settings.n8n_secret)}, "formatos": sorted(engine.EXTS)}
 
 
+def _me(u, m, q, b):
+    perms = _perms(u)
+    return {"user": u, "perms": perms, "read_only": settings.read_only, "roles": ROLES,
+            "warnings": engine.system_warnings(settings.docs_root, wait=False) if "view" in perms else []}
+
+
 PUBLIC = {("POST", "/api/login")}
 # Con la clave inicial o restablecida solo se puede ver quien es y cambiarla; todo lo demas se habilita al cambiarla.
 SOLO_CAMBIAR_CLAVE = {("GET", "/api/me"), ("POST", "/api/me/password")}
 
 ROUTES = [
     ("POST", r"/api/login", _login),
-    ("GET", r"/api/me", lambda u, m, q, b: {"user": u, "perms": _perms(u), "read_only": settings.read_only, "warnings": engine.system_warnings(settings.docs_root, wait=False) if _perms(u) else []}),
+    ("GET", r"/api/me", _me),
     ("POST", r"/api/me/password", lambda u, m, q, b: services.change_password(u, b.get("current", ""), b.get("new", ""))),
     ("GET", r"/api/health", _health),
     ("POST", r"/api/events/test", lambda u, m, q, b: (require(u, "admin"), events.send_test(u["email"]))[1]),
@@ -82,6 +95,36 @@ ROUTES = [
     ("POST", r"/api/users/([^/]+)/reset", lambda u, m, q, b: services.reset_password(u, m[0], b.get("password", ""), bool(b.get("force_change")))),
     ("DELETE", r"/api/users/([^/]+)", lambda u, m, q, b: services.delete_user(u, m[0])),
     ("PATCH", r"/api/users/([^/]+)", lambda u, m, q, b: services.set_role(u, m[0], b.get("role"), b.get("active")) or {"ok": True}),
+    # ---------------- Cronos: grupos, proyectos, tareas y tiempos
+    ("GET", r"/api/crono/resumen", lambda u, m, q, b: cronos.resumen(u)),
+    ("GET", r"/api/crono/opciones", lambda u, m, q, b: cronos.opciones(u)),
+    ("GET", r"/api/crono/grupos", lambda u, m, q, b: cronos.listar_grupos(u, q.get("archivados") in ("1", "true"))),
+    ("POST", r"/api/crono/grupos", lambda u, m, q, b: cronos.crear_grupo(u, b.get("nombre"), b.get("descripcion", ""))),
+    ("GET", r"/api/crono/grupos/(\d+)", lambda u, m, q, b: cronos.obtener_grupo(u, int(m[0]))),
+    ("PATCH", r"/api/crono/grupos/(\d+)", lambda u, m, q, b: cronos.editar_grupo(u, int(m[0]), b)),
+    ("POST", r"/api/crono/grupos/(\d+)/miembros", lambda u, m, q, b: cronos.agregar_miembro(u, int(m[0]), b.get("email"), bool(b.get("lider")))),
+    ("POST", r"/api/crono/grupos/(\d+)/miembros/quitar", lambda u, m, q, b: cronos.quitar_miembro(u, int(m[0]), b.get("email"))),
+    ("POST", r"/api/crono/proyectos", lambda u, m, q, b: cronos.crear_proyecto(u, _id(b.get("grupo_id")), b.get("nombre"), b.get("descripcion", ""), b.get("cliente", ""), b.get("vence"), b.get("tarifa"))),
+    ("GET", r"/api/crono/proyectos/(\d+)", lambda u, m, q, b: cronos.obtener_proyecto(u, int(m[0]))),
+    ("PATCH", r"/api/crono/proyectos/(\d+)", lambda u, m, q, b: cronos.editar_proyecto(u, int(m[0]), b)),
+    ("POST", r"/api/crono/tareas", lambda u, m, q, b: cronos.crear_tarea(u, _id(b.get("proyecto_id")), b.get("titulo"), b.get("descripcion", ""), b.get("responsable"), b.get("vence"), b.get("prioridad", "media"), b.get("estimado_h"))),
+    ("GET", r"/api/crono/tareas/(\d+)", lambda u, m, q, b: cronos.obtener_tarea(u, int(m[0]))),
+    ("PATCH", r"/api/crono/tareas/(\d+)", lambda u, m, q, b: cronos.editar_tarea(u, int(m[0]), b)),
+    ("POST", r"/api/crono/tareas/(\d+)/derivar", lambda u, m, q, b: cronos.derivar(u, int(m[0]), b.get("para"), b.get("nota", ""))),
+    ("POST", r"/api/crono/tareas/(\d+)/iniciar", lambda u, m, q, b: cronos.iniciar(u, int(m[0]))),
+    ("POST", r"/api/crono/pausar", lambda u, m, q, b: cronos.pausar(u)),
+    ("POST", r"/api/crono/detener", lambda u, m, q, b: cronos.detener_de(u, b.get("email"), b.get("motivo", ""))),
+    ("POST", r"/api/crono/registros", lambda u, m, q, b: cronos.cargar_registro(u, _id(b.get("tarea_id")), b.get("inicio"), b.get("fin"), b.get("nota", ""), b.get("motivo", ""), b.get("email"))),
+    ("PATCH", r"/api/crono/registros/(\d+)", lambda u, m, q, b: cronos.corregir_registro(u, int(m[0]), b)),
+    ("POST", r"/api/crono/registros/(\d+)/eliminar", lambda u, m, q, b: cronos.eliminar_registro(u, int(m[0]), b.get("motivo", ""))),
+    ("POST", r"/api/crono/registros/(\d+)/restaurar", lambda u, m, q, b: cronos.restaurar_registro(u, int(m[0]), b.get("motivo", ""))),
+    ("GET", r"/api/crono/equipo", lambda u, m, q, b: cronos.equipo(u)),
+    ("POST", r"/api/crono/valores", lambda u, m, q, b: cronos.cargar_valor(u, b.get("email"), b.get("valor"), b.get("desde"))),
+    ("GET", r"/api/crono/valores/([^/]+)", lambda u, m, q, b: cronos.historial_valores(u, m[0])),
+    ("POST", r"/api/crono/permisos", lambda u, m, q, b: cronos.dar_permiso(u, b.get("email"), b.get("activo", True) is not False, b.get("hasta"))),
+    ("GET", r"/api/crono/informe", lambda u, m, q, b: cronos.informe(u, q)),
+    ("GET", r"/api/crono/exportar", lambda u, m, q, b: cronos.exportar(u, q)),
+    ("GET", r"/api/crono/auditoria", lambda u, m, q, b: cronos.auditoria(u, q)),
 ]
 _COMPILED = [(meth, re.compile("^" + pat + "$"), fn) for meth, pat, fn in ROUTES]
 

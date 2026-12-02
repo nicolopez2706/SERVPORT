@@ -70,6 +70,107 @@ CREATE TABLE IF NOT EXISTS conv (
   by TEXT,
   at TEXT
 );
+
+-- ================= Cronos: grupos de trabajo, proyectos, tareas y tiempos =================
+CREATE TABLE IF NOT EXISTS cr_grupos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  descripcion TEXT NOT NULL DEFAULT '',
+  archivado INTEGER NOT NULL DEFAULT 0,
+  creado_por TEXT NOT NULL,
+  creado_en TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cr_miembros (
+  grupo_id INTEGER NOT NULL REFERENCES cr_grupos(id),
+  email TEXT NOT NULL,
+  lider INTEGER NOT NULL DEFAULT 0,
+  agregado_por TEXT NOT NULL,
+  agregado_en TEXT NOT NULL,
+  PRIMARY KEY (grupo_id, email)
+);
+CREATE TABLE IF NOT EXISTS cr_proyectos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  grupo_id INTEGER NOT NULL REFERENCES cr_grupos(id),
+  nombre TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  cliente TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'planificado',
+  vence TEXT,
+  tarifa REAL,
+  creado_por TEXT NOT NULL,
+  creado_en TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cr_tareas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL REFERENCES cr_proyectos(id),
+  titulo TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'pendiente',
+  prioridad TEXT NOT NULL DEFAULT 'media',
+  responsable TEXT,
+  vence TEXT,
+  estimado_h REAL,
+  creado_por TEXT NOT NULL,
+  creado_en TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cr_registros (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tarea_id INTEGER NOT NULL REFERENCES cr_tareas(id),
+  email TEXT NOT NULL,
+  inicio TEXT NOT NULL,
+  fin TEXT,
+  nota TEXT NOT NULL DEFAULT '',
+  origen TEXT NOT NULL DEFAULT 'cronometro',
+  editado INTEGER NOT NULL DEFAULT 0,
+  eliminado INTEGER NOT NULL DEFAULT 0,
+  creado_en TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_cr_reg_tarea ON cr_registros(tarea_id);
+CREATE INDEX IF NOT EXISTS ix_cr_reg_email ON cr_registros(email, inicio);
+-- una sola persona no puede tener dos cronómetros corriendo a la vez
+CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_corriendo ON cr_registros(email) WHERE fin IS NULL AND eliminado = 0;
+CREATE TABLE IF NOT EXISTS cr_derivaciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tarea_id INTEGER NOT NULL REFERENCES cr_tareas(id),
+  de TEXT,
+  para TEXT NOT NULL,
+  por TEXT NOT NULL,
+  en TEXT NOT NULL,
+  nota TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS cr_valores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  valor REAL NOT NULL,
+  desde TEXT NOT NULL,
+  cargado_por TEXT NOT NULL,
+  cargado_en TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_cr_valores ON cr_valores(email, desde);
+CREATE TABLE IF NOT EXISTS cr_permisos (
+  email TEXT PRIMARY KEY,
+  hasta TEXT,
+  otorgado_por TEXT NOT NULL,
+  otorgado_en TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cr_auditoria (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  en TEXT NOT NULL,
+  por TEXT NOT NULL,
+  accion TEXT NOT NULL,
+  entidad TEXT NOT NULL,
+  entidad_id INTEGER,
+  persona TEXT,
+  grupo_id INTEGER,
+  proyecto_id INTEGER,
+  tarea_id INTEGER,
+  antes TEXT,
+  despues TEXT,
+  motivo TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_cr_aud ON cr_auditoria(en);
 """
 
 

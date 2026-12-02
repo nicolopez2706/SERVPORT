@@ -1,7 +1,15 @@
-# Proyecto SERVELEC: automatización de códigos en documentación
+# INGENIA · Portal de Ingeniería de SERVELEC
 
-Portal y motor que cambian un código por otro (X → Y) en las planillas de documentación
-(`.ods`, `.xls`, `.xlsx`) con pedido, aprobación, respaldo, auditoría y posibilidad de revertir.
+Un solo portal con dos módulos:
+
+- **Códigos y documentación**: cambia un código por otro (X → Y) en las planillas de documentación (`.ods`, `.xls`,
+  `.xlsx`) con pedido, aprobación, respaldo, auditoría y posibilidad de revertir; arma y lee códigos con las reglas de
+  los instructivos I.FP02; revisiones, accesos directos y control contra Magnus.
+- **Cronos · tiempos y proyectos**: grupos de trabajo, proyectos, tareas con estados, cronómetro por tarea (pausar y
+  reanudar), derivación de tareas, valor hora, informes con filtros y exportación a Excel, y auditoría de cada corrección
+  de tiempos. Guía: `docs/CRONOS.md`.
+
+El área **«Colaborador»** entra solo a Cronos; las demás áreas ven los dos módulos.
 
 ## Qué hay en cada carpeta
 
@@ -10,7 +18,7 @@ Portal y motor que cambian un código por otro (X → Y) en las planillas de doc
 | `backend/` | Portal y motor (FastAPI + SQLite). Lógica en `app/`, pruebas en `tests/`. Ver `backend/README.md`. |
 | `scripts/` | `revisar_secretos.py` (frena claves antes de subir a GitHub), `windows\` (instalar, iniciar, abrir puerto, tareas programadas) y scripts de práctica anteriores al portal. |
 | `workflows/` | Flujos de n8n listos para importar (`portal-avisos.json`, `portal-limpieza-semanal.json`, `portal-magnus-semanal.json`). |
-| `docs/` | `INSTALACION_OFICINA.md` (instalar en la computadora de la oficina) y `GUIA_POR_AREA.md`. |
+| `docs/` | `INSTALACION_OFICINA.md` (instalar en la computadora de la oficina), `GUIA_POR_AREA.md` y `CRONOS.md` (módulo de tiempos y proyectos). |
 
 ## Arranque rápido (Windows, PowerShell, desde `backend`)
 
