@@ -138,8 +138,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server' };
-const TINT = { asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr' };
+const ICON = { asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server' };
+const TINT = { asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -197,7 +197,7 @@ function loginView(msg) {
 
 /* ====================== estructura ====================== */
 const NAV = [
-  ['Trabajo', [['inicio', 'Inicio'], ['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas']]],
+  ['Trabajo', [['inicio', 'Inicio'], ['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas']]],
   ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['auditoria', 'Auditoría', 'audit']]],
   ['Administración', [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin']]],
 ];
@@ -372,6 +372,38 @@ V.codigos = async (arg, q) => {
   <div style="overflow:auto"><table><thead><tr><th>Código</th><th>Descripción</th><th>Reemplazos posibles</th><th>Se usa en</th></tr></thead><tbody>${rows.map((c) => `<tr class="click" data-code="${esc(c.code)}"><td>${codeTag(c.code)}</td><td>${esc(c.desc)}${c.kind ? ` <span class="pill p-gray">${esc(c.kind)}</span>` : ''}</td><td>${c.alts.map(codeTag).join(' ')}</td><td class="small">${c.cells ? `${pl(c.cells, 'celda')}, ${pl(c.folders, 'carpeta')}` : '<span class="muted">solo catálogo</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
 };
 
+/* ---- reglas de codificación (instructivos I.FP02) ---- */
+const PART_TXT = { numero: 'Número', letra: 'Letra', letra_o_numero: 'Letra o número', version_gabinete: 'Letra (A… pesada, M… liviana)', potencia: 'kVA con K como coma (ej. 100K, 1K5, 0K5)', inductancia: '4 caracteres, M = coma en mH (ej. 01M3)' };
+function lecturaHtml(r) {
+  const st = r.valido ? '<span class="pill p-ok">Cumple la regla</span>' : (r.familia ? '<span class="pill p-bad">No cumple la regla</span>' : '<span class="pill p-gray">Sin regla</span>');
+  return `<div class="panel">${h2i('tag', r.codigo || 'Código')}<p>${st} ${r.nombre_familia ? esc(r.nombre_familia) : ''}${r.instructivo ? ` <span class="muted small">· instructivo ${esc(r.instructivo)}</span>` : ''}${r.en_catalogo || r.ya_existe ? ' <span class="pill p-pend">Ya existe</span>' : ''}</p>
+  ${r.descripcion ? `<div class="notice ok">${esc(r.descripcion)}${r.modelo_comercial ? `<div class="small">Modelo para la lista de materiales: <b class="mono">${esc(r.modelo_comercial)}</b></div>` : ''}</div>` : ''}
+  ${r.errores.map((e) => `<div class="notice bad">${esc(e)}</div>`).join('')}${r.avisos.map((a) => `<div class="notice">${esc(a)}</div>`).join('')}
+  ${r.formato && !r.valido ? `<p class="small muted">Formato: <span class="mono">${esc(r.formato)}</span></p>` : ''}
+  ${r.campos && r.campos.length ? `<table><thead><tr><th>Parte</th><th>Valor</th><th>Significa</th></tr></thead><tbody>${r.campos.map((c) => `<tr><td>${esc(c.campo)}</td><td class="mono">${esc(c.valor)}</td><td>${esc(c.significado)}</td></tr>`).join('')}</tbody></table>` : ''}
+  ${r.valido && !r.en_catalogo && !r.ya_existe && can('codegen') ? `<div class="acts"><button class="btn primary" data-act="altacod" data-code="${esc(r.codigo)}" data-desc="${esc(r.descripcion)}">${ic('sparkles')} Dar de alta en el catálogo</button></div>` : ''}</div>`;
+}
+function partesForm(fam) {
+  if (!fam) return '';
+  return `<p class="small muted">Formato: <span class="mono">${esc(fam.formato)}</span></p><div class="two">${fam.partes.map((p) => {
+    const ops = Object.entries(p.opciones || {});
+    const opt = p.clave === 'revision' ? '' : '';
+    const field = ops.length ? `<select id="cp_${p.clave}" name="${p.clave}"><option value="">—</option>${ops.map(([k, v]) => `<option value="${esc(k)}">${esc(k)} · ${esc(v)}</option>`).join('')}</select>`
+      : `<input id="cp_${p.clave}" name="${p.clave}" autocomplete="off" placeholder="${esc(PART_TXT[p.tipo] || '')}">`;
+    const hint = fam.id === 'TRAFO' && p.clave === 'crono' ? '<div class="hint">Dejalo vacío y el portal calcula el siguiente libre.</div>' : (p.clave === 'revision' ? '<div class="hint">Vacío = A (primera revisión).</div>' : '');
+    return `<div class="f"><label for="cp_${p.clave}">${esc(p.nombre)}</label>${field}${hint}${opt}</div>`;
+  }).join('')}</div>`;
+}
+V.armar = async (arg, q) => {
+  S.codfam = S.codfam || await api('GET', '/api/codificacion/familias');
+  const code = q.get('code') || '';
+  let lectura = '';
+  if (code) lectura = lecturaHtml(await api('POST', '/api/codificacion/leer', { code }));
+  return head('armar', 'Armar o leer un código', 'Usa las reglas de los instructivos de codificación de Ingeniería (I.FP02). Leé un código para ver qué significa cada parte, o armá uno nuevo a partir de sus características.') + `
+  <div class="panel">${h2i('search', 'Leer un código')}<form data-form="codleer" class="row2">${sbox('code', code, 'Ej.: RIT4H2MA-0110')}<button class="btn primary" type="submit">Leer</button></form></div>${lectura}
+  <div class="panel">${h2i('wrench', 'Armar un código nuevo')}<form data-form="codarmar"><div class="f"><label for="cfam">Familia</label><select id="cfam" name="familia" data-change="codfam" required><option value="">Elegí la familia…</option>${S.codfam.map((f) => `<option value="${f.id}">${esc(f.nombre)} (${esc(f.instructivo)})</option>`).join('')}</select></div><div id="cpartes"></div><div class="acts"><button class="btn primary" type="submit">${ic('wrench')} Armar</button></div></form></div><div id="codres"></div>`;
+};
+
 V.solicitudes = async () => {
   const list = await api('GET', '/api/requests');
   let h = head('solicitudes', 'Códigos que faltan', can('request') ? 'Si no encontrás un código o insumo, avisá acá. Le llega a Ingeniería para que lo genere o lo revise.' : 'Avisos de códigos que faltan, pedidos por Abastecimiento.');
@@ -537,13 +569,14 @@ document.addEventListener('click', (e) => {
     }
     if (a === 'resetpw') return modal(`${h2i('lock', 'Restablecer la clave')}<p>Se le va a poner una clave temporal nueva a <b>${esc(t.dataset.email)}</b> y tendrá que cambiarla al ingresar. La clave que tiene hoy no se puede ver: simplemente deja de servir. Si estaba bloqueada por intentos fallidos, también se desbloquea.</p><div class="acts"><button class="btn primary" data-act="doresetpw" data-email="${esc(t.dataset.email)}">${ic('lock')} Restablecer</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'deluser') return modal(`${h2i('alert', 'Eliminar usuario')}<p>Se va a eliminar a <b>${esc(t.dataset.name)}</b> (${esc(t.dataset.email)}). Ya no podrá ingresar y desaparece de esta lista. Sus pedidos y su historial se conservan, pero van a mostrar el correo en vez del nombre. <b>No se puede deshacer</b> (para volver a darlo de alta hay que crearlo de nuevo).</p><div class="acts"><button class="btn primary" data-act="dodeluser" data-email="${esc(t.dataset.email)}">${ic('alert')} Eliminar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    if (a === 'altacod') return genModal({ code: t.dataset.code, desc: t.dataset.desc, kind: 'producto' });
     if (a === 'dodeluser') { await api('DELETE', '/api/users/' + encodeURIComponent(t.dataset.email)); closeModal(); toast('Usuario eliminado'); S.names = null; return render(); }
     if (a === 'doresetpw') { const r = await api('POST', '/api/users/' + encodeURIComponent(t.dataset.email) + '/reset', {}); render(); return tempModal(t.dataset.email, r.temp); }
   });
 });
 
 function genModal(d) {
-  modal(`${h2i('sparkles', 'Generar código nuevo')}<form data-form="gen"><input type="hidden" name="request_id" value="${esc(d.request_id || '')}">${d.what ? `<div class="notice info">Aviso: ${esc(d.what)}</div>` : ''}<div class="f"><label for="gc">Código</label><input id="gc" name="code" required></div><div class="f"><label for="gd">Descripción</label><input id="gd" name="desc" required></div><div class="f"><label for="gk">Tipo</label><select id="gk" name="kind"><option value="insumo" ${d.kind === 'insumo' ? 'selected' : ''}>Insumo o materia prima</option><option value="producto" ${d.kind === 'producto' ? 'selected' : ''}>Producto armado</option></select></div><div class="f"><label for="ga">Códigos posibles (opcional)</label><input id="ga" name="alts" placeholder="Separados con coma"></div><div class="acts"><button class="btn primary" type="submit">${ic('sparkles')} Generar</button><button class="btn" type="button" data-act="mclose">Cancelar</button></div></form>`);
+  modal(`${h2i('sparkles', 'Generar código nuevo')}<form data-form="gen"><input type="hidden" name="request_id" value="${esc(d.request_id || '')}">${d.what ? `<div class="notice info">Aviso: ${esc(d.what)}</div>` : ''}<div class="f"><label for="gc">Código</label><input id="gc" name="code" value="${esc(d.code || '')}" required autocomplete="off"><div class="hint" id="gcregla"></div></div><div class="f"><label for="gd">Descripción</label><input id="gd" name="desc" value="${esc(d.desc || '')}" required></div><div class="f"><label for="gk">Tipo</label><select id="gk" name="kind"><option value="insumo" ${d.kind === 'insumo' ? 'selected' : ''}>Insumo o materia prima</option><option value="producto" ${d.kind === 'producto' ? 'selected' : ''}>Producto armado</option></select></div><div class="f"><label for="ga">Códigos posibles (opcional)</label><input id="ga" name="alts" placeholder="Separados con coma"></div><div class="acts"><button class="btn primary" type="submit">${ic('sparkles')} Generar</button><button class="btn" type="button" data-act="mclose">Cancelar</button></div></form>`);
 }
 
 async function codeModal(code) {
@@ -560,6 +593,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.pick !== undefined) { const o = window.__order; t.checked ? PICK[o.id].add(t.dataset.pick) : PICK[o.id].delete(t.dataset.pick); t.closest('.pickrow').classList.toggle('off', !t.checked); return pickCount(); }
+  if (t.dataset.change === 'codfam') { $('#cpartes').innerHTML = partesForm((S.codfam || []).find((f) => f.id === t.value)); return; }
   if (t.dataset.change === 'filtro') { location.hash = '#/pedidos' + (t.value ? '?estado=' + t.value : ''); return; }
   if (t.dataset.change === 'role') guard(async () => { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { role: t.value }); toast('Área cambiada'); });
 });
@@ -586,14 +620,26 @@ document.addEventListener('submit', (e) => {
       case 'chat': { const text = (d.message || '').trim(); if (!text) return; f.reset(); await chatAsk({ message: text }, text); const i = $('#chatin'); if (i) i.focus(); return; }
       case 'reemp': { const r = await api('POST', '/api/orders', { type: 'reemplazos', params: d }); toast('Pedido enviado a aprobación'); location.hash = '#/pedidos/' + r.id; return; }
       case 'histsearch': location.hash = '#/historial' + (d.q ? '?q=' + encodeURIComponent(d.q) : ''); return;
+      case 'codleer': location.hash = '#/armar?code=' + encodeURIComponent((d.code || '').trim()); return;
+      case 'codarmar': { const { familia, ...valores } = d; const r = await api('POST', '/api/codificacion/generar', { familia, valores }); $('#codres').innerHTML = lecturaHtml(r); $('#codres').scrollIntoView({ behavior: 'smooth' }); return; }
       case 'codesearch': location.hash = '#/codigos?q=' + encodeURIComponent(d.q); return;
       case 'search': location.hash = '#/buscar?q=' + encodeURIComponent(d.q); return;
       case 'req': await api('POST', '/api/requests', d); toast('Aviso enviado a Ingeniería'); return render();
-      case 'gen': await api('POST', '/api/codes', { ...d, request_id: d.request_id ? Number(d.request_id) : null }); closeModal(); toast('Código generado'); return render();
+      case 'gen': { const g = await api('POST', '/api/codes', { ...d, request_id: d.request_id ? Number(d.request_id) : null }); closeModal(); toast('Código generado'); if (g.regla && g.regla.familia && !g.regla.valido) toast('Ojo: ' + g.code + ' no cumple la regla de ' + g.regla.familia + '. ' + (g.regla.errores[0] || ''), true); return render(); }
       case 'chpw': { if (d.new !== d.again) throw new Error('Las dos claves nuevas no coinciden.'); const forced = S.user.must_change; await api('POST', '/api/me/password', { current: d.current, new: d.new }); closeModal(); toast('Clave cambiada'); if (forced) { S.user.must_change = false; render(); } return; }
       case 'newuser': { const r = await api('POST', '/api/users', { email: d.email, name: d.name, role: d.role, password: d.password, force_change: d.force === 'on' }); toast('Usuario creado'); S.names = null; S.user = null; await render(); return tempModal(d.email.trim().toLowerCase(), r.temp); }
     }
   });
+});
+
+// al escribir un código nuevo, mostrar si cumple la regla de codificación
+document.addEventListener('focusout', (e) => {
+  if (e.target.id !== 'gc' || !e.target.value.trim()) return;
+  api('POST', '/api/codificacion/leer', { code: e.target.value }).then((r) => {
+    const h = $('#gcregla'); if (!h) return;
+    h.innerHTML = r.valido ? `${ic('check-circle', 'sm')} ${esc(r.descripcion)}${r.en_catalogo ? ' · <b>ya existe</b>' : ''}` : (r.familia ? `<span style="color:var(--bad,#b42318)">${esc(r.errores[0] || 'No cumple la regla')}</span>` : esc(r.avisos[0] || ''));
+    if (r.valido && !$('#gd').value) $('#gd').value = r.descripcion;
+  }).catch(() => {});
 });
 
 // sugerir la conversión guardada al escribir los dos códigos
