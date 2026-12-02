@@ -210,6 +210,12 @@ def _grupos_de(con, u):
     return [r["grupo_id"] for r in con.execute("SELECT grupo_id FROM cr_miembros WHERE email=?", (u["email"],))]
 
 
+def _personas_crono(con):
+    """{correo: nombre} de las personas que pueden usar Cronos (activas; nunca el usuario de servicio de n8n)."""
+    return {r["email"]: r["name"] for r in con.execute("SELECT email, name, role FROM users WHERE active=1 ORDER BY name")
+            if r["role"] != SERVICE_ROLE and can(r["role"], "crono")}
+
+
 def _usuario_crono(con, email):
     r = con.execute("SELECT * FROM users WHERE email=?", (str(email or "").strip().lower(),)).fetchone()
     if not r or not r["active"]:
@@ -449,6 +455,7 @@ def obtener_grupo(u, gid):
             "SELECT * FROM cr_proyectos WHERE grupo_id=? ORDER BY CASE WHEN estado IN ('completado','cancelado') THEN 1 ELSE 0 END, "
             "COALESCE(vence,'9999'), id DESC", (gid,))]
         return {"id": g["id"], "nombre": g["nombre"], "descripcion": g["descripcion"], "archivado": bool(g["archivado"]),
+                "candidatos": [{"email": e, "nombre": n} for e, n in _personas_crono(con).items()],
                 "creado_por": nombres.get(g["creado_por"], g["creado_por"]), "creado_en": g["creado_en"],
                 "miembros": miembros, "proyectos": proyectos,
                 "puede_gestionar": es_admin(u) or _es_lider(con, gid, u["email"]), "admin": es_admin(u)}
@@ -1369,7 +1376,8 @@ def auditoria(u, f=None):
             if r["entidad"] == "valor_hora" and not ve_valores(u):
                 d["antes"] = d["despues"] = None               # el monto solo lo ven Gerencia y Sistemas
             out.append(d)
-        return {"desde": desde.isoformat(), "hasta": hasta.isoformat(), "filas": out, "entidades": _ENTIDADES}
+        return {"desde": desde.isoformat(), "hasta": hasta.isoformat(), "filas": out, "entidades": _ENTIDADES,
+                "personas": _personas_crono(con) if es_admin(u) else {}}
     finally:
         con.close()
 
@@ -1380,7 +1388,12 @@ def exportar(u, f):
     con total) y hoja «Detalle» (cada tiempo cargado). Devuelve {name, base64} (la pantalla lo baja como archivo)."""
     _req(u)
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.formatting.rule import DataBarRule
+    from openpyxl.styles import Alignment, Border, PatternFill, Side
+    from openpyxl.styles import Font as _Font
+
+    def Font(**kw):
+        return _Font(name="Calibri", **kw)
     from openpyxl.utils import get_column_letter
 
     f = _filtros(f)
@@ -1423,41 +1436,87 @@ def exportar(u, f):
 
         wb = Workbook()
         wb.remove(wb.active)
+        NAR_CLARO, CREMA, BORDE = "FDEBDD", "FFF8F3", "E5E7EB"
+        fino = Side(style="thin", color=BORDE)
 
-        def hoja(titulo, encabezado, cols, rows, totales, anchos):
-            ws = wb.create_sheet(titulo)
-            ws["A1"] = encabezado
-            ws["A1"].font = Font(bold=True, size=14, color="C2540A")
-            ws["A2"] = filtros_txt
-            ws["A3"] = generado
-            ws["A3"].font = Font(italic=True, color="62707B")
-            h0 = 5                                                   # fila de encabezados de la tabla
-            for j, (nom, _) in enumerate(cols, start=1):
+        def portada(ws, titulo, ncols):
+            """Franja naranja con el título, los filtros usados y quién lo generó."""
+            ws.sheet_view.showGridLines = False
+            ultima = get_column_letter(ncols)
+            for fila, texto, fuente, relleno, alto in [
+                    (1, titulo, Font(bold=True, size=16, color="FFFFFF"), NAR, 34),
+                    (2, filtros_txt, Font(size=11, color="3F4A54"), PatternFill("solid", fgColor=NAR_CLARO), 22),
+                    (3, generado, Font(italic=True, size=9, color="7A8691"), None, 18)]:
+                ws.merge_cells(f"A{fila}:{ultima}{fila}")
+                c = ws.cell(fila, 1, texto)
+                c.font, c.alignment = fuente, Alignment(vertical="center", indent=1)
+                if relleno:
+                    for j in range(1, ncols + 1):
+                        ws.cell(fila, j).fill = relleno
+                ws.row_dimensions[fila].height = alto
+            ws.page_setup.orientation = "landscape"
+            ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+            ws.sheet_properties.pageSetUpPr.fitToPage = True
+            ws.print_options.horizontalCentered = True
+
+        def tarjetas(ws, fila, datos):
+            """Recuadros con los totales: etiqueta chica arriba, número grande abajo."""
+            for j, (etiqueta, valor, fmt) in enumerate(datos, start=1):
+                e, v = ws.cell(fila, j, etiqueta.upper()), ws.cell(fila + 1, j, valor)
+                e.font, v.font = Font(size=8, bold=True, color="7A8691"), Font(size=14 if fmt == FMT_M else 16, bold=True, color="1F2A33")
+                e.alignment = v.alignment = Alignment(horizontal="center", vertical="center")
+                v.number_format = fmt
+                for c in (e, v):
+                    c.fill = PatternFill("solid", fgColor="F6F8FA")
+                e.border = Border(left=fino, right=fino, top=fino)
+                v.border = Border(left=fino, right=fino, bottom=fino)
+            ws.row_dimensions[fila].height, ws.row_dimensions[fila + 1].height = 18, 30
+
+        def tabla(ws, h0, cols, rows, totales, anchos, barra=None):
+            """Encabezado naranja, filas alternadas, total resaltado y filtros en el encabezado."""
+            for j, (nom, _, al) in enumerate(cols, start=1):
                 c = ws.cell(h0, j, nom)
-                c.font, c.fill, c.alignment = BLANCO, NAR, Alignment(vertical="center")
-            ws.row_dimensions[h0].height = 22
+                c.font, c.fill = BLANCO, NAR
+                c.alignment = Alignment(horizontal=al, vertical="center", wrap_text=True, indent=1 if al != "center" else 0)
+            ws.row_dimensions[h0].height = 26
             for i, row in enumerate(rows, start=h0 + 1):
+                relleno = PatternFill("solid", fgColor=CREMA) if (i - h0) % 2 == 0 else None
                 for j, v in enumerate(row, start=1):
+                    _, fmt, al = cols[j - 1]
                     c = ws.cell(i, j, v)
-                    if cols[j - 1][1]:
-                        c.number_format = cols[j - 1][1]
+                    c.alignment = Alignment(horizontal=al, vertical="center", indent=1 if al != "center" else 0, wrap_text=(al == "left"))
+                    c.border = Border(bottom=fino)
+                    if fmt:
+                        c.number_format = fmt
+                    if relleno:
+                        c.fill = relleno
+                ws.row_dimensions[i].height = 20
             n = len(rows)
-            if n:
+            if not n:
+                ws.merge_cells(start_row=h0 + 1, start_column=1, end_row=h0 + 1, end_column=len(cols))
+                c = ws.cell(h0 + 1, 1, "No hay tiempos cargados con estos filtros.")
+                c.font, c.alignment = Font(italic=True, color="7A8691"), Alignment(horizontal="center", vertical="center")
+                ws.row_dimensions[h0 + 1].height = 28
+            else:
                 tr = h0 + n + 1
-                ws.cell(tr, 1, "TOTAL").font = NEGRITA
+                for j in range(1, len(cols) + 1):
+                    c = ws.cell(tr, j)
+                    c.fill, c.border = PatternFill("solid", fgColor=NAR_CLARO), Border(top=Side(style="medium", color="C2540A"))
+                    c.alignment = Alignment(horizontal=cols[j - 1][2], vertical="center", indent=1 if cols[j - 1][2] != "center" else 0)
+                ws.cell(tr, 1, "Total").font = Font(bold=True, color="7C2D12")
                 for j in totales:
                     L = get_column_letter(j)
                     c = ws.cell(tr, j, f"=SUM({L}{h0 + 1}:{L}{h0 + n})")
-                    c.font, c.number_format = NEGRITA, cols[j - 1][1] or "General"
-                for j in range(1, len(cols) + 1):
-                    ws.cell(tr, j).border, ws.cell(tr, j).fill = LINEA, GRIS
+                    c.font, c.number_format = Font(bold=True, color="7C2D12"), cols[j - 1][1] or "General"
+                ws.row_dimensions[tr].height = 24
                 ws.auto_filter.ref = f"A{h0}:{get_column_letter(len(cols))}{h0 + n}"
-            else:
-                ws.cell(h0 + 1, 1, "No hay tiempos con estos filtros.").font = Font(italic=True, color="62707B")
+                if barra:
+                    L = get_column_letter(barra)
+                    ws.conditional_formatting.add(f"{L}{h0 + 1}:{L}{h0 + n}",
+                                                  DataBarRule(start_type="num", start_value=0, end_type="max", color="F4A672"))
             ws.freeze_panes = f"A{h0 + 1}"
             for j, w in enumerate(anchos, start=1):
                 ws.column_dimensions[get_column_letter(j)].width = w
-            return ws
 
         # ---- Informe: la misma tabla de la pantalla, agrupada como se eligió
         grupos = {}
@@ -1469,39 +1528,61 @@ def exportar(u, f):
                 g["imp"] += x["importe"]; g["fac"] += x["facturacion"]
         cronologico = f["agrupar"] in ("dia", "semana", "mes")
         orden = sorted(grupos.values(), key=(lambda g: g["clave"]) if cronologico else (lambda g: -g["s"]))
-        cols = [(AGRUPACIONES[f["agrupar"]], None), ("Horas (h:mm)", FMT_HM), ("Horas", FMT_H), ("Registros", "0")]
-        anchos = [max(16, min(48, max([len(str(g["label"])) for g in orden] + [10]) + 2)), 14, 10, 11]
+        tot_s = sum(x["segundos"] for x in filas)
+        agr = AGRUPACIONES[f["agrupar"]]
+        cols = [(agr, None, "left"), ("Horas", FMT_HM, "center"), ("% del total", "0%", "center"), ("Registros", "0", "center")]
+        anchos = [max(26, min(46, max([len(str(g["label"])) for g in orden] + [10]) + 4)), 16, 16, 16]
         if valores:
-            cols += [("Remuneración", FMT_M), ("Facturación", FMT_M)]
-            anchos += [18, 18]
+            cols += [("Remuneración", FMT_M, "right"), ("Facturación", FMT_M, "right")]
+            anchos += [22, 22]
         rows = []
         for g in orden:
-            r = [g["label"], D(g["s"]), H(g["s"]), g["n"]]
+            r = [g["label"], D(g["s"]), (g["s"] / tot_s) if tot_s else 0, g["n"]]
             if valores:
                 r += [round(g["imp"], 2), round(g["fac"], 2)]
             rows.append(r)
-        hoja("Informe", f"Cronos · Horas por {AGRUPACIONES[f['agrupar']].lower()}", cols, rows,
-             [2, 3, 4] + ([5, 6] if valores else []), anchos)
+        ws = wb.create_sheet("Informe")
+        portada(ws, f"Cronos · Horas por {agr.lower()}", len(cols))
+        datos = [("Horas trabajadas", D(tot_s), FMT_HM), ("Registros", len(filas), "0"),
+                 ("Personas", len({x["email"] for x in filas}), "0"), ("Proyectos", len({x["proyecto_id"] for x in filas}), "0")]
+        if valores:
+            datos += [("Remuneración", round(sum(x["importe"] for x in filas), 2), FMT_M),
+                      ("Facturación", round(sum(x["facturacion"] for x in filas), 2), FMT_M)]
+        tarjetas(ws, 5, datos)
+        tabla(ws, 8, cols, rows, [2, 3, 4] + ([5, 6] if valores else []), anchos, barra=2)
+        if rows:
+            ws.cell(8 + len(rows) + 1, 3).value = 1 if tot_s else 0        # el % total es 100 %, no una suma redondeada
+        nota = 8 + max(len(rows), 1) + 3
+        for txt in ["Horas en formato horas:minutos (44:25 = 44 horas y 25 minutos).",
+                    "La hoja «Detalle» tiene cada tiempo cargado, uno por fila."]:
+            c = ws.cell(nota, 1, "• " + txt)
+            c.font = Font(size=9, color="7A8691")
+            nota += 1
 
         # ---- Detalle: cada tiempo cargado, con lo justo para entenderlo
-        cols = [("Fecha", "dd/mm/yyyy"), ("Trabajador", None), ("Proyecto", None), ("Tarea", None), ("Inicio", "hh:mm"),
-                ("Fin", "hh:mm"), ("Horas (h:mm)", FMT_HM), ("Nota", None)]
-        anchos = [12, 20, 26, 30, 8, 8, 13, 36]
+        cols = [("Fecha", "[$-es-AR]ddd dd/mm/yyyy", "center"), ("Trabajador", None, "left"), ("Proyecto", None, "left"), ("Tarea", None, "left"),
+                ("Inicio", "hh:mm", "center"), ("Fin", "hh:mm", "center"), ("Horas", FMT_HM, "center")]
+        anchos = [16, 22, 28, 32, 10, 10, 11]
         if valores:
-            cols.insert(7, ("Remuneración", FMT_M)); anchos.insert(7, 16)
+            cols.append(("Remuneración", FMT_M, "right")); anchos.append(18)
+        cols.append(("Nota", None, "left")); anchos.append(38)
         rows = []
         for x in filas:
             fin = dt.datetime.fromisoformat(x["fin"]) if x["fin"] else None
             nota = x["nota"] or ""
             if x["en_curso"]:
-                nota = ("En curso. " + nota).strip()
+                nota = ("Cronómetro en curso. " + nota).strip()
+            if x["editado"]:
+                nota = (nota + " (corregido)").strip()
             r = [dt.date.fromisoformat(x["fecha"]), x["nombre"], x["proyecto"], x["tarea"], dt.datetime.fromisoformat(x["inicio"]),
                  fin, D(x["segundos"])]
             if valores:
                 r.append(x["importe"])
             r.append(nota or None)
             rows.append(r)
-        hoja("Detalle", "Cronos · Detalle de tiempos", cols, rows, [7] + ([8] if valores else []), anchos)
+        ws = wb.create_sheet("Detalle")
+        portada(ws, "Cronos · Detalle de tiempos", len(cols))
+        tabla(ws, 5, cols, rows, [7] + ([8] if valores else []), anchos)
 
         buf = io.BytesIO()
         wb.save(buf)

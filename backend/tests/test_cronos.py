@@ -208,19 +208,19 @@ def test_exportar_excel(cr):
     wb = load_workbook(io.BytesIO(base64.b64decode(out["base64"])))
     assert wb.sheetnames == ["Informe", "Detalle"]
     ws = wb["Informe"]                                                   # agrupado por trabajador (por defecto)
-    assert ws.cell(5, 1).value == "Trabajador" and "Período" in ws["A2"].value
-    assert ws.cell(8, 1).value == "TOTAL" and ws.cell(8, 3).value == "=SUM(C6:C7)"
-    assert "Remuneración" in [c.value for c in ws[5]]
+    assert ws.cell(8, 1).value == "Trabajador" and "Período" in ws["A2"].value
+    assert ws.cell(11, 1).value == "Total" and ws.cell(11, 2).value == "=SUM(B9:B10)" and ws.cell(11, 3).value == 1
+    assert "Remuneración" in [c.value for c in ws[8]] and ws.cell(6, 1).value == dt.timedelta(hours=2.75) and ws.cell(6, 2).value == 2
     ws = wb["Detalle"]
-    assert ws.cell(8, 1).value == "TOTAL" and ws.max_row == 8
+    assert ws.cell(8, 1).value == "Total" and ws.max_row == 8
     # el filtro y la agrupación elegidos son los que salen
     out = cronos.exportar(u["ger@x"], {"desde": "2026-11-01", "hasta": "2026-11-30", "persona": "col@x", "agrupar": "tarea"})
     ws = load_workbook(io.BytesIO(base64.b64decode(out["base64"])))["Informe"]
-    assert ws.cell(5, 1).value == "Tarea" and "Trabajador:" in ws["A2"].value and ws.cell(7, 1).value == "TOTAL"
+    assert ws.cell(8, 1).value == "Tarea" and "Trabajador:" in ws["A2"].value and ws.cell(10, 1).value == "Total"
     # un colaborador baja su Excel sin importes
     out = cronos.exportar(u["col@x"], {"desde": "2026-11-01", "hasta": "2026-11-30"})
     wb = load_workbook(io.BytesIO(base64.b64decode(out["base64"])))
-    assert "Remuneración" not in [c.value for c in wb["Informe"][5]] and wb["Detalle"].max_row == 7
+    assert "Remuneración" not in [c.value for c in wb["Informe"][8]] and wb["Detalle"].max_row == 7
 
 
 def test_quitar_miembro_libera_tareas(cr):
@@ -259,3 +259,20 @@ def test_rutas_http(cr):
     assert dispatch("GET", "/api/crono/equipo", {}, {}, col)[0] == 403
     st, e = dispatch("GET", "/api/crono/equipo", {}, {}, ger)
     assert st == 200 and any(p["email"] == "col@x" for p in e["personas"])
+
+
+
+def test_n8n_no_aparece_en_cronos(cr):
+    u, gid, pid, t1, t2 = cr
+    from app.db import connect as _c
+    from app.permissions import SERVICE_ROLE
+    con = _c()
+    con.execute("INSERT INTO users(email,name,role,pw_hash) VALUES('n8n@x','Automatización',?,'x')", (SERVICE_ROLE,))
+    con.commit(); con.close()
+    g = cronos.obtener_grupo(u["ger@x"], gid)
+    assert "n8n@x" not in [c["email"] for c in g["candidatos"]]
+    assert "n8n@x" not in cronos.auditoria(u["ger@x"], {})["personas"]
+    assert "n8n@x" not in [p["email"] for p in cronos.opciones(u["ger@x"])["personas"]]
+    assert "n8n@x" not in [p["email"] for p in cronos.equipo(u["ger@x"])["personas"]]
+    with pytest.raises(ValueError):
+        cronos.agregar_miembro(u["ger@x"], gid, "n8n@x")
