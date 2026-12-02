@@ -1376,8 +1376,8 @@ def auditoria(u, f=None):
 
 # ================================================================== exportar a Excel
 def exportar(u, f):
-    """Excel con todo lo que matchea los filtros: resumen, por trabajador, por proyecto, por tarea, por día, registros,
-    derivaciones y (para Gerencia/Sistemas) auditoría. Devuelve {name, base64} (la pantalla lo baja como archivo)."""
+    """Excel corto con lo mismo que se ve en pantalla con esos filtros: hoja «Informe» (la tabla agrupada como se eligió,
+    con total) y hoja «Detalle» (cada tiempo cargado). Devuelve {name, base64} (la pantalla lo baja como archivo)."""
     _req(u)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -1387,250 +1387,121 @@ def exportar(u, f):
     con = connect()
     try:
         filas, nombres, valores = _calcular(con, u, f)
-        roles = {r["email"]: r["role"] for r in con.execute("SELECT email, role FROM users")}
         mon = moneda()
         FMT_H, FMT_HM, FMT_M = "0.00", "[h]:mm", f'"{mon}" #,##0.00'
         NAR, GRIS = PatternFill("solid", fgColor="C2540A"), PatternFill("solid", fgColor="EEF2F5")
         BLANCO, NEGRITA = Font(bold=True, color="FFFFFF"), Font(bold=True)
         LINEA = Border(top=Side(style="thin", color="94A3B8"))
 
-        wb = Workbook()
+        def H(sg):
+            return round(sg / 3600, 4)
 
-        def hoja(titulo, cols, rows, totales=None, anchos=None):
+        def D(sg):
+            return sg / 86400
+
+        # ---- qué filtros se usaron (una sola línea arriba de cada hoja)
+        partes = [f"Período: {f['desde'].strftime('%d/%m/%Y')} al {f['hasta'].strftime('%d/%m/%Y')}"]
+        if f["grupo"]:
+            g = con.execute("SELECT nombre FROM cr_grupos WHERE id=?", (f["grupo"],)).fetchone()
+            partes.append(f"Grupo: {g['nombre'] if g else f['grupo']}")
+        if f["proyecto"]:
+            p = con.execute("SELECT nombre FROM cr_proyectos WHERE id=?", (f["proyecto"],)).fetchone()
+            partes.append(f"Proyecto: {p['nombre'] if p else f['proyecto']}")
+        if f["tarea"]:
+            t = con.execute("SELECT titulo FROM cr_tareas WHERE id=?", (f["tarea"],)).fetchone()
+            partes.append(f"Tarea: {t['titulo'] if t else f['tarea']}")
+        if f["persona"]:
+            partes.append(f"Trabajador: {nombres.get(f['persona'], f['persona'])}")
+        if f["estado_tarea"]:
+            partes.append(f"Estado de la tarea: {ESTADOS_TAREA[f['estado_tarea']]}")
+        if f["estado_proyecto"]:
+            partes.append(f"Estado del proyecto: {ESTADOS_PROYECTO[f['estado_proyecto']]}")
+        if f["origen"]:
+            partes.append(f"Origen: {({**ORIGENES, 'editado': 'Solo corregidos'})[f['origen']]}")
+        filtros_txt = " · ".join(partes)
+        generado = f"Generado el {ahora().strftime('%d/%m/%Y %H:%M')} por {nombres.get(u['email'], u['email'])}"
+
+        wb = Workbook()
+        wb.remove(wb.active)
+
+        def hoja(titulo, encabezado, cols, rows, totales, anchos):
             ws = wb.create_sheet(titulo)
-            ws.append([c[0] for c in cols])
-            for c in ws[1]:
-                c.font, c.fill, c.alignment = BLANCO, NAR, Alignment(vertical="center", wrap_text=True)
-            ws.row_dimensions[1].height = 30
-            for row in rows:
-                ws.append(row)
+            ws["A1"] = encabezado
+            ws["A1"].font = Font(bold=True, size=14, color="C2540A")
+            ws["A2"] = filtros_txt
+            ws["A3"] = generado
+            ws["A3"].font = Font(italic=True, color="62707B")
+            h0 = 5                                                   # fila de encabezados de la tabla
+            for j, (nom, _) in enumerate(cols, start=1):
+                c = ws.cell(h0, j, nom)
+                c.font, c.fill, c.alignment = BLANCO, NAR, Alignment(vertical="center")
+            ws.row_dimensions[h0].height = 22
+            for i, row in enumerate(rows, start=h0 + 1):
+                for j, v in enumerate(row, start=1):
+                    c = ws.cell(i, j, v)
+                    if cols[j - 1][1]:
+                        c.number_format = cols[j - 1][1]
             n = len(rows)
-            for j, (_, fmt) in enumerate(cols, start=1):
-                if fmt:
-                    for i in range(2, n + 2):
-                        ws.cell(i, j).number_format = fmt
-            if totales and n:
-                tr = n + 2
+            if n:
+                tr = h0 + n + 1
                 ws.cell(tr, 1, "TOTAL").font = NEGRITA
                 for j in totales:
                     L = get_column_letter(j)
-                    c = ws.cell(tr, j, f"=SUM({L}2:{L}{n + 1})")
+                    c = ws.cell(tr, j, f"=SUM({L}{h0 + 1}:{L}{h0 + n})")
                     c.font, c.number_format = NEGRITA, cols[j - 1][1] or "General"
                 for j in range(1, len(cols) + 1):
                     ws.cell(tr, j).border, ws.cell(tr, j).fill = LINEA, GRIS
-            ws.freeze_panes = "A2"
-            if n:
-                ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{n + 1}"
-            for j, (name, _) in enumerate(cols, start=1):
-                largo = max([len(str(name))] + [len(str(r[j - 1])) for r in rows[:300] if r[j - 1] is not None])
-                ws.column_dimensions[get_column_letter(j)].width = (anchos or {}).get(j, min(max(10, largo + 2), 48))
+                ws.auto_filter.ref = f"A{h0}:{get_column_letter(len(cols))}{h0 + n}"
+            else:
+                ws.cell(h0 + 1, 1, "No hay tiempos con estos filtros.").font = Font(italic=True, color="62707B")
+            ws.freeze_panes = f"A{h0 + 1}"
+            for j, w in enumerate(anchos, start=1):
+                ws.column_dimensions[get_column_letter(j)].width = w
             return ws
 
-        def H(s):
-            return round(s / 3600, 4)
-
-        def D(s):
-            return s / 86400
-
-        def fdt(iso):
-            return dt.datetime.fromisoformat(iso) if iso else None
-
-        # ---- por trabajador
-        por = {}
+        # ---- Informe: la misma tabla de la pantalla, agrupada como se eligió
+        grupos = {}
         for x in filas:
-            p = por.setdefault(x["email"], {"s": 0, "n": 0, "proy": set(), "tar": set(), "imp": 0.0, "fac": 0.0, "dias": set()})
-            p["s"] += x["segundos"]; p["n"] += 1; p["proy"].add(x["proyecto_id"]); p["tar"].add(x["tarea_id"]); p["dias"].add(x["fecha"])
+            k, label = _clave(x["_row"], f["agrupar"], nombres)
+            g = grupos.setdefault(k, {"clave": k, "label": label, "s": 0, "n": 0, "imp": 0.0, "fac": 0.0})
+            g["s"] += x["segundos"]; g["n"] += 1
             if valores:
-                p["imp"] += x["importe"]; p["fac"] += x["facturacion"]
-        cols = [("Trabajador", None), ("Correo", None), ("Área", None), ("Horas", FMT_H), ("Horas (h:mm)", FMT_HM), ("Registros", "0"),
-                ("Días con registros", "0"), ("Promedio por día (h)", FMT_H), ("Proyectos", "0"), ("Tareas", "0")]
+                g["imp"] += x["importe"]; g["fac"] += x["facturacion"]
+        cronologico = f["agrupar"] in ("dia", "semana", "mes")
+        orden = sorted(grupos.values(), key=(lambda g: g["clave"]) if cronologico else (lambda g: -g["s"]))
+        cols = [(AGRUPACIONES[f["agrupar"]], None), ("Horas (h:mm)", FMT_HM), ("Horas", FMT_H), ("Registros", "0")]
+        anchos = [max(16, min(48, max([len(str(g["label"])) for g in orden] + [10]) + 2)), 14, 10, 11]
         if valores:
-            cols += [("Valor hora actual", FMT_M), ("Remuneración del período", FMT_M), ("Facturación del período", FMT_M)]
+            cols += [("Remuneración", FMT_M), ("Facturación", FMT_M)]
+            anchos += [18, 18]
         rows = []
-        for e, p in sorted(por.items(), key=lambda kv: -kv[1]["s"]):
-            r = [nombres.get(e, e), e, roles.get(e, ""), H(p["s"]), D(p["s"]), p["n"], len(p["dias"]),
-                 round(H(p["s"]) / max(1, len(p["dias"])), 2), len(p["proy"]), len(p["tar"])]
+        for g in orden:
+            r = [g["label"], D(g["s"]), H(g["s"]), g["n"]]
             if valores:
-                r += [valores.actual(e) or 0, round(p["imp"], 2), round(p["fac"], 2)]
+                r += [round(g["imp"], 2), round(g["fac"], 2)]
             rows.append(r)
-        hoja("Por trabajador", cols, rows, totales=[4, 5, 6] + ([12, 13] if valores else []))
+        hoja("Informe", f"Cronos · Horas por {AGRUPACIONES[f['agrupar']].lower()}", cols, rows,
+             [2, 3, 4] + ([5, 6] if valores else []), anchos)
 
-        # ---- por proyecto
-        pp = {}
-        for x in filas:
-            p = pp.setdefault(x["proyecto_id"], {"x": x, "s": 0, "n": 0, "per": set(), "tar": set(), "imp": 0.0, "fac": 0.0})
-            p["s"] += x["segundos"]; p["n"] += 1; p["per"].add(x["email"]); p["tar"].add(x["tarea_id"])
-            if valores:
-                p["imp"] += x["importe"]; p["fac"] += x["facturacion"]
-        cols = [("Grupo", None), ("Proyecto", None), ("Cliente", None), ("Estado del proyecto", None), ("Horas", FMT_H), ("Horas (h:mm)", FMT_HM),
-                ("Registros", "0"), ("Personas", "0"), ("Tareas con tiempo", "0")]
+        # ---- Detalle: cada tiempo cargado, con lo justo para entenderlo
+        cols = [("Fecha", "dd/mm/yyyy"), ("Trabajador", None), ("Proyecto", None), ("Tarea", None), ("Inicio", "hh:mm"),
+                ("Fin", "hh:mm"), ("Horas (h:mm)", FMT_HM), ("Nota", None)]
+        anchos = [12, 20, 26, 30, 8, 8, 13, 36]
         if valores:
-            cols += [("Tarifa de facturación", FMT_M), ("Costo (valor hora de cada persona)", FMT_M), ("Facturación", FMT_M), ("Margen", FMT_M)]
+            cols.insert(7, ("Remuneración", FMT_M)); anchos.insert(7, 16)
         rows = []
-        for pid, p in sorted(pp.items(), key=lambda kv: -kv[1]["s"]):
-            x = p["x"]
-            r = [x["grupo"], x["proyecto"], x["cliente"], ESTADOS_PROYECTO.get(x["proyecto_estado"], x["proyecto_estado"]), H(p["s"]), D(p["s"]),
-                 p["n"], len(p["per"]), len(p["tar"])]
+        for x in filas:
+            fin = dt.datetime.fromisoformat(x["fin"]) if x["fin"] else None
+            nota = x["nota"] or ""
+            if x["en_curso"]:
+                nota = ("En curso. " + nota).strip()
+            r = [dt.date.fromisoformat(x["fecha"]), x["nombre"], x["proyecto"], x["tarea"], dt.datetime.fromisoformat(x["inicio"]),
+                 fin, D(x["segundos"])]
             if valores:
-                tarifa = x["_row"]["tarifa"]
-                r += [tarifa if tarifa is not None else "Valor hora de cada persona", round(p["imp"], 2), round(p["fac"], 2), round(p["fac"] - p["imp"], 2)]
+                r.append(x["importe"])
+            r.append(nota or None)
             rows.append(r)
-        hoja("Por proyecto", cols, rows, totales=[5, 6, 7] + ([11, 12, 13] if valores else []))
-
-        # ---- por tarea: TODAS las tareas de los proyectos en alcance (también las que no tuvieron tiempo en el período)
-        seg_t, per_t, imp_t = {}, {}, {}
-        for x in filas:
-            seg_t[x["tarea_id"]] = seg_t.get(x["tarea_id"], 0) + x["segundos"]
-            per_t.setdefault(x["tarea_id"], set()).add(x["nombre"])
-            if valores:
-                imp_t[x["tarea_id"]] = imp_t.get(x["tarea_id"], 0) + x["importe"]
-        gids = _grupos_de(con, u)
-        lider_de, propio = _alcance(con, u)
-        q = ("SELECT t.*, p.nombre AS proyecto, p.estado AS proyecto_estado, g.nombre AS grupo, p.grupo_id FROM cr_tareas t "
-             "JOIN cr_proyectos p ON p.id=t.proyecto_id JOIN cr_grupos g ON g.id=p.grupo_id")
-        tareas = []
-        for t in con.execute(q + " ORDER BY g.nombre, p.nombre, t.id"):
-            if t["grupo_id"] not in gids:
-                continue
-            if propio is not None and t["grupo_id"] not in (lider_de or []) and t["responsable"] != propio and t["id"] not in seg_t:
-                continue
-            if f["grupo"] and t["grupo_id"] != f["grupo"] or f["proyecto"] and t["proyecto_id"] != f["proyecto"]:
-                continue
-            if f["tarea"] and t["id"] != f["tarea"] or f["estado_tarea"] and t["estado"] != f["estado_tarea"]:
-                continue
-            if f["estado_proyecto"] and t["proyecto_estado"] != f["estado_proyecto"]:
-                continue
-            if f["persona"] and t["responsable"] != f["persona"] and t["id"] not in seg_t:
-                continue
-            tareas.append(t)
-        total_hist = {}
-        for r in con.execute("SELECT tarea_id, inicio, fin FROM cr_registros WHERE eliminado=0"):
-            total_hist[r["tarea_id"]] = total_hist.get(r["tarea_id"], 0) + _seg(r["inicio"], r["fin"])
-        cols = [("Grupo", None), ("Proyecto", None), ("Tarea", None), ("Estado", None), ("Prioridad", None), ("Responsable", None),
-                ("Vence", "dd/mm/yyyy"), ("Estimado (h)", FMT_H), ("Horas en el período", FMT_H), ("Horas totales (histórico)", FMT_H),
-                ("Desvío vs. estimado (h)", FMT_H), ("Quiénes trabajaron", None), ("Creada", "dd/mm/yyyy hh:mm"), ("Última actualización", "dd/mm/yyyy hh:mm")]
-        if valores:
-            cols += [("Importe del período", FMT_M)]
-        rows = []
-        for t in tareas:
-            tot_h = H(total_hist.get(t["id"], 0))
-            r = [t["grupo"], t["proyecto"], t["titulo"], ESTADOS_TAREA.get(t["estado"], t["estado"]), PRIORIDADES.get(t["prioridad"], t["prioridad"]),
-                 nombres.get(t["responsable"], t["responsable"] or "Sin responsable"),
-                 dt.date.fromisoformat(t["vence"]) if t["vence"] else None, t["estimado_h"], H(seg_t.get(t["id"], 0)), tot_h,
-                 round(tot_h - t["estimado_h"], 2) if t["estimado_h"] is not None else None,
-                 ", ".join(sorted(per_t.get(t["id"], []))), fdt(t["creado_en"]), fdt(t["actualizado_en"])]
-            if valores:
-                r.append(round(imp_t.get(t["id"], 0), 2))
-            rows.append(r)
-        hoja("Por tarea", cols, rows, totales=[8, 9, 10] + ([15] if valores else []))
-
-        # ---- por día y trabajador
-        dia = {}
-        for x in filas:
-            k = (x["fecha"], x["email"])
-            dia[k] = dia.get(k, 0) + x["segundos"]
-        rows = [[dt.date.fromisoformat(k[0]), nombres.get(k[1], k[1]), H(s), D(s)] for k, s in sorted(dia.items())]
-        hoja("Por día", [("Fecha", "dd/mm/yyyy"), ("Trabajador", None), ("Horas", FMT_H), ("Horas (h:mm)", FMT_HM)], rows, totales=[3, 4])
-
-        # ---- registros (detalle)
-        cols = [("N.º", "0"), ("Fecha", "dd/mm/yyyy"), ("Inicio", "hh:mm"), ("Fin", "hh:mm"), ("Horas", FMT_H), ("Duración (h:mm)", FMT_HM),
-                ("Trabajador", None), ("Área", None), ("Grupo", None), ("Proyecto", None), ("Estado del proyecto", None), ("Tarea", None),
-                ("Estado de la tarea", None), ("Origen", None), ("Corregido", None), ("En curso", None), ("Nota", None)]
-        if valores:
-            cols += [("Valor hora", FMT_M), ("Remuneración", FMT_M), ("Tarifa facturación", FMT_M), ("Facturación", FMT_M)]
-        rows = []
-        for x in filas:
-            r = [x["id"], dt.date.fromisoformat(x["fecha"]), fdt(x["inicio"]), fdt(x["fin"]) if x["fin"] else None, H(x["segundos"]), D(x["segundos"]),
-                 x["nombre"], roles.get(x["email"], ""), x["grupo"], x["proyecto"], ESTADOS_PROYECTO.get(x["proyecto_estado"], ""), x["tarea"],
-                 ESTADOS_TAREA.get(x["tarea_estado"], ""), ORIGENES.get(x["origen"], x["origen"]), "Sí" if x["editado"] else "No",
-                 "Sí (hasta ahora)" if x["en_curso"] else "No", x["nota"]]
-            if valores:
-                r += [x["valor_hora"], x["importe"], x["tarifa"], x["facturacion"]]
-            rows.append(r)
-        hoja("Registros", cols, rows, totales=[5, 6] + ([19, 21] if valores else []), anchos={17: 40})
-
-        # ---- derivaciones del período
-        tids = {t["id"] for t in tareas}
-        rows = []
-        for d in con.execute("SELECT d.*, t.titulo, p.nombre AS proyecto FROM cr_derivaciones d JOIN cr_tareas t ON t.id=d.tarea_id "
-                             "JOIN cr_proyectos p ON p.id=t.proyecto_id WHERE substr(d.en,1,10) BETWEEN ? AND ? ORDER BY d.en",
-                             (f["desde"].isoformat(), f["hasta"].isoformat())):
-            if d["tarea_id"] in tids:
-                rows.append([fdt(d["en"]), d["proyecto"], d["titulo"], nombres.get(d["de"], d["de"] or "—"), nombres.get(d["para"], d["para"]),
-                             nombres.get(d["por"], d["por"]), d["nota"]])
-        hoja("Derivaciones", [("Cuándo", "dd/mm/yyyy hh:mm"), ("Proyecto", None), ("Tarea", None), ("De", None), ("Para", None),
-                              ("Derivó", None), ("Nota", None)], rows)
-
-        # ---- auditoría (solo Gerencia/Sistemas)
-        if es_admin(u):
-            aud = auditoria(u, {"desde": f["desde"].isoformat(), "hasta": f["hasta"].isoformat(), "categoria": "todo"})["filas"]
-            rows = [[fdt(a["en"]), a["por_nombre"], a["accion"], a["entidad_label"], a["persona_nombre"], a.get("grupo") or "", a.get("proyecto") or "",
-                     a.get("tarea") or "", _txt_cambio(a["antes"]), _txt_cambio(a["despues"]), a["motivo"]] for a in aud][::-1]
-            hoja("Auditoría", [("Cuándo", "dd/mm/yyyy hh:mm"), ("Quién", None), ("Qué hizo", None), ("Sobre", None), ("Persona afectada", None),
-                               ("Grupo", None), ("Proyecto", None), ("Tarea", None), ("Antes", None), ("Después", None), ("Motivo", None)], rows,
-                 anchos={9: 42, 10: 42, 11: 36})
-
-        # ---- resumen (primera hoja)
-        ws = wb.worksheets[0]
-        ws.title = "Resumen"
-        ws["A1"] = "Cronos · Tiempos y proyectos — SERVELEC"
-        ws["A1"].font = Font(bold=True, size=15, color="C2540A")
-        ws["A2"] = f"Generado el {ahora().strftime('%d/%m/%Y %H:%M')} por {nombres.get(u['email'], u['email'])}"
-        ws["A2"].font = Font(italic=True, color="62707B")
-        lineas = [("Período", f"{f['desde'].strftime('%d/%m/%Y')} al {f['hasta'].strftime('%d/%m/%Y')}")]
-        gnom = {g["id"]: g["nombre"] for g in con.execute("SELECT id, nombre FROM cr_grupos")}
-        if f["grupo"]:
-            lineas.append(("Grupo", gnom.get(f["grupo"], f["grupo"])))
-        if f["proyecto"]:
-            p = con.execute("SELECT nombre FROM cr_proyectos WHERE id=?", (f["proyecto"],)).fetchone()
-            lineas.append(("Proyecto", p["nombre"] if p else f["proyecto"]))
-        if f["tarea"]:
-            t = con.execute("SELECT titulo FROM cr_tareas WHERE id=?", (f["tarea"],)).fetchone()
-            lineas.append(("Tarea", t["titulo"] if t else f["tarea"]))
-        if f["persona"]:
-            lineas.append(("Trabajador", nombres.get(f["persona"], f["persona"])))
-        if f["estado_tarea"]:
-            lineas.append(("Estado de la tarea", ESTADOS_TAREA[f["estado_tarea"]]))
-        if f["estado_proyecto"]:
-            lineas.append(("Estado del proyecto", ESTADOS_PROYECTO[f["estado_proyecto"]]))
-        if f["origen"]:
-            lineas.append(("Origen", {**ORIGENES, "editado": "Solo corregidos"}[f["origen"]]))
-        alc = _alcance(con, u)
-        if alc[1] is not None:
-            lineas.append(("Alcance", "Tus registros" + (" y los de los grupos que liderás" if alc[0] else "")))
-        fila = 4
-        ws.cell(fila, 1, "Filtros").font = NEGRITA
-        for k, v in lineas:
-            fila += 1
-            ws.cell(fila, 1, k).font = Font(color="62707B")
-            ws.cell(fila, 2, v)
-        fila += 2
-        ws.cell(fila, 1, "Totales").font = NEGRITA
-        tot_s = sum(x["segundos"] for x in filas)
-        datos = [("Horas trabajadas", H(tot_s), FMT_H), ("Horas (h:mm)", D(tot_s), FMT_HM), ("Registros", len(filas), "0"),
-                 ("Trabajadores", len({x["email"] for x in filas}), "0"), ("Proyectos", len({x["proyecto_id"] for x in filas}), "0"),
-                 ("Tareas", len({x["tarea_id"] for x in filas}), "0")]
-        if valores:
-            imp, fac = round(sum(x["importe"] for x in filas), 2), round(sum(x["facturacion"] for x in filas), 2)
-            datos += [("Remuneración (valor hora × horas)", imp, FMT_M), ("Facturación", fac, FMT_M), ("Margen", round(fac - imp, 2), FMT_M)]
-        for k, v, fmt in datos:
-            fila += 1
-            ws.cell(fila, 1, k)
-            c = ws.cell(fila, 2, v)
-            c.number_format, c.font = fmt, NEGRITA
-        fila += 2
-        ws.cell(fila, 1, "Cómo leer este archivo").font = NEGRITA
-        for txt in ["Cada hoja tiene filtros en la primera fila (flechita) y totales al final.",
-                    "«Horas» está en horas con decimales (1,50 = una hora y media); «h:mm» es el mismo dato en horas y minutos.",
-                    "Un registro «en curso» es un cronómetro que seguía corriendo al generar el archivo: se cuenta hasta ese momento.",
-                    "«Corregido» = el tiempo fue editado después de cargarse; el detalle está en la auditoría del portal."]:
-            fila += 1
-            ws.cell(fila, 1, "• " + txt).alignment = Alignment(wrap_text=False)
-        if valores:
-            fila += 1
-            ws.cell(fila, 1, "• La facturación usa la tarifa del proyecto si tiene una; si no, el valor hora de cada persona.")
-        ws.column_dimensions["A"].width = 36
-        ws.column_dimensions["B"].width = 34
+        hoja("Detalle", "Cronos · Detalle de tiempos", cols, rows, [7] + ([8] if valores else []), anchos)
 
         buf = io.BytesIO()
         wb.save(buf)

@@ -63,9 +63,9 @@ El área **Colaborador** es para quien solo registra tiempos: no ve el módulo d
 Filtros: período (con atajos), grupo, proyecto, trabajador, estado de tarea, estado de proyecto, origen (cronómetro,
 carga manual, corregidos) y agrupación (trabajador, proyecto, tarea, grupo, día, semana, mes, estado).
 
-El Excel trae el mismo filtro, con las hojas: **Resumen**, **Por trabajador**, **Por proyecto**, **Por tarea**
-(incluye estimado vs. real y desvío), **Por día**, **Registros** (detalle completo), **Derivaciones** y, para
-Gerencia/Sistemas, **Auditoría**. Cada hoja tiene filtros en la primera fila y totales con fórmulas.
+El Excel trae exactamente lo que se filtró en pantalla, en dos hojas: **Informe** (la tabla agrupada como se eligió, con total)
+y **Detalle** (cada tiempo cargado: fecha, persona, proyecto, tarea, horario y nota). Gerencia y Sistemas ven además
+remuneración y facturación. Desde un proyecto, el botón Excel lo baja agrupado por tarea.
 
 ## Respaldo
 

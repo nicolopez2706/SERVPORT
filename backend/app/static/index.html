@@ -124,7 +124,7 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .mcodes,.macts,.chatsug{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chatform{display:flex;gap:10px;margin-top:14px}.chatform input{flex:1}
 /* ===== INGENIA: marca, selector de módulos y Cronos ===== */
-.brand{display:flex;flex-direction:column;gap:10px}.pname{display:flex;align-items:baseline;gap:8px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
+.brand{display:flex;flex-direction:column;gap:10px}.brand img{align-self:flex-start;width:auto;height:38px;max-width:100%;object-fit:contain}.pname{display:flex;align-items:baseline;gap:8px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
 aside .home{margin-top:10px}
 .modsw{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:4px;margin:12px 2px 4px}
 aside .modsw a{justify-content:center;gap:6px;padding:7px 6px;font-size:13.5px;border-radius:9px;color:var(--mute)}aside .modsw a:hover{background:#fff;color:var(--ink)}
@@ -827,7 +827,7 @@ V['cr-proyecto'] = async (id) => {
   const cerrado = ['completado', 'cancelado'].includes(p.estado);
   const acts = [];
   if (!cerrado && !p.grupo_archivado) acts.push(`<button class="btn primary" data-act="crnewtask">${ic('plus')} Nueva tarea</button>`);
-  acts.push(`<button class="btn" data-act="creditproj">${ic('edit', 'sm')} Editar</button>`, `<button class="btn" data-act="crexcel" data-q="proyecto=${p.id}&desde=2020-01-01&hasta=${isoD(new Date())}">${ic('download', 'sm')} Excel</button>`);
+  acts.push(`<button class="btn" data-act="creditproj">${ic('edit', 'sm')} Editar</button>`, `<button class="btn" data-act="crexcel" data-q="proyecto=${p.id}&agrupar=tarea&desde=2020-01-01&hasta=${isoD(new Date())}">${ic('download', 'sm')} Excel</button>`);
   let h = `<a class="back" href="#/cr-grupo/${p.grupo_id}">${ic('arrow-left', 'sm')} ${esc(p.grupo)}</a>` + head('cr-proyecto', esc(p.nombre), `${p.cliente ? `Cliente: <b>${esc(p.cliente)}</b> · ` : ''}Creado por ${esc(p.creado_por)} el ${fday(p.creado_en)}${p.vence ? ` · <span class="${late(p) ? 'late' : ''}">entrega ${fday(p.vence)}</span>` : ''}`, `<div class="row2">${acts.join('')}</div>`);
   h += `<div class="panel"><div class="row2"><label for="pst" style="margin:0">Estado del proyecto</label><select id="pst" class="inline-sel" data-change="crpstate" data-id="${p.id}" style="font-size:15px">${optSel(CR_P, p.estado)}</select><span class="muted small">Lo pueden cambiar los miembros del grupo, Gerencia y Sistemas. Al completarlo o cancelarlo se pausan los cronómetros de sus tareas.</span></div>${p.descripcion ? `<p style="white-space:pre-wrap;margin:14px 0 0">${esc(p.descripcion)}</p>` : ''}</div>`;
   const abiertas = p.tareas.filter((t) => !['completada', 'cancelada'].includes(t.estado));

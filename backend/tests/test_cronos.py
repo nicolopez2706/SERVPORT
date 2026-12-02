@@ -206,17 +206,21 @@ def test_exportar_excel(cr):
     cronos.derivar(u["col@x"], t1, "col2@x")
     out = cronos.exportar(u["ger@x"], {"desde": "2026-11-01", "hasta": dt.date.today().isoformat()})
     wb = load_workbook(io.BytesIO(base64.b64decode(out["base64"])))
-    assert wb.sheetnames == ["Resumen", "Por trabajador", "Por proyecto", "Por tarea", "Por día", "Registros", "Derivaciones", "Auditoría"]
-    ws = wb["Registros"]
-    assert ws.max_row == 4 and ws.cell(4, 1).value == "TOTAL" and ws.cell(4, 5).value == "=SUM(E2:E3)"
-    heads = [c.value for c in ws[1]]
-    assert "Remuneración" in heads and "Facturación" in heads
-    assert wb["Por tarea"].max_row == 4                                  # las 2 tareas + total
-    # un colaborador baja su Excel sin importes ni auditoría
+    assert wb.sheetnames == ["Informe", "Detalle"]
+    ws = wb["Informe"]                                                   # agrupado por trabajador (por defecto)
+    assert ws.cell(5, 1).value == "Trabajador" and "Período" in ws["A2"].value
+    assert ws.cell(8, 1).value == "TOTAL" and ws.cell(8, 3).value == "=SUM(C6:C7)"
+    assert "Remuneración" in [c.value for c in ws[5]]
+    ws = wb["Detalle"]
+    assert ws.cell(8, 1).value == "TOTAL" and ws.max_row == 8
+    # el filtro y la agrupación elegidos son los que salen
+    out = cronos.exportar(u["ger@x"], {"desde": "2026-11-01", "hasta": "2026-11-30", "persona": "col@x", "agrupar": "tarea"})
+    ws = load_workbook(io.BytesIO(base64.b64decode(out["base64"])))["Informe"]
+    assert ws.cell(5, 1).value == "Tarea" and "Trabajador:" in ws["A2"].value and ws.cell(7, 1).value == "TOTAL"
+    # un colaborador baja su Excel sin importes
     out = cronos.exportar(u["col@x"], {"desde": "2026-11-01", "hasta": "2026-11-30"})
     wb = load_workbook(io.BytesIO(base64.b64decode(out["base64"])))
-    assert "Auditoría" not in wb.sheetnames
-    assert "Remuneración" not in [c.value for c in wb["Registros"][1]] and wb["Registros"].max_row == 3
+    assert "Remuneración" not in [c.value for c in wb["Informe"][5]] and wb["Detalle"].max_row == 7
 
 
 def test_quitar_miembro_libera_tareas(cr):
