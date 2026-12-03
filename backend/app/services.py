@@ -338,10 +338,10 @@ def preview(user, params):
     """Simulacion sin guardar nada: para mostrar 'qué se va a cambiar' antes de enviar."""
     require(user, "create")
     clean = _clean_codigo(params)
-    sim = engine.simulate(settings.docs_root, clean["from"])
+    sim = engine.simulate(settings.docs_root, clean["from"], settings.scan_ttl)
     if not sim["total_cells"]:
         raise ValueError(_not_found(clean["from"], sim))
-    dest = engine.simulate(settings.docs_root, clean["to"])
+    dest = engine.simulate(settings.docs_root, clean["to"], settings.scan_ttl)
     warnings = []
     if dest["total_cells"]:
         warnings.append(f"{clean['to']} ya se usa en {_pl(dest['total_cells'], 'celda')}. Está bien si querés unificar, pero revisalo.")
@@ -364,7 +364,7 @@ def create_order(user, typ, params):
     if typ != "codigo":
         raise ValueError("Tipo de pedido no soportado.")
     clean = _clean_codigo(params)
-    sim = engine.simulate(settings.docs_root, clean["from"])
+    sim = engine.simulate(settings.docs_root, clean["from"], settings.scan_ttl)
     if not sim["total_cells"]:
         raise ValueError(_not_found(clean["from"], sim))
     con = connect()
@@ -398,7 +398,7 @@ def _create_reemplazos(user, params):
              "planillas": _flag(params.get("planillas")), "rev_mode": mode}
     sim = None
     if clean["planillas"]:
-        sim = engine.simulate(settings.docs_root, code)
+        sim = engine.simulate(settings.docs_root, code, settings.scan_ttl)
         if not sim["total_cells"]:
             raise ValueError(f"{code} no aparece en ninguna planilla. Destildá «escribir en las planillas» para cargarlo solo en el catálogo.")
     con = connect()
@@ -551,13 +551,15 @@ def _execute(con, oid, approver):
     o = _order(con, oid)
     params = json.loads(o["params"])
     root, bdir = settings.docs_root, settings.backup_dir / f"pedido_{oid}"
-    # volver a simular: los archivos pudieron cambiar desde que se pidió
+    # volver a simular: los archivos pudieron cambiar desde que se pidió. Solo se releen las carpetas del pedido
+    # (no todo el servidor): es lo único que se va a modificar.
     code_src = params["from"] if "from" in params else params["code"]
-    fresh = engine.simulate(root, code_src)
+    fresh = engine.simulate_scope(root, code_src, params["scope"], settings.scan_ttl)
     todo = [f for fol in params["scope"] for f in fresh["folders"].get(fol, [])]
-    if fresh["total_cells"] != json.loads(o["sim"])["total_cells"]:
+    antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs)
+    if fresh["total_cells"] != antes:
         event(con, oid, "sistema", f"Se volvió a simular y cambió el resultado: {fresh['total_cells']} celdas "
-                                   f"(antes {json.loads(o['sim'])['total_cells']}). Se usa la simulación nueva.")
+                                   f"(antes {antes}). Se usa la simulación nueva.")
         con.commit()          # no dejar una transacción abierta durante toda la ejecución: bloquearía a los demás usuarios
     done, failed, changes_n, unchanged = [], [], 0, []
     qty = params.get("qty") or {"on": False}
@@ -615,7 +617,8 @@ def _execute(con, oid, approver):
               "links_updated": sum(len(d.get("links", [])) for d in done),
               "links_manual": [m for d in done for m in d.get("links_manual", [])]}
     if done:
-        engine.reset_cache()
+        engine.invalidate_scan()                    # el índice de celdas sigue sirviendo: lo cambiado se relee solo
+        engine.refresh_async(root)                  # deja listo el recorrido para la próxima búsqueda o pedido
         if params.get("alts"):
             result["alts_added"] = _add_alts(con, params.get("to") or params["code"], params["alts"], o["created_by"])
             result["added"] = result["alts_added"]
@@ -659,7 +662,8 @@ def _revert(user, oid):
             engine.restore(it, it["bk"], it.get("obs_prev"))
             if it.get("links"):
                 engine.restore_links(settings.docs_root, it["links"])
-        engine.reset_cache()
+        engine.invalidate_scan()                    # el índice de celdas sigue sirviendo: lo cambiado se relee solo
+        engine.refresh_async(settings.docs_root)                 # deja listo el recorrido para la próxima búsqueda o pedido
         _remove_alts(con, params_of(o).get("to") or params_of(o)["code"], res.get("alts_added", []))
         if res.get("conv_saved"):
             con.execute("DELETE FROM conv WHERE key=?", (res["conv_saved"],))
@@ -736,7 +740,7 @@ def list_audit(user, limit=200):
 
 def find_code(user, code):
     require(user, "view")
-    return engine.simulate(settings.docs_root, code)
+    return engine.simulate(settings.docs_root, code, settings.scan_ttl)
 
 
 # ---------- catalogo de codigos ----------
@@ -814,7 +818,7 @@ def code_info(user, code):
     row = next((r for r in rows if r["code"] == code), None)
     if not row:
         raise LookupError("No existe ese código.")
-    sim = engine.simulate(settings.docs_root, code)
+    sim = engine.simulate(settings.docs_root, code, settings.scan_ttl)
     row["where"] = [{"folder": f, "files": [x["file"] for x in fs], "cells": sum(len(x["cells"]) for x in fs)} for f, fs in sim["folders"].items()]
     return row
 

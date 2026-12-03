@@ -270,7 +270,7 @@ _CACHE = {}          # ruta -> (firma, [(hoja, celda, texto)])
 _CACHE_LOADED = False
 _DIRTY = False       # hay celdas nuevas en memoria que todavia no se guardaron en disco
 _BLOB = {}           # ruta -> (firma, texto en mayusculas de todo el archivo, celdas): filtro rapido para buscar
-_SNAP = {}           # raiz -> (momento, datos, omitidos): resultado reciente de scan() para consultas de lectura
+_SNAP = {}           # raiz -> (momento, datos, omitidos, descubrimiento): resultado reciente de scan() para consultas de lectura
 _FAILED = {}         # ruta -> (firma, motivo): planillas que no se pudieron abrir; no se reintentan hasta que cambien
 _DISC = {}           # raiz -> (momento, descubrimiento): ultimo recorrido completo, para los avisos del sistema
 _GEN = [0]           # aumenta con cada cambio de archivos: un recorrido que empezo antes de un cambio no se guarda
@@ -914,25 +914,31 @@ def scan_full(root):
     return {p: data[p] for p in ok if p in data}, skipped, d
 
 
+def _scan_snap(root, ttl=0):
+    """(datos, omitidos, descubrimiento). Con ttl > 0 reusa el resultado de hace poco (ver scan)."""
+    key = str(root)
+    if ttl:
+        hit = _SNAP.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return hit[1], hit[2], hit[3]
+    with _SNAP_LOCK:
+        if ttl:                                         # otro hilo pudo haberlo calculado mientras esperabamos
+            hit = _SNAP.get(key)
+            if hit and time.monotonic() - hit[0] < ttl:
+                return hit[1], hit[2], hit[3]
+        gen = _GEN[0]
+        data, skipped, d = scan_full(root)
+        if ttl and gen == _GEN[0]:                      # si mientras tanto se modifico algo, no guardar un resultado viejo
+            _SNAP[key] = (time.monotonic(), data, skipped, d)
+    return data, skipped, d
+
+
 def scan(root, ttl=0):
     """Todos los archivos soportados con su contenido: (archivos, omitidos).
     Con ttl > 0 (segundos) reusa el resultado de hace poco: sirve para consultas de lectura (buscar, catalogo)
     y evita volver a recorrer el servidor en cada pedido. Todo lo que modifica archivos lo descarta.
     Quien llame con ttl no debe modificar lo devuelto."""
-    key = str(root)
-    if ttl:
-        hit = _SNAP.get(key)
-        if hit and time.monotonic() - hit[0] < ttl:
-            return hit[1], hit[2]
-    with _SNAP_LOCK:
-        if ttl:                                         # otro hilo pudo haberlo calculado mientras esperabamos
-            hit = _SNAP.get(key)
-            if hit and time.monotonic() - hit[0] < ttl:
-                return hit[1], hit[2]
-        gen = _GEN[0]
-        data, skipped, _ = scan_full(root)
-        if ttl and gen == _GEN[0]:                      # si mientras tanto se modifico algo, no guardar un resultado viejo
-            _SNAP[key] = (time.monotonic(), data, skipped)
+    data, skipped, _ = _scan_snap(root, ttl)
     return data, skipped
 
 
@@ -942,17 +948,33 @@ def refresh_scan(root):
     key = str(root)
     with _SNAP_LOCK:
         gen = _GEN[0]
-        data, skipped, _ = scan_full(root)
+        data, skipped, d = scan_full(root)
         if gen == _GEN[0]:
-            _SNAP[key] = (time.monotonic(), data, skipped)
+            _SNAP[key] = (time.monotonic(), data, skipped, d)
     return len(data)
 
 
-def simulate(root, code):
-    """Que pasaria con 'code': carpetas -> archivos -> celdas. No modifica nada.
-    Cada archivo trae 'via': los accesos directos que apuntan a el."""
-    root, code = Path(root), norm(code)
-    data, skipped, d = scan_full(root)
+_REFRESH_BUSY = threading.Lock()
+
+
+def refresh_async(root):
+    """Despues de un cambio de archivos, vuelve a armar el recorrido en segundo plano para que la proxima busqueda o
+    pedido no tenga que esperarlo. Solo con SCAN_REFRESH activo (en las pruebas queda apagado)."""
+    if not settings.scan_refresh or not _REFRESH_BUSY.acquire(blocking=False):
+        return False
+
+    def _run():
+        try:
+            refresh_scan(root)
+        except Exception as e:
+            print(f"[portal] no se pudo actualizar el indice despues del cambio: {e!r}", flush=True)
+        finally:
+            _REFRESH_BUSY.release()
+    threading.Thread(target=_run, daemon=True, name="indice-tras-cambio").start()
+    return True
+
+
+def _build_sim(root, code, data, skipped, d):
     folders = {}
     for p, cells in data.items():
         if code not in _blob(p, cells):
@@ -973,6 +995,62 @@ def simulate(root, code):
             "total_files": sum(len(fs) for fs in folders.values()), "skipped": skipped,
             "links_total": sum(len(f.get("via", [])) for fs in folders.values() for f in fs),
             "drive_files": sum(1 for fs in folders.values() for f in fs if f.get("drive"))}
+
+
+def simulate(root, code, ttl=0):
+    """Que pasaria con 'code': carpetas -> archivos -> celdas. No modifica nada.
+    Cada archivo trae 'via': los accesos directos que apuntan a el.
+    ttl > 0: usa el recorrido reciente (para mostrar y guardar el pedido; al aprobar se vuelve a revisar)."""
+    root, code = Path(root), norm(code)
+    data, skipped, d = _scan_snap(root, ttl)
+    return _build_sim(root, code, data, skipped, d)
+
+
+def simulate_scope(root, code, folders, ttl=0):
+    """Como simulate, pero vuelve a leer del servidor solo las carpetas indicadas (las del pedido): es lo que se usa
+    al aprobar. Los archivos de esas carpetas se revisan en el momento (si cambiaron, se releen); los accesos
+    directos que apuntan a ellos salen del recorrido reciente (o de uno completo si no hay)."""
+    root, code = Path(root), norm(code)
+    _, prev_skipped, d = _scan_snap(root, ttl)
+    scope = set(folders)
+    # las planillas que no se pudieron leer FUERA de las carpetas del pedido siguen contando (podrian tener el codigo):
+    # con eso el pedido queda «parcial» igual que antes. Las de adentro se revisan de nuevo abajo.
+    skipped = [x for x in prev_skipped if (x["file"].rsplit("/", 1)[0] if "/" in x["file"] else ".") not in scope]
+    files, sigs, locks = [], {}, set()
+    for rel in folders:
+        dp = from_rel(root, rel)
+        try:
+            with os.scandir(dp) as it:
+                entradas = sorted(it, key=lambda e: e.name)
+        except OSError:
+            continue
+        for e in entradas:
+            full = dp / e.name
+            if e.name.startswith(("~$", ".~lock")):
+                locks.add(_nk(full))
+                continue
+            if e.name.startswith(".tmp_") or full.suffix.lower() not in EXTS:
+                continue
+            try:
+                if e.is_dir() or e.is_symlink():
+                    continue
+                st = e.stat()
+                sigs[_nk(full)] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
+            files.append(full)
+    idx = _Index()
+    idx.locks = locks
+    ok = []
+    for p in files:
+        if _locked_in(idx, p):
+            skipped.append({"file": to_rel(root, p), "why": "abierto por otra persona"})
+        else:
+            ok.append(p)
+    data, errors = index_files(ok, sigs)
+    for p, why in errors.items():
+        skipped.append({"file": to_rel(root, p), "why": why})
+    return _build_sim(root, code, {p: data[p] for p in ok if p in data}, skipped, d)
 
 
 def search_text(root, text, limit=200):
@@ -1113,15 +1191,17 @@ def revise_and_save(path, doc, mode, entry, today=None):
     doc.write_control(dict(entry, rev=info["tag"] if info else "—"))
     tmp = folder / (".tmp_" + newname)
     doc.save(tmp)
-    if getattr(doc, "kind", "") == "xlsx" and path.suffix.lower() in XLSX_EXTS:
-        try:
+    try:
+        if getattr(doc, "kind", "") == "xlsx" and path.suffix.lower() in XLSX_EXTS:
             check_no_loss(path, tmp)
             if getattr(doc, "descartado", None) and not settings.allow_content_loss:
                 raise ValueError("no se modificó porque se perdería contenido que el portal no sabe conservar: "
                                  + ", ".join(doc.descartado) + ". Cambialo a mano en esa planilla.")
-        except Exception:
-            tmp.unlink(missing_ok=True)
-            raise
+        elif getattr(doc, "kind", "") == "ods":
+            odsmod.verificar(tmp, hojas_minimas=len(doc.sheets))      # nunca reemplazar una planilla por un archivo roto
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     obs_path, obs_prev, moved = None, False, False
     try:
         if mode == "rev":

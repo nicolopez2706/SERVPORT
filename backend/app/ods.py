@@ -61,6 +61,42 @@ def iter_cells(table):
         r += rrep - 1
 
 
+_DECL = re.compile(rb'\sxmlns(?::([\w.-]+))?\s*=\s*("[^"]*"|\'[^\']*\')')
+
+
+def _merge_root(old_tag, new_tag):
+    """Etiqueta raiz original + las declaraciones de espacios de nombres que solo tiene la nueva."""
+    tiene = {m.group(1) or b"" for m in _DECL.finditer(old_tag)}
+    faltan = [m.group(0) for m in _DECL.finditer(new_tag) if (m.group(1) or b"") not in tiene]
+    if not faltan:
+        return old_tag
+    fin = len(old_tag) - (2 if old_tag.endswith(b"/>") else 1)
+    return old_tag[:fin].rstrip() + b"".join(faltan) + old_tag[fin:]
+
+
+def verificar(path, hojas_minimas=1):
+    """Comprueba que un .ods recien guardado se pueda abrir: zip sano, mimetype primero y sin comprimir, content.xml
+    bien formado (sin prefijos sin declarar) y con sus hojas. Si algo falla, lanza ValueError."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            malo = z.testzip()
+            if malo:
+                raise ValueError(f"la parte {malo} del archivo salió dañada")
+            infos = z.infolist()
+            if infos and infos[0].filename == "mimetype" and infos[0].compress_type != zipfile.ZIP_STORED:
+                raise ValueError("el mimetype quedó comprimido")
+            root = etree.fromstring(z.read("content.xml"))
+            for n in ("styles.xml", "meta.xml", "settings.xml", "META-INF/manifest.xml"):
+                if n in z.namelist():
+                    etree.fromstring(z.read(n))
+    except ValueError:
+        raise
+    except Exception as e:
+        raise ValueError(f"el archivo nuevo salió dañado ({type(e).__name__}: {e})") from e
+    if len(root.findall(".//" + TABLE)) < hojas_minimas:
+        raise ValueError("al archivo nuevo le faltan hojas")
+
+
 class OdsDoc:
     kind = "ods"
     out_ext = ".ods"
@@ -246,7 +282,11 @@ class OdsDoc:
             sheet.set(NAME, "Control de cambios")
             col = etree.SubElement(sheet, T("table", "table-column"))
             col.set(REP_C, "7")
-            self.spreadsheet.append(sheet)
+            # va despues de la ultima hoja y no al final: en office:spreadsheet las hojas tienen que estar antes de los
+            # rangos con nombre, las bases de datos, etc. (Excel y otros programas rechazan el archivo si no)
+            hijos = list(self.spreadsheet)
+            ult = max((i for i, ch in enumerate(hijos) if ch.tag == TABLE), default=len(hijos) - 1)
+            self.spreadsheet.insert(ult + 1, sheet)
             self.sheets.append(sheet)
             self._add_row(sheet, header)
         self._add_row(sheet, values)
@@ -264,9 +304,13 @@ class OdsDoc:
         # ElementTree borra las declaraciones de espacios de nombres que no usa ninguna etiqueta (por ejemplo xmlns:of,
         # que solo aparece dentro del texto de las formulas "of:=[.C8]*[.D8]"). Sin eso LibreOffice da Err:510 en
         # todas las formulas. Se vuelve a poner la etiqueta raiz original, que no cambia.
-        m_old = re.search(rb"<[\w.-]+:document-content\b[^>]*>", self._xml)
-        if m_old:
-            data = re.sub(rb"<[\w.-]+:document-content\b[^>]*>", lambda _m: m_old.group(0), data, count=1)
+        # Ojo: ElementTree junta en la etiqueta raiz TODAS las declaraciones, tambien las que el original tenia en
+        # etiquetas internas (archivos guardados por Excel, Google Sheets y otros programas). Esas hay que sumarlas a la
+        # raiz original; si se pierden, el XML queda con prefijos sin declarar y el archivo no abre.
+        raiz = rb"<[\w.-]+:document-content\b[^>]*>"
+        m_old, m_new = re.search(raiz, self._xml), re.search(raiz, data)
+        if m_old and m_new:
+            data = data[:m_new.start()] + _merge_root(m_old.group(0), m_new.group(0)) + data[m_new.end():]
         with zipfile.ZipFile(self.path) as zin, zipfile.ZipFile(dest, "w") as zout:
             names = zin.namelist()
             if "mimetype" in names:     # debe ir primero y sin comprimir

@@ -109,3 +109,37 @@ def test_los_avisos_reusan_el_ultimo_recorrido(env, monkeypatch):
     engine.scan(docs)
     monkeypatch.setattr(engine, "discover", lambda root: (_ for _ in ()).throw(AssertionError("no debia recorrer")))
     assert engine.system_warnings(docs, wait=True) is not None
+
+
+def test_mandar_y_aprobar_un_pedido_no_recorre_todo_el_servidor(env, monkeypatch):
+    """Ver qué se va a cambiar y mandar el pedido usan el recorrido reciente; al aprobar se releen solo las carpetas
+    del pedido (los archivos de esas carpetas se revisan en el momento)."""
+    services, u, docs, _ = env
+    monkeypatch.setenv("SCAN_TTL", "300")
+    engine.reset_cache()
+    engine.scan(docs, settings.scan_ttl)                         # recorrido reciente (lo deja el segundo plano)
+    llamadas = []
+    real = engine.discover
+    monkeypatch.setattr(engine, "discover", lambda root: (llamadas.append(1), real(root))[1])
+    pv = services.preview(u["ing@x"], {"from": "DIS206AA", "to": "DIS206BA", "rev_mode": "rev"})
+    o = services.create_order(u["ing@x"], "codigo", {"from": "DIS206AA", "to": "DIS206BA", "rev_mode": "rev"})
+    assert pv["sim"]["total_cells"] == o["summary"]["cells"] == 4
+    assert not llamadas
+    r = services.approve(u["ger@x"], o["id"])
+    assert not llamadas
+    assert r["result"]["changes"] == 4 and r["status"] == "parcial"   # el .ods ilegible de otra carpeta sigue avisando
+    assert engine.search_full(docs, "DIS206BA")["items"]       # despues del cambio se ve enseguida
+    assert not engine.search_full(docs, "DIS206AA")["items"]
+
+
+def test_al_aprobar_se_ve_un_cambio_hecho_a_mano_despues_del_pedido(env, monkeypatch):
+    from openpyxl import load_workbook
+    services, u, docs, _ = env
+    monkeypatch.setenv("SCAN_TTL", "300")
+    engine.reset_cache()
+    o = services.create_order(u["ing@x"], "codigo", {"from": "DIS206AA", "to": "DIS206BA", "rev_mode": "rev"})
+    f = docs / "MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx"     # alguien agrega otra fila a mano
+    wb = load_workbook(f); wb.active.append(["DIS206AA", "otra", 1]); wb.save(f)
+    st = f.stat(); os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    r = services.approve(u["ger@x"], o["id"])
+    assert r["result"]["changes"] == 5
