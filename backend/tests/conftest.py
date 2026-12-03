@@ -7,7 +7,7 @@ import pytest
 # configuración que, si está en el .env real, cambiaría el resultado de las pruebas o tocaría cosas de verdad
 _LIMPIAR = ("N8N_WEBHOOK_URL", "N8N_WEBHOOK_SECRET", "N8N_DELAY", "PORTAL_URL", "SECRET_KEY", "MAGNUS_EXPORT", "MAGNUS_COL_CODIGO",
             "MAGNUS_COL_DESC", "READ_ONLY", "IGNORE_LOCKS", "PERMITIR_PERDIDA_XLSX", "LINK_MAP", "EXTRA_ROOTS", "EXCLUDE_DIRS",
-            "SCAN_TTL", "LOGIN_MAX_FAILS", "LOGIN_LOCK_MINUTES", "SOFFICE_PATH", "TOKEN_HOURS")
+            "SCAN_TTL", "SCAN_REFRESH", "LOGIN_MAX_FAILS", "LOGIN_LOCK_MINUTES", "SOFFICE_PATH", "TOKEN_HOURS")
 
 
 @pytest.fixture(autouse=True)
