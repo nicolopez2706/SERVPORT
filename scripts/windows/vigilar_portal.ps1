@@ -25,18 +25,20 @@ function Escuchando($p) {
     return [bool](Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue)
 }
 
-# 1) Unidad de red. Cada sesión de Windows tiene sus propias unidades: la tarea corre en una sesión aparte (sin
-#    ventanas), así que la conecta ella misma, con las credenciales guardadas de esta cuenta.
-if (-not (Test-Path "$Unidad\")) {
+# Unidad de red. Cada sesión de Windows tiene sus propias unidades y cada vez que corre la tarea es una sesión nueva
+# (sin ventanas): se conecta solo cuando hay que prender algo, porque lo que se prende la usa desde esta sesión.
+function Conectar-Unidad {
+    if (Test-Path "$Unidad\") { return }
     $salida = & net use $Unidad $Recurso /persistent:no 2>&1
     if (Test-Path "$Unidad\") { Anotar "Unidad $Unidad conectada a $Recurso." }
     else { Anotar "No se pudo conectar $Unidad a $Recurso : $salida" }
 }
 
-# 2) Portal
+# Portal
 if (Escuchando $Puerto) {
     # ya está prendido: nada que hacer (no se anota para no llenar el registro cada 5 minutos)
 } else {
+    Conectar-Unidad
     $iniciar = Join-Path $PSScriptRoot "iniciar_portal.ps1"
     Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -WorkingDirectory $back `
         -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "`"$iniciar`"", "-Puerto", $Puerto)
@@ -45,9 +47,10 @@ if (Escuchando $Puerto) {
     else { Anotar "Se intentó prender el portal pero todavía no responde. Ver backend\data\portal_errores.log" }
 }
 
-# 3) n8n, solo si está instalado en esta computadora
+# n8n, solo si está instalado en esta computadora
 $n8n = Get-Command n8n -ErrorAction SilentlyContinue
 if ($n8n -and -not (Escuchando $PuertoN8n)) {
+    Conectar-Unidad
     $env:NODES_EXCLUDE = "[]"                       # n8n 2.x: necesario para que el nodo Execute Command ejecute Python
     $logN8n = Join-Path $datos "n8n.log"
     Start-Process -FilePath "cmd.exe" -WindowStyle Hidden -WorkingDirectory $raiz `
