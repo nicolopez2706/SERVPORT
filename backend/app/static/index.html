@@ -95,7 +95,7 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .modal{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:24px 26px;box-shadow:0 24px 70px rgba(0,0,0,.32);animation:pop .18s ease-out}.modal h2{margin-bottom:10px;font-size:20px}
 #toast{position:fixed;right:20px;bottom:20px;display:grid;gap:8px;z-index:60}#toast div{background:var(--ink);color:#fff;padding:11px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.28);display:flex;align-items:center;gap:10px;animation:slide .25s ease-out}#toast div.err{background:var(--red)}#toast .ic{vertical-align:0}
 /* ingreso */
-.loginwrap{min-height:100vh;display:grid;grid-template-columns:1.05fr 1fr}
+.loginwrap{min-height:100vh;display:grid;grid-template-columns:1.05fr 1fr}.loginwrap.solo{grid-template-columns:1fr}.loginwrap.solo .login .lg-m{display:block;height:40px;margin-bottom:20px}
 .lbrand{background:linear-gradient(150deg,#14202B 0%,#0F4C63 65%,#0A7C9E 100%);color:#fff;padding:44px 56px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
 .lbrand:before{content:"";position:absolute;right:-120px;top:-120px;width:380px;height:380px;border-radius:50%;background:rgba(232,102,10,.3)}.lbrand:after{content:"";position:absolute;left:-90px;bottom:-130px;width:320px;height:320px;border-radius:50%;background:rgba(255,255,255,.06)}
 .lbrand>*{position:relative;z-index:1}.logobox{background:#fff;border-radius:14px;padding:10px 16px;display:inline-block;align-self:flex-start}.logobox img{height:34px;display:block}
@@ -217,13 +217,7 @@ const nameOf = (email) => (S.names && S.names[email]) || email;
 /* ====================== ingreso ====================== */
 function logout() { localStorage.removeItem('sv_token'); S.token = null; S.user = null; S.perms = []; S.names = null; S.chat = []; S.cr = null; location.hash = ''; render(); }
 function loginView(msg) {
-  $('#root').innerHTML = `<div class="loginwrap"><div class="lbrand"><div class="logobox"><img src="/static/logo.png" alt="SERVELEC"></div>
-  <div class="lmsg"><h1>Portal SERVELEC</h1><p>Códigos y documentación de productos, proyectos de Ingeniería y las tareas de cada mes de Administración, con el tiempo que dedica cada equipo, en un solo lugar.</p>
-  <ul class="lfeat"><li>${chip('file', 't-or', 'sm')}<div><b>Códigos y documentación</b><span class="d">Cambios de código en todas las planillas, con respaldo, aprobación y reversión.</span></div></li>
-  <li>${chip('timer', 't-or', 'sm')}<div><b>Cronos · tiempos y tareas</b><span class="d">Proyectos, tareas que se repiten cada mes y cronómetro por tarea.</span></div></li>
-  <li>${chip('chart', 't-or', 'sm')}<div><b>Informes y auditoría</b><span class="d">Horas por persona y por proyecto, exportables a Excel; todo cambio queda registrado.</span></div></li></ul></div>
-  <div class="lfoot">SERVELEC · Powering Company</div></div>
-  <div class="lform"><div class="login"><img class="lg-m" src="/static/logo.png" alt="SERVELEC"><h2>Ingresá</h2>
+  $('#root').innerHTML = `<div class="loginwrap solo"><div class="lform"><div class="login"><img class="lg-m" src="/static/logo.png" alt="SERVELEC"><h2>Ingresá</h2>
   <p class="muted" style="margin:4px 0 18px">Usá tu correo de la empresa.</p>${msg ? `<div class="notice bad">${esc(msg)}</div>` : ''}
   <form data-form="login"><div class="f"><label for="em">Correo</label><div class="ibox">${ic('mail')}<input id="em" name="email" type="email" autocomplete="username" required></div></div>
   <div class="f"><label for="pw">Clave</label><div class="ibox">${ic('lock')}<input id="pw" name="password" type="password" autocomplete="current-password" required><button class="eye btn" type="button" data-act="showpw" aria-label="Mostrar u ocultar la clave">${ic('eye')}</button></div></div>
