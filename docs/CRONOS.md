@@ -1,8 +1,8 @@
 # Cronos · Tiempos y tareas (módulo del Portal SERVELEC)
 
 Cronos registra cuánto tiempo lleva cada tarea, de cada proyecto, de cada grupo de trabajo, y quién lo trabajó.
-También lleva las **tareas del mes** (las que se repiten todos los meses, como en Administración) y las **tareas fijas**
-que se cargan solas en cada proyecto nuevo de un grupo.
+En los grupos de **Administración** lleva las **tareas del mes** (las que se repiten todos los meses y las eventuales);
+en los de **Ingeniería**, las **tareas fijas** que se cargan solas en cada proyecto nuevo del grupo.
 Está dentro del mismo portal: se entra con el mismo correo y clave y se cambia de módulo con el selector
 **Documentación / Cronos** del menú.
 
@@ -15,16 +15,30 @@ Grupo de trabajo   (lo crea cualquiera; quien lo crea queda como líder y suma a
          └─ Registros de tiempo (cada «Iniciar → Pausar» del cronómetro es un registro; la tarea los suma)
 ```
 
+## Grupos de Ingeniería y grupos de Administración
+
+Cada grupo de trabajo es de un área, y cada área trabaja distinto:
+
+| | Grupo de **Ingeniería** | Grupo de **Administración** |
+|---|---|---|
+| Cómo trabaja | Por **proyectos** | Por **mes** |
+| Tareas que se repiten | **Tareas fijas de proyecto**: se cargan solas en cada proyecto nuevo | **Tareas del mes**: las que se repiten todos los meses, las eventuales (solo ese mes) y las nuevas que se repiten de acá en adelante, cada una con su responsable |
+| Quién lo ve | Ingeniería, Abastecimiento y Colaborador | Administración |
+
+**Gerencia y Sistemas ven todos los grupos.** Cada persona ve solo los grupos de su área, y a un grupo solo se puede
+sumar gente de esa área (o de Gerencia y Sistemas). Quien crea un grupo lo crea de su área; Gerencia y Sistemas eligen
+el área al crearlo. Los grupos que ya existían antes de este cambio quedaron como grupos de Ingeniería.
+
 ## Quién puede qué
 
 | | Administración / Colaborador / Ingeniería / Abastecimiento | Líder del grupo | Gerencia y Sistemas |
 |---|---|---|---|
 | Cronometrar tareas de sus grupos | ✔ | ✔ | ✔ (si son miembros del grupo) |
 | Crear proyectos y tareas, cambiar estados | ✔ | ✔ | ✔ |
-| Cargar tareas del mes y tareas fijas de proyecto | ✔ (en sus grupos) | ✔ | ✔ |
+| Cargar tareas del mes (grupos de Administración) y tareas fijas de proyecto (grupos de Ingeniería) | ✔ (en sus grupos) | ✔ | ✔ |
 | Derivar una tarea | La suya, o tomar una sin responsable | Cualquiera del grupo | Cualquiera |
 | Sumar / quitar colaboradores | — | ✔ (no nombra líderes) | ✔ |
-| Crear grupos | ✔ (queda como líder) | ✔ | ✔ |
+| Crear grupos | ✔ de su área (queda como líder) | ✔ de su área | ✔ de cualquier área |
 | Editar y archivar grupos | — | ✔ | ✔ |
 | Nombrar o sacar líderes | — | — | ✔ |
 | Corregir tiempos | Solo los suyos y **con permiso vigente** | Solo los suyos con permiso | Los de todos |

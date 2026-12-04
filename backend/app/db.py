@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS cr_grupos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
   descripcion TEXT NOT NULL DEFAULT '',
+  area TEXT NOT NULL DEFAULT 'ingenieria',
   archivado INTEGER NOT NULL DEFAULT 0,
   creado_por TEXT NOT NULL,
   creado_en TEXT NOT NULL
@@ -213,6 +214,10 @@ def init_db():
     cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_proyectos)")}
     if "mes" not in cols:
         con.execute("ALTER TABLE cr_proyectos ADD COLUMN mes TEXT")
+    # Cronos: el área de cada grupo (los que ya existían eran de Ingeniería)
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_grupos)")}
+    if "area" not in cols:
+        con.execute("ALTER TABLE cr_grupos ADD COLUMN area TEXT NOT NULL DEFAULT 'ingenieria'")
     cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_tareas)")}
     if "plantilla_id" not in cols:
         con.execute("ALTER TABLE cr_tareas ADD COLUMN plantilla_id INTEGER")

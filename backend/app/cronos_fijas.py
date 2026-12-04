@@ -130,6 +130,8 @@ def asegurar_mes(con, gid, mes=None, crear=False, por=AUTO):
     quedan como estaban y los futuros se completan cuando llegan. Devuelve el proyecto del mes (o None si no hay)."""
     mes = mes or mes_actual()
     g = C._grupo(con, gid)
+    if g["area"] != "administracion":          # los grupos de Ingeniería trabajan por proyecto, no por mes
+        return None
     if g["archivado"]:
         return _proyecto_mes(con, gid, mes, False)
     plantillas = _mensuales_de(con, gid, mes) if mes == mes_actual() else []
@@ -149,7 +151,7 @@ def generar_meses(gids=None):
     """Arma el mes en curso de los grupos que tienen tareas mensuales (al arrancar el portal y cada vez que alguien entra)."""
     con = connect()
     try:
-        q = "SELECT DISTINCT p.grupo_id FROM cr_plantillas p JOIN cr_grupos g ON g.id=p.grupo_id WHERE p.tipo='mensual' AND g.archivado=0"
+        q = "SELECT DISTINCT p.grupo_id FROM cr_plantillas p JOIN cr_grupos g ON g.id=p.grupo_id WHERE p.tipo='mensual' AND g.archivado=0 AND g.area='administracion'"
         todos = [r["grupo_id"] for r in con.execute(q)]
         hechos = 0
         for gid in todos:
@@ -180,6 +182,14 @@ def _plantilla(con, plid):
     if not p:
         raise LookupError("No existe esa tarea fija.")
     return p
+
+
+def _area_ok(g, tipo):
+    """Tareas del mes: grupos de Administración. Tareas fijas de proyecto: grupos de Ingeniería."""
+    if tipo == "mensual" and g["area"] != "administracion":
+        raise ValueError("Este grupo es de Ingeniería: trabaja por proyectos, no tiene tareas del mes.")
+    if tipo == "proyecto" and g["area"] != "ingenieria":
+        raise ValueError("Las tareas fijas de proyecto son de los grupos de Ingeniería.")
 
 
 def _gestiona_fijas(con, u, gid):
@@ -234,6 +244,7 @@ def crear_fija(u, gid, tipo, datos, repetir="si", mes=None):
         _gestiona_fijas(con, u, gid)
         if g["archivado"]:
             raise ValueError("El grupo está archivado.")
+        _area_ok(g, tipo)
         d = _datos(con, gid, tipo, datos)
         if "orden" not in datos or datos.get("orden") in (None, ""):
             d["orden"] = _orden_siguiente(con, gid, tipo)
@@ -368,7 +379,7 @@ def resumen_meses(con, u, gids=None):
         if not p:
             continue
         g = C._grupo(con, gid)
-        if g["archivado"]:
+        if g["archivado"] or g["area"] != "administracion":
             continue
         a = _avance(con, p["id"])
         mias = con.execute("SELECT COUNT(*) FROM cr_tareas WHERE proyecto_id=? AND responsable=? AND estado NOT IN ('completada','cancelada')",
@@ -385,6 +396,7 @@ def ver_mes(u, gid, mes=None):
     try:
         g = C._grupo(con, gid)
         C._ver_grupo(con, u, gid)
+        _area_ok(g, "mensual")
         p = asegurar_mes(con, gid, mes)
         con.commit()
         nombres = C._nombres(con)
@@ -426,6 +438,7 @@ def crear_tarea_mes(u, gid, mes, datos):
     try:
         g = C._grupo(con, gid)
         C._ver_grupo(con, u, gid)
+        _area_ok(g, "mensual")
         if g["archivado"]:
             raise ValueError("El grupo está archivado.")
         p = _proyecto_mes(con, gid, mes, mes >= mes_actual(), u)
@@ -454,7 +467,7 @@ def meses_resumen(u):
         con.commit()
         actual = mes_actual()
         out = []
-        for g in con.execute("SELECT * FROM cr_grupos WHERE archivado=0 ORDER BY nombre"):
+        for g in con.execute("SELECT * FROM cr_grupos WHERE archivado=0 AND area='administracion' ORDER BY nombre"):
             if g["id"] not in gids:
                 continue
             p = _proyecto_mes(con, g["id"], actual, False)
@@ -466,7 +479,7 @@ def meses_resumen(u):
                 if a["abiertas"]:
                     pend.append({"mes": r["mes"], "nombre_mes": nombre_mes(r["mes"]), "abiertas": a["abiertas"]})
             if not (p or fijas or pend or C._miembro(con, g["id"], u["email"])):
-                continue            # Gerencia/Sistemas ven todos los grupos: acá solo los que usan tareas del mes o donde están
+                continue            # Gerencia/Sistemas ven todos los grupos de Administración: acá solo los que ya usan tareas del mes o donde están
             out.append({"grupo_id": g["id"], "grupo": g["nombre"], "fijas": fijas, "mes": actual, "nombre_mes": nombre_mes(actual),
                         "avance": _avance(con, p["id"]) if p else None,
                         "mias_abiertas": con.execute("SELECT COUNT(*) FROM cr_tareas WHERE proyecto_id=? AND responsable=? AND "

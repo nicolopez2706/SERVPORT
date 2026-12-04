@@ -17,6 +17,6 @@ Si la olvidás, pedile a Sistemas que te la restablezca (no se puede ver ni recu
 | **Administración** | Solo Cronos (no ve la documentación): carga las tareas del mes —las que se repiten todos los meses y las de un solo mes—, las cronometra, les cambia el estado y ve si el mes quedó completo. |
 | **Colaborador** | Solo Cronos: cronometra sus tareas, crea proyectos y tareas en sus grupos, deriva y ve sus horas. |
 
-**En Cronos** todas las áreas cronometran las tareas de los grupos donde están. Gerencia y Sistemas además crean grupos, suman gente, cargan el valor hora, ven importes y corrigen tiempos de cualquiera; los demás corrigen los suyos solo con permiso. Detalle en `CRONOS.md`.
+**En Cronos** todas las áreas cronometran las tareas de los grupos donde están y pueden crear grupos (quedan como líderes). Cada área ve solo sus grupos: Administración los de Administración (tareas del mes); Ingeniería, Abastecimiento y Colaborador los de Ingeniería (proyectos con tareas fijas). Gerencia y Sistemas ven todos, nombran líderes, suman gente, cargan el valor hora, ven importes y corrigen tiempos de cualquiera; los demás corrigen los suyos solo con permiso. Detalle en `CRONOS.md`.
 
 Reglas que no cambian: nadie aprueba un pedido que pidió él mismo (salvo Sistemas); todo cambio guarda respaldo y se puede revertir; el usuario «Automatización» (n8n) nunca aprueba ni revierte.

@@ -22,7 +22,7 @@ def cr(env):
     con.commit(); con.close()
     for k in ("col@x", "col2@x"):
         u[k] = services.get_user(k)
-    g = cronos.crear_grupo(u["ger@x"], "Ingeniería de producto", "Equipo de desarrollo")
+    g = cronos.crear_grupo(u["ger@x"], "Ingeniería de producto", "Equipo de desarrollo", "ingenieria")
     cronos.agregar_miembro(u["ger@x"], g["id"], "ing@x", lider=True)
     cronos.agregar_miembro(u["ger@x"], g["id"], "col@x")
     cronos.agregar_miembro(u["ing@x"], g["id"], "col2@x")          # un líder también suma colaboradores
@@ -47,7 +47,7 @@ def test_permisos_basicos(cr):
     with pytest.raises(PermissionDenied):
         cronos.obtener_proyecto(u["ab@x"], pid)                  # no es miembro
     with pytest.raises(ValueError):
-        cronos.crear_grupo(u["sis@x"], "ingeniería DE producto")  # nombre repetido
+        cronos.crear_grupo(u["sis@x"], "ingeniería DE producto", area="ingenieria")  # nombre repetido
     with pytest.raises(PermissionDenied):
         cronos.agregar_miembro(u["col@x"], gid, "ab@x")          # un colaborador no suma gente
     with pytest.raises(PermissionDenied):

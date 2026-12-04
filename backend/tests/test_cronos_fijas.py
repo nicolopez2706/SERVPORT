@@ -25,7 +25,7 @@ def adm(env, monkeypatch):
     for k in ("adm@x", "adm2@x"):
         u[k] = services.get_user(k)
     _reloj(monkeypatch, dt.datetime(2026, 12, 4, 9, 0))
-    g = cronos.crear_grupo(u["ger@x"], "Administración", "Tareas administrativas")
+    g = cronos.crear_grupo(u["ger@x"], "Administración", "Tareas administrativas", "administracion")
     cronos.agregar_miembro(u["ger@x"], g["id"], "adm@x")
     cronos.agregar_miembro(u["ger@x"], g["id"], "adm2@x")
     return u, g["id"]
@@ -136,7 +136,7 @@ def test_permisos_tareas_fijas(adm):
 
 def test_tareas_fijas_de_proyecto(env):
     services, u, docs, data = env
-    g = cronos.crear_grupo(u["ger@x"], "Ingeniería de producto")
+    g = cronos.crear_grupo(u["ger@x"], "Ingeniería de producto", area="ingenieria")
     cronos.agregar_miembro(u["ger@x"], g["id"], "ing@x", lider=True)
     F.crear_fija(u["ing@x"], g["id"], "proyecto", {"titulo": "Lista de materiales", "prioridad": "alta", "dia": 7})
     F.crear_fija(u["ing@x"], g["id"], "proyecto", {"titulo": "Planos", "responsable": "ing@x"})
@@ -190,5 +190,47 @@ def test_cualquiera_crea_grupos(adm):
     with pytest.raises(PermissionDenied):
         cronos.agregar_miembro(u["adm@x"], g["id"], "adm2@x", lider=True)  # los líderes los nombra Gerencia o Sistemas
     # Gerencia crea un grupo sin quedar como miembro
-    g2 = cronos.crear_grupo(u["ger@x"], "Compras")
+    g2 = cronos.crear_grupo(u["ger@x"], "Compras", area="administracion")
     assert cronos.obtener_grupo(u["ger@x"], g2["id"])["miembros"] == []
+
+
+def test_areas_de_los_grupos(adm):
+    u, gid_adm = adm
+    # Ingeniería crea un grupo: es de Ingeniería, sin tareas del mes
+    gi = cronos.crear_grupo(u["ing@x"], "Tableros")
+    assert gi["area"] == "ingenieria"
+    with pytest.raises(PermissionDenied):
+        cronos.crear_grupo(u["ing@x"], "Otro", area="administracion")         # solo grupos de su área
+    with pytest.raises(ValueError):
+        cronos.crear_grupo(u["ger@x"], "Sin área")                           # Gerencia y Sistemas eligen el área
+    cronos.agregar_miembro(u["ing@x"], gi["id"], "ab@x")                     # Abastecimiento entra a grupos de Ingeniería
+    with pytest.raises(ValueError):
+        cronos.agregar_miembro(u["ger@x"], gi["id"], "adm@x")                # Administración no
+    with pytest.raises(ValueError):
+        cronos.agregar_miembro(u["ger@x"], gid_adm, "ing@x")                 # ni Ingeniería a uno de Administración
+    cronos.agregar_miembro(u["ger@x"], gid_adm, "sis@x")                     # Gerencia y Sistemas entran a cualquiera
+    gr = cronos.obtener_grupo(u["ing@x"], gi["id"])
+    assert gr["area"] == "ingenieria" and gr["mes"] is None and {c["email"] for c in gr["candidatos"]} >= {"ab@x", "ger@x"}
+    assert "adm@x" not in {c["email"] for c in gr["candidatos"]}
+    with pytest.raises(ValueError):
+        F.ver_mes(u["ing@x"], gi["id"])                                       # Ingeniería trabaja por proyecto
+    with pytest.raises(ValueError):
+        F.crear_fija(u["ing@x"], gi["id"], "mensual", {"titulo": "Algo"})
+    with pytest.raises(ValueError):
+        F.crear_fija(u["adm@x"], gid_adm, "proyecto", {"titulo": "Algo"})      # y Administración por mes
+    F.crear_fija(u["ing@x"], gi["id"], "proyecto", {"titulo": "Planos"})
+    # cada uno ve solo los grupos de su área; Gerencia y Sistemas, todos
+    assert [g["nombre"] for g in cronos.listar_grupos(u["ing@x"])] == ["Tableros"]
+    assert [g["nombre"] for g in cronos.listar_grupos(u["adm@x"])] == ["Administración"]
+    assert {g["nombre"] for g in cronos.listar_grupos(u["ger@x"])} == {"Administración", "Tableros"}
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_grupo(u["adm@x"], gi["id"])
+    F.crear_tarea_mes(u["adm@x"], gid_adm, None, {"titulo": "Pagar sueldos", "repetir": "si", "responsable": "adm@x"})
+    assert [g["grupo"] for g in F.meses_resumen(u["ger@x"])["grupos"]] == ["Administración"]
+    # un miembro viejo de otra área (por ejemplo, si le cambiaron el rol) deja de verlo
+    from app import db
+    con = db.connect(); con.execute("INSERT INTO cr_miembros(grupo_id,email,lider,agregado_por,agregado_en) VALUES(?,?,0,'x','x')",
+                                    (gi["id"], "adm2@x")); con.commit(); con.close()
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_grupo(u["adm2@x"], gi["id"])
+    assert "Tableros" not in [g["nombre"] for g in cronos.listar_grupos(u["adm2@x"])]

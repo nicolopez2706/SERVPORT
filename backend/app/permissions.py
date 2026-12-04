@@ -10,6 +10,19 @@ DOC_ROLES = ["Abastecimiento", "Ingeniería", "Gerencia", "Sistemas"]      # ár
 CRONO_ONLY_ROLES = ["Administración", "Colaborador"]                          # áreas que solo usan Cronos
 ROLES = DOC_ROLES + CRONO_ONLY_ROLES                                         # todas las áreas que se pueden asignar
 
+# Cronos: cada grupo de trabajo es de un área. Cada persona ve solo los grupos de su área; Gerencia y Sistemas ven todos.
+#   ingenieria:     trabaja por proyectos; cada proyecto nuevo trae las tareas fijas del grupo.
+#   administracion: trabaja por mes; tareas que se repiten todos los meses y tareas eventuales del mes.
+AREAS = {"ingenieria": "Ingeniería", "administracion": "Administración"}
+AREA_DE_ROL = {"Ingeniería": "ingenieria", "Abastecimiento": "ingenieria", "Colaborador": "ingenieria",
+               "Administración": "administracion"}
+
+
+def area_de(role):
+    """Área de grupos que ve una persona según su rol. None: Gerencia y Sistemas (ven todas)."""
+    return AREA_DE_ROL.get(role)
+
+
 # Usuario de servicio (n8n, asistente): puede mirar, pedir cambios y avisar codigos que faltan. Nunca aprueba, revierte ni administra.
 SERVICE_ROLE = "Automatización"
 
@@ -35,6 +48,7 @@ PERMS = {
     # ---- módulo Cronos (tiempos y proyectos)
     "crono": list(ROLES),                                # usar el cronómetro en los grupos donde es miembro
     "crono_admin": ["Gerencia", "Sistemas"],             # ver todos los grupos, nombrar líderes, corregir tiempos de todos, auditoría
+    "crono_mes": ["Administración", "Gerencia", "Sistemas"],          # pantalla «Tareas del mes» (grupos de Administración)
     "crono_valores": ["Gerencia", "Sistemas"],           # valor hora de cada persona, importes y facturación
     # ---- administración
     "admin": ["Sistemas"],

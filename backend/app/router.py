@@ -99,7 +99,7 @@ ROUTES = [
     ("GET", r"/api/crono/resumen", lambda u, m, q, b: cronos.resumen(u)),
     ("GET", r"/api/crono/opciones", lambda u, m, q, b: cronos.opciones(u)),
     ("GET", r"/api/crono/grupos", lambda u, m, q, b: cronos.listar_grupos(u, q.get("archivados") in ("1", "true"))),
-    ("POST", r"/api/crono/grupos", lambda u, m, q, b: cronos.crear_grupo(u, b.get("nombre"), b.get("descripcion", ""))),
+    ("POST", r"/api/crono/grupos", lambda u, m, q, b: cronos.crear_grupo(u, b.get("nombre"), b.get("descripcion", ""), b.get("area"))),
     ("GET", r"/api/crono/grupos/(\d+)", lambda u, m, q, b: cronos.obtener_grupo(u, int(m[0]))),
     ("PATCH", r"/api/crono/grupos/(\d+)", lambda u, m, q, b: cronos.editar_grupo(u, int(m[0]), b)),
     ("POST", r"/api/crono/grupos/(\d+)/miembros", lambda u, m, q, b: cronos.agregar_miembro(u, int(m[0]), b.get("email"), bool(b.get("lider")))),

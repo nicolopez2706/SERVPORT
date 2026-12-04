@@ -23,7 +23,7 @@ import json
 import os
 
 from .db import connect
-from .permissions import PermissionDenied, SERVICE_ROLE, can, require
+from .permissions import AREAS, PermissionDenied, SERVICE_ROLE, area_de, can, require
 
 # ------------------------------------------------------------------ catálogos
 ESTADOS_TAREA = {
@@ -139,6 +139,11 @@ def es_admin(u):
     return bool(u) and can(u["role"], "crono_admin")
 
 
+def area_usuario(u):
+    """Área de grupos que ve la persona; None = todas (Gerencia y Sistemas)."""
+    return None if es_admin(u) else area_de(u["role"])
+
+
 def ve_valores(u):
     return bool(u) and can(u["role"], "crono_valores")
 
@@ -188,8 +193,10 @@ def _miembro(con, gid, email):
 
 
 def _ver_grupo(con, u, gid):
-    """Puede ver/usar el grupo: Gerencia/Sistemas o un miembro."""
-    if es_admin(u) or _miembro(con, gid, u["email"]):
+    """Puede ver/usar el grupo: Gerencia/Sistemas, o un miembro del área del grupo."""
+    if es_admin(u):
+        return
+    if _miembro(con, gid, u["email"]) and _grupo(con, gid)["area"] == area_usuario(u):
         return
     raise PermissionDenied("No sos miembro de ese grupo de trabajo.")
 
@@ -209,21 +216,25 @@ def _gestiona_grupo(con, u, gid):
 def _grupos_de(con, u):
     if es_admin(u):
         return [r["id"] for r in con.execute("SELECT id FROM cr_grupos")]
-    return [r["grupo_id"] for r in con.execute("SELECT grupo_id FROM cr_miembros WHERE email=?", (u["email"],))]
+    return [r["grupo_id"] for r in con.execute("SELECT m.grupo_id FROM cr_miembros m JOIN cr_grupos g ON g.id=m.grupo_id "
+                                               "WHERE m.email=? AND g.area=?", (u["email"], area_usuario(u)))]
 
 
-def _personas_crono(con):
-    """{correo: nombre} de las personas que pueden usar Cronos (activas; nunca el usuario de servicio de n8n)."""
+def _personas_crono(con, area=None):
+    """{correo: nombre} de las personas que pueden usar Cronos (activas; nunca el usuario de servicio de n8n).
+    Con área: solo las de esa área, más Gerencia y Sistemas."""
     return {r["email"]: r["name"] for r in con.execute("SELECT email, name, role FROM users WHERE active=1 ORDER BY name")
-            if r["role"] != SERVICE_ROLE and can(r["role"], "crono")}
+            if r["role"] != SERVICE_ROLE and can(r["role"], "crono") and (area is None or area_de(r["role"]) in (None, area))}
 
 
-def _usuario_crono(con, email):
+def _usuario_crono(con, email, area=None):
     r = con.execute("SELECT * FROM users WHERE email=?", (str(email or "").strip().lower(),)).fetchone()
     if not r or not r["active"]:
         raise ValueError("Esa persona no existe o está desactivada.")
     if r["role"] == SERVICE_ROLE or not can(r["role"], "crono"):
         raise ValueError("Ese usuario no puede registrar tiempos.")
+    if area and area_de(r["role"]) not in (None, area):
+        raise ValueError(f"Esa persona es de otra área: a un grupo de {AREAS[area]} solo se suma gente de {AREAS[area]}, Gerencia o Sistemas.")
     return r
 
 
@@ -381,6 +392,7 @@ def listar_grupos(u, incluir_archivados=False):
                 "SELECT r.inicio, r.fin FROM cr_registros r JOIN cr_tareas t ON t.id=r.tarea_id JOIN cr_proyectos p ON p.id=t.proyecto_id "
                 "WHERE p.grupo_id=? AND r.eliminado=0", (g["id"],)))
             out.append({"id": g["id"], "nombre": g["nombre"], "descripcion": g["descripcion"], "archivado": bool(g["archivado"]),
+                        "area": g["area"], "area_nombre": AREAS.get(g["area"], g["area"]),
                         "miembros": len(miembros), "lideres": [nombres.get(m["email"], m["email"]) for m in miembros if m["lider"]],
                         "proyectos_abiertos": abiertos, "proyectos": sum(r["n"] for r in pr), "segundos": seg,
                         "soy_lider": any(m["email"] == u["email"] and m["lider"] for m in miembros),
@@ -391,26 +403,32 @@ def listar_grupos(u, incluir_archivados=False):
         con.close()
 
 
-def crear_grupo(u, nombre, descripcion=""):
-    """Cualquier persona que usa Cronos puede crear un grupo. Si no es Gerencia/Sistemas, queda como líder del grupo
-    (así lo ve y puede sumar a su gente)."""
+def crear_grupo(u, nombre, descripcion="", area=None):
+    """Cualquier persona que usa Cronos puede crear un grupo. El grupo es del área de quien lo crea (Gerencia y Sistemas
+    eligen el área). Si no es Gerencia/Sistemas, queda como líder del grupo (así lo ve y puede sumar a su gente)."""
     _req(u)
     nombre = _txt(nombre, "el nombre del grupo", 80, True)
     descripcion = _txt(descripcion, "la descripción", 500)
+    propia = area_usuario(u)
+    area = str(area or "").strip().lower() or propia
+    if area not in AREAS:
+        raise ValueError("Elegí el área del grupo: Ingeniería o Administración.")
+    if propia and area != propia:
+        raise PermissionDenied(f"Solo podés crear grupos de {AREAS[propia]}.")
     con = connect()
     try:
         if con.execute("SELECT 1 FROM cr_grupos WHERE nombre=? COLLATE NOCASE", (nombre,)).fetchone():
             raise ValueError("Ya existe un grupo con ese nombre.")
-        cur = con.execute("INSERT INTO cr_grupos(nombre,descripcion,creado_por,creado_en) VALUES(?,?,?,?)",
-                          (nombre, descripcion, u["email"], _iso(ahora())))
+        cur = con.execute("INSERT INTO cr_grupos(nombre,descripcion,area,creado_por,creado_en) VALUES(?,?,?,?,?)",
+                          (nombre, descripcion, area, u["email"], _iso(ahora())))
         gid = cur.lastrowid
-        _aud(con, u, "Creó el grupo", "grupo", gid, despues={"nombre": nombre, "descripcion": descripcion}, grupo_id=gid)
+        _aud(con, u, "Creó el grupo", "grupo", gid, despues={"nombre": nombre, "descripcion": descripcion, "area": AREAS[area]}, grupo_id=gid)
         if not es_admin(u):
             con.execute("INSERT INTO cr_miembros(grupo_id,email,lider,agregado_por,agregado_en) VALUES(?,?,?,?,?)",
                         (gid, u["email"], 1, u["email"], _iso(ahora())))
             _aud(con, u, "Nombró líder", "miembro", None, u["email"], None, {"lider": True}, "Creó el grupo", grupo_id=gid)
         con.commit()
-        return {"id": gid, "nombre": nombre}
+        return {"id": gid, "nombre": nombre, "area": area}
     finally:
         con.close()
 
@@ -472,19 +490,21 @@ def obtener_grupo(u, gid):
                                              (gid, m["email"])).fetchone()[0]}
                     for m in con.execute("SELECT * FROM cr_miembros WHERE grupo_id=? ORDER BY lider DESC, email", (gid,))]
         from . import cronos_fijas as F
-        if not g["archivado"]:
+        adm = g["area"] == "administracion"
+        if adm and not g["archivado"]:
             F.asegurar_mes(con, gid)
             con.commit()
         proyectos = [_proyecto_corto(con, p, nombres) for p in con.execute(
             "SELECT * FROM cr_proyectos WHERE grupo_id=? AND mes IS NULL ORDER BY CASE WHEN estado IN ('completado','cancelado') THEN 1 ELSE 0 END, "
             "COALESCE(vence,'9999'), id DESC", (gid,))]
-        mes = F.resumen_meses(con, u, [gid])
+        mes = F.resumen_meses(con, u, [gid]) if adm else []
         return {"id": g["id"], "nombre": g["nombre"], "descripcion": g["descripcion"], "archivado": bool(g["archivado"]),
-                "candidatos": [{"email": e, "nombre": n} for e, n in _personas_crono(con).items()],
+                "area": g["area"], "area_nombre": AREAS.get(g["area"], g["area"]),
+                "candidatos": [{"email": e, "nombre": n} for e, n in _personas_crono(con, g["area"]).items()],
                 "creado_por": nombres.get(g["creado_por"], g["creado_por"]), "creado_en": g["creado_en"],
                 "miembros": miembros, "proyectos": proyectos,
-                "fijas_proyecto": F.listar_fijas(con, gid, "proyecto", nombres),
-                "mensuales": len(F.listar_fijas(con, gid, "mensual", nombres)), "mes": mes[0] if mes else None,
+                "fijas_proyecto": [] if adm else F.listar_fijas(con, gid, "proyecto", nombres),
+                "mensuales": len(F.listar_fijas(con, gid, "mensual", nombres)) if adm else 0, "mes": mes[0] if mes else None,
                 "puede_fijas": es_admin(u) or bool(_miembro(con, gid, u["email"])),
                 "puede_gestionar": es_admin(u) or _es_lider(con, gid, u["email"]),
                 "puede_editar": es_admin(u) or _es_lider(con, gid, u["email"]), "admin": es_admin(u)}
@@ -507,9 +527,9 @@ def agregar_miembro(u, gid, email, lider=False):
     _req(u)
     con = connect()
     try:
-        _grupo(con, gid)
+        g = _grupo(con, gid)
         _gestiona_grupo(con, u, gid)
-        r = _usuario_crono(con, email)
+        r = _usuario_crono(con, email, g["area"])
         email = r["email"]
         lider = bool(lider)
         if lider and not es_admin(u):
