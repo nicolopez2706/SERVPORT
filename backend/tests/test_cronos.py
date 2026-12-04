@@ -43,9 +43,7 @@ def _reg(email, tid, ini, fin):
 def test_permisos_basicos(cr):
     u, gid, pid, t1, t2 = cr
     with pytest.raises(PermissionDenied):
-        cronos.crear_grupo(u["col@x"], "Otro")                   # solo Gerencia/Sistemas crean grupos
-    with pytest.raises(PermissionDenied):
-        cronos.crear_grupo(u["ing@x"], "Otro")
+        cronos.editar_grupo(u["col@x"], gid, {"nombre": "Otro nombre"})   # editar: Gerencia, Sistemas o un líder
     with pytest.raises(PermissionDenied):
         cronos.obtener_proyecto(u["ab@x"], pid)                  # no es miembro
     with pytest.raises(ValueError):
@@ -249,7 +247,7 @@ def test_rutas_http(cr):
     st, r = dispatch("GET", "/api/crono/resumen", {}, {}, col)
     assert st == 200 and r["corriendo"]["tarea_id"] == t1
     assert dispatch("POST", "/api/crono/pausar", {}, {}, col)[0] == 200
-    assert dispatch("POST", "/api/crono/grupos", {}, {"nombre": "X"}, col)[0] == 403
+    assert dispatch("POST", "/api/crono/grupos", {}, {"nombre": "X"}, col)[0] == 200      # cualquiera crea grupos
     assert dispatch("POST", "/api/crono/tareas", {}, {"proyecto_id": "abc", "titulo": "x"}, col)[0] == 400
     st, o = dispatch("GET", "/api/crono/opciones", {}, {}, ger)
     assert st == 200 and o["valores"] and o["grupos"][0]["id"] == gid

@@ -9,7 +9,7 @@ Está dentro del mismo portal: se entra con el mismo correo y clave y se cambia 
 ## Cómo se organiza
 
 ```
-Grupo de trabajo   (lo crean Gerencia o Sistemas, que suman a los colaboradores y nombran líderes)
+Grupo de trabajo   (lo crea cualquiera; quien lo crea queda como líder y suma a su gente)
  └─ Proyecto       (lo crea cualquier miembro del grupo)
      └─ Tarea      (la crea cualquier miembro; tiene un responsable y se puede derivar)
          └─ Registros de tiempo (cada «Iniciar → Pausar» del cronómetro es un registro; la tarea los suma)
@@ -24,7 +24,9 @@ Grupo de trabajo   (lo crean Gerencia o Sistemas, que suman a los colaboradores 
 | Cargar tareas del mes y tareas fijas de proyecto | ✔ (en sus grupos) | ✔ | ✔ |
 | Derivar una tarea | La suya, o tomar una sin responsable | Cualquiera del grupo | Cualquiera |
 | Sumar / quitar colaboradores | — | ✔ (no nombra líderes) | ✔ |
-| Crear, editar y archivar grupos | — | — | ✔ |
+| Crear grupos | ✔ (queda como líder) | ✔ | ✔ |
+| Editar y archivar grupos | — | ✔ | ✔ |
+| Nombrar o sacar líderes | — | — | ✔ |
 | Corregir tiempos | Solo los suyos y **con permiso vigente** | Solo los suyos con permiso | Los de todos |
 | Informes | Sus horas | Horas de todo su grupo | Todo, con importes |
 | Valor hora, tarifa, remuneración y facturación | — | — | ✔ |

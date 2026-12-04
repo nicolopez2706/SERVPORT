@@ -174,3 +174,21 @@ def test_api_tareas_del_mes(adm):
     assert dispatch("GET", "/api/crono/meses", token=tok)[1]["grupos"][0]["avance"]["total"] == 1
     assert dispatch("POST", f"/api/crono/fijas/{r['id']}/baja", body={}, token=tok)[0] == 200
     assert dispatch("GET", f"/api/crono/grupos/{gid}/mes", {"mes": "2026-1x"}, token=tok)[0] == 400
+
+
+def test_cualquiera_crea_grupos(adm):
+    u, gid = adm
+    g = cronos.crear_grupo(u["adm@x"], "Cobranzas", "Seguimiento de deudas")
+    gr = cronos.obtener_grupo(u["adm@x"], g["id"])
+    assert [(m["email"], m["lider"]) for m in gr["miembros"]] == [("adm@x", True)] and gr["puede_editar"]
+    cronos.agregar_miembro(u["adm@x"], g["id"], "adm2@x")                   # como líder suma a su gente
+    p = cronos.crear_proyecto(u["adm2@x"], g["id"], "Clientes morosos")     # y cualquier miembro crea proyectos y tareas
+    cronos.crear_tarea(u["adm2@x"], p["id"], "Llamar a clientes")
+    cronos.editar_grupo(u["adm@x"], g["id"], {"descripcion": "Cobranzas y pagos"})
+    with pytest.raises(PermissionDenied):
+        cronos.editar_grupo(u["adm2@x"], g["id"], {"nombre": "Otro"})      # editar/archivar: líder, Gerencia o Sistemas
+    with pytest.raises(PermissionDenied):
+        cronos.agregar_miembro(u["adm@x"], g["id"], "adm2@x", lider=True)  # los líderes los nombra Gerencia o Sistemas
+    # Gerencia crea un grupo sin quedar como miembro
+    g2 = cronos.crear_grupo(u["ger@x"], "Compras")
+    assert cronos.obtener_grupo(u["ger@x"], g2["id"])["miembros"] == []

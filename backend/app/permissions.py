@@ -34,7 +34,7 @@ PERMS = {
     "links_fix": ["Sistemas"],                           # repararlos
     # ---- módulo Cronos (tiempos y proyectos)
     "crono": list(ROLES),                                # usar el cronómetro en los grupos donde es miembro
-    "crono_admin": ["Gerencia", "Sistemas"],             # crear grupos, sumar colaboradores, corregir tiempos de todos, auditoría
+    "crono_admin": ["Gerencia", "Sistemas"],             # ver todos los grupos, nombrar líderes, corregir tiempos de todos, auditoría
     "crono_valores": ["Gerencia", "Sistemas"],           # valor hora de cada persona, importes y facturación
     # ---- administración
     "admin": ["Sistemas"],

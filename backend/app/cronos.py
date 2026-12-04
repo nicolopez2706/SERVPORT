@@ -1,7 +1,7 @@
 """Cronos: grupos de trabajo, proyectos, tareas y cronómetro de tiempos.
 
 Cómo se organiza
-  Grupo de trabajo  (lo crean Gerencia o Sistemas, que también suman a los colaboradores)
+  Grupo de trabajo  (lo crea cualquiera: quien lo crea queda como líder; Gerencia y Sistemas ven y gestionan todos)
     └─ Proyecto      (lo crea cualquier miembro del grupo)
          └─ Tarea    (la crea cualquier miembro; tiene un responsable, y se puede derivar a otro miembro)
               └─ Registros de tiempo (cada «iniciar → pausar» del cronómetro es un registro; se suman)
@@ -392,7 +392,9 @@ def listar_grupos(u, incluir_archivados=False):
 
 
 def crear_grupo(u, nombre, descripcion=""):
-    require(u, "crono_admin")
+    """Cualquier persona que usa Cronos puede crear un grupo. Si no es Gerencia/Sistemas, queda como líder del grupo
+    (así lo ve y puede sumar a su gente)."""
+    _req(u)
     nombre = _txt(nombre, "el nombre del grupo", 80, True)
     descripcion = _txt(descripcion, "la descripción", 500)
     con = connect()
@@ -403,6 +405,10 @@ def crear_grupo(u, nombre, descripcion=""):
                           (nombre, descripcion, u["email"], _iso(ahora())))
         gid = cur.lastrowid
         _aud(con, u, "Creó el grupo", "grupo", gid, despues={"nombre": nombre, "descripcion": descripcion}, grupo_id=gid)
+        if not es_admin(u):
+            con.execute("INSERT INTO cr_miembros(grupo_id,email,lider,agregado_por,agregado_en) VALUES(?,?,?,?,?)",
+                        (gid, u["email"], 1, u["email"], _iso(ahora())))
+            _aud(con, u, "Nombró líder", "miembro", None, u["email"], None, {"lider": True}, "Creó el grupo", grupo_id=gid)
         con.commit()
         return {"id": gid, "nombre": nombre}
     finally:
@@ -410,10 +416,13 @@ def crear_grupo(u, nombre, descripcion=""):
 
 
 def editar_grupo(u, gid, datos):
-    require(u, "crono_admin")
+    """Editar nombre/descripción y archivar: Gerencia, Sistemas o un líder del grupo."""
+    _req(u)
     con = connect()
     try:
         g = _grupo(con, gid)
+        if not (es_admin(u) or _es_lider(con, gid, u["email"])):
+            raise PermissionDenied("Solo Gerencia, Sistemas o un líder del grupo pueden editarlo o archivarlo.")
         antes, despues = {}, {}
         if "nombre" in datos:
             n = _txt(datos["nombre"], "el nombre del grupo", 80, True)
@@ -477,7 +486,8 @@ def obtener_grupo(u, gid):
                 "fijas_proyecto": F.listar_fijas(con, gid, "proyecto", nombres),
                 "mensuales": len(F.listar_fijas(con, gid, "mensual", nombres)), "mes": mes[0] if mes else None,
                 "puede_fijas": es_admin(u) or bool(_miembro(con, gid, u["email"])),
-                "puede_gestionar": es_admin(u) or _es_lider(con, gid, u["email"]), "admin": es_admin(u)}
+                "puede_gestionar": es_admin(u) or _es_lider(con, gid, u["email"]),
+                "puede_editar": es_admin(u) or _es_lider(con, gid, u["email"]), "admin": es_admin(u)}
     finally:
         con.close()
 
