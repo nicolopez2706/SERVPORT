@@ -1,15 +1,16 @@
-# INGENIA · Portal de Ingeniería de SERVELEC
+# Portal SERVELEC
 
 Un solo portal con dos módulos:
 
 - **Códigos y documentación**: cambia un código por otro (X → Y) en las planillas de documentación (`.ods`, `.xls`,
   `.xlsx`) con pedido, aprobación, respaldo, auditoría y posibilidad de revertir; arma y lee códigos con las reglas de
   los instructivos I.FP02; revisiones, accesos directos y control contra Magnus.
-- **Cronos · tiempos y proyectos**: grupos de trabajo, proyectos, tareas con estados, cronómetro por tarea (pausar y
+- **Cronos · tiempos y tareas**: grupos de trabajo, proyectos, tareas con estados, cronómetro por tarea (pausar y
   reanudar), derivación de tareas, valor hora, informes con filtros y exportación a Excel, y auditoría de cada corrección
-  de tiempos. Guía: `docs/CRONOS.md`.
+  de tiempos. Además, **tareas del mes** (tareas que se repiten todos los meses, pensadas para Administración) y
+  **tareas fijas de proyecto** (las que se cargan solas en cada proyecto nuevo de un grupo). Guía: `docs/CRONOS.md`.
 
-El área **«Colaborador»** entra solo a Cronos; las demás áreas ven los dos módulos.
+Las áreas **«Administración»** y **«Colaborador»** entran solo a Cronos (no ven la documentación); las demás áreas ven los dos módulos.
 
 ## Qué hay en cada carpeta
 
@@ -18,7 +19,7 @@ El área **«Colaborador»** entra solo a Cronos; las demás áreas ven los dos 
 | `backend/` | Portal y motor (FastAPI + SQLite). Lógica en `app/`, pruebas en `tests/`. Ver `backend/README.md`. |
 | `scripts/` | `revisar_secretos.py` (frena claves antes de subir a GitHub), `windows\` (instalar, iniciar, abrir puerto, tareas programadas) y scripts de práctica anteriores al portal. |
 | `workflows/` | Flujos de n8n listos para importar (`portal-avisos.json`, `portal-limpieza-semanal.json`, `portal-magnus-semanal.json`). |
-| `docs/` | `INSTALACION_OFICINA.md` (instalar en la computadora de la oficina), `GUIA_POR_AREA.md` y `CRONOS.md` (módulo de tiempos y proyectos). |
+| `docs/` | `INSTALACION_OFICINA.md` (instalar en la computadora de la oficina), `GUIA_POR_AREA.md` y `CRONOS.md` (módulo de tiempos, proyectos y tareas del mes). |
 
 ## Arranque rápido (Windows, PowerShell, desde `backend`)
 

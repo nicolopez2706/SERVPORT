@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#F4F6F8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23E8660A'/%3E%3Cpath d='M18 5L8 18h7l-1 9 10-13h-7z' fill='white'/%3E%3C/svg%3E">
-<title>INGENIA · Portal de Ingeniería | SERVELEC</title>
+<title>Portal SERVELEC</title>
 <style>
 :root{--ink:#14202B;--ink2:#3F4D59;--mute:#62707B;--paper:#F4F6F8;--panel:#fff;--line:#DCE2E7;--line2:#EBEFF2;--orange:#E8660A;--btn:#C2540A;--btn-h:#A44708;--orange-bg:#FDEBDD;--teal:#0A8FB5;--teal-d:#066A86;--teal-bg:#DDF1F7;--green:#1B7F46;--green-bg:#DFF3E7;--amber:#8F5400;--amber-bg:#FBEFD2;--red:#B3261E;--red-bg:#FBE3E1;
 --r:14px;--r-sm:9px;--sh:0 1px 2px rgba(20,32,43,.05),0 4px 14px rgba(20,32,43,.05);--sh-h:0 2px 4px rgba(20,32,43,.06),0 12px 28px rgba(20,32,43,.12);
@@ -65,7 +65,7 @@ label{display:block;font-weight:600;font-size:14.5px;margin:0 0 5px}
 input,select,textarea{font:inherit;width:100%;padding:9px 12px;border:1px solid #BCC7CF;border-radius:var(--r-sm);background:#fff;color:var(--ink);transition:border-color .15s,box-shadow .15s}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 3px rgba(10,143,181,.18)}
 textarea{min-height:80px;resize:vertical}
-input[type=checkbox]{width:18px;height:18px;padding:0;margin:2px 0 0;accent-color:var(--btn);flex:none}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;padding:0;margin:2px 0 0;accent-color:var(--btn);flex:none}
 label:has(>input[type=checkbox]){display:flex;gap:10px;align-items:flex-start}
 .f{margin:0 0 14px}.f .hint{font-size:14px;color:var(--mute);margin-top:4px}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .sbox,.ibox{position:relative;flex:1 1 280px;max-width:400px}.sbox .ic,.ibox>.ic{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none}.sbox input,.ibox input{padding-left:38px}
@@ -123,8 +123,8 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .msg ul{margin:8px 0 0;padding-left:20px}.msg li{margin:2px 0}
 .mcodes,.macts,.chatsug{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chatform{display:flex;gap:10px;margin-top:14px}.chatform input{flex:1}
-/* ===== INGENIA: marca, selector de módulos y Cronos ===== */
-.brand{display:flex;flex-direction:column;gap:10px}.brand img{align-self:flex-start;width:auto;height:38px;max-width:100%;object-fit:contain}.pname{display:flex;align-items:baseline;gap:8px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
+/* ===== Portal SERVELEC: marca, selector de módulos y Cronos ===== */
+.brand{display:flex;flex-direction:column;gap:10px}.brand img{align-self:flex-start;width:auto;height:38px;max-width:100%;object-fit:contain}.pname{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
 aside .home{margin-top:10px}
 .modsw{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:4px;margin:12px 2px 4px}
 aside .modsw a{justify-content:center;gap:6px;padding:7px 6px;font-size:13.5px;border-radius:9px;color:var(--mute)}aside .modsw a:hover{background:#fff;color:var(--ink)}
@@ -173,8 +173,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
-const TINT = { asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+const ICON = { asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
+const TINT = { asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -218,9 +218,9 @@ const nameOf = (email) => (S.names && S.names[email]) || email;
 function logout() { localStorage.removeItem('sv_token'); S.token = null; S.user = null; S.perms = []; S.names = null; S.chat = []; S.cr = null; location.hash = ''; render(); }
 function loginView(msg) {
   $('#root').innerHTML = `<div class="loginwrap"><div class="lbrand"><div class="logobox"><img src="/static/logo.png" alt="SERVELEC"></div>
-  <div class="lmsg"><h1>INGENIA</h1><p>El portal de Ingeniería de SERVELEC: códigos y documentación de productos, y el tiempo que dedica cada equipo a sus proyectos, en un solo lugar.</p>
+  <div class="lmsg"><h1>Portal SERVELEC</h1><p>Códigos y documentación de productos, proyectos de Ingeniería y las tareas de cada mes de Administración, con el tiempo que dedica cada equipo, en un solo lugar.</p>
   <ul class="lfeat"><li>${chip('file', 't-or', 'sm')}<div><b>Códigos y documentación</b><span class="d">Cambios de código en todas las planillas, con respaldo, aprobación y reversión.</span></div></li>
-  <li>${chip('timer', 't-or', 'sm')}<div><b>Cronos · tiempos y proyectos</b><span class="d">Grupos de trabajo, proyectos, tareas y cronómetro por tarea.</span></div></li>
+  <li>${chip('timer', 't-or', 'sm')}<div><b>Cronos · tiempos y tareas</b><span class="d">Proyectos, tareas que se repiten cada mes y cronómetro por tarea.</span></div></li>
   <li>${chip('chart', 't-or', 'sm')}<div><b>Informes y auditoría</b><span class="d">Horas por persona y por proyecto, exportables a Excel; todo cambio queda registrado.</span></div></li></ul></div>
   <div class="lfoot">SERVELEC · Powering Company</div></div>
   <div class="lform"><div class="login"><img class="lg-m" src="/static/logo.png" alt="SERVELEC"><h2>Ingresá</h2>
@@ -235,8 +235,8 @@ const MODS = {
   docs: { label: 'Códigos y documentación', short: 'Documentación', icon: 'file', perm: 'view', home: 'pedidos', nav: [
     ['Trabajo', [['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas']]],
     ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
-  cronos: { label: 'Cronos · Tiempos y proyectos', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
-    ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-grupos', 'Grupos y proyectos']]],
+  cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
+    ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes'], ['cr-grupos', 'Grupos y proyectos']]],
     ['Control', [['cr-informes', 'Informes y Excel'], ['cr-equipo', 'Equipo y valores hora', 'crono_admin'], ['cr-auditoria', 'Auditoría de tiempos']]]] },
 };
 const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin']];
@@ -260,8 +260,8 @@ function shell(route, inner) {
   }).join('') : '';
   const adm = ADMIN_NAV.filter((i) => can(i[2]));
   const nav = link(['inicio', 'Inicio'], 'home') + sw + modNav + (adm.length ? '<div class="grp">Administración</div>' + adm.map((i) => link(i)).join('') : '');
-  return `<div id="app"><aside><div class="brand"><img src="/static/logo.png" alt="SERVELEC"><div class="pname"><b>INGEN<i>I</i>A</b><span>Portal de Ingeniería</span></div></div>${nav}<div class="sidefoot">${ic('zap')}<span>INGENIA · SERVELEC</span></div></aside><div class="scrim" data-act="menu"></div><main>
-  <div class="top"><button class="btn ico burger" data-act="menu" aria-label="Abrir el menú">${ic('menu')}</button><span class="crumb">${ICON[route] ? ic(ICON[route]) : ''}${esc(LABEL[route] || 'INGENIA')}</span>
+  return `<div id="app"><aside><div class="brand"><img src="/static/logo.png" alt="SERVELEC"><div class="pname"><b>Portal</b><span>Ingeniería · Administración</span></div></div>${nav}<div class="sidefoot">${ic('zap')}<span>Portal SERVELEC</span></div></aside><div class="scrim" data-act="menu"></div><main>
+  <div class="top"><button class="btn ico burger" data-act="menu" aria-label="Abrir el menú">${ic('menu')}</button><span class="crumb">${ICON[route] ? ic(ICON[route]) : ''}${esc(LABEL[route] || 'Portal SERVELEC')}</span>
   <span class="right who"><span id="crpill">${crPillHtml()}</span>${avatar(S.user.name)}<span class="nm"><b>${esc(S.user.name)}</b><span class="muted small">${esc(S.user.role)}</span></span><button class="btn sm" data-act="chpw" title="Cambiar mi clave">${ic('lock', 'sm')}<span class="hide-s"> Mi clave</span></button><button class="btn sm" data-act="logout">${ic('log-out', 'sm')}<span class="hide-s"> Salir</span></button></span></div>
   <div class="page">${modOf(route) === 'docs' || route === 'inicio' ? (S.warn || []).map((w) => `<div class="notice bad"><b>Atención:</b> ${esc(w.text)}</div>`).join('') : ''}${S.ro && modOf(route) === 'docs' ? '<div class="notice info"><b>Modo solo lectura.</b> Podés buscar, simular y pedir cambios, pero no se aplica ni se revierte nada hasta que se saque <span class="mono">READ_ONLY</span> del archivo .env.</div>' : ''}${inner}</div></main></div>`;
 }
@@ -287,14 +287,14 @@ V.inicio = async () => {
   const myOpen = orders.filter((o) => o.created_by === S.user.email && o.status === 'pendiente').length;
   const hr = new Date().getHours(); const sal = hr < 12 ? 'Buenos días' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
   const stats = [], frases = [];
-  if (cr) { stats.push([fdur(cr.totales.hoy), 'trabajadas hoy']); stats.push([cr.tareas.length, 'tareas a tu cargo']); frases.push(cr.corriendo ? `Estás trabajando en «${esc(cr.corriendo.tarea)}».` : 'No tenés ningún cronómetro corriendo.'); }
+  if (cr) { stats.push([fdur(cr.totales.hoy), 'trabajadas hoy']); stats.push([cr.tareas.length, 'tareas a tu cargo']); frases.push(cr.corriendo ? `Estás trabajando en «${esc(cr.corriendo.tarea)}».` : 'No tenés ningún cronómetro corriendo.'); const mm = (cr.meses || []).reduce((a, m) => a + m.mias_abiertas, 0); if (mm) frases.push(`Te quedan ${pl(mm, 'tarea')} del mes por completar.`); }
   if (docs && can('approve')) { stats.push([pend.length, 'pedidos para decidir']); if (pend.length) frases.push(`Tenés ${pl(pend.length, 'pedido')} de códigos para decidir.`); }
   if (docs && !can('approve')) stats.push([myOpen, 'pedidos míos en espera']);
   if (docs && can('codegen') && reqs.length) frases.push(`Hay ${pl(reqs.length, 'aviso')} de códigos que faltan.`);
-  let h = `<div class="hero"><div class="hmain"><h1>${sal}, ${esc(S.user.name.split(' ')[0])}</h1><p>${frases.join(' ') || 'Bienvenido a INGENIA, el portal de Ingeniería.'}</p></div><div class="stats">${stats.map((x) => `<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
+  let h = `<div class="hero"><div class="hmain"><h1>${sal}, ${esc(S.user.name.split(' ')[0])}</h1><p>${frases.join(' ') || 'Bienvenido al Portal SERVELEC.'}</p></div><div class="stats">${stats.map((x) => `<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
   const mods = [];
   if (docs) mods.push(`<a class="mod" href="#/pedidos">${chip('file', 't-or')}<span><b>Códigos y documentación</b><span class="d">Cambiar códigos en las planillas, armar códigos nuevos, revisiones, accesos directos y control contra Magnus.</span><span class="k"><span><b>${pend.length}</b> para decidir</span><span><b>${myOpen}</b> míos en espera</span>${can('codegen') || can('request') ? `<span><b>${reqs.length}</b> avisos abiertos</span>` : ''}</span></span></a>`);
-  if (cr) mods.push(`<a class="mod" href="#/cr-tablero">${chip('timer', 't-gr')}<span><b>Cronos · Tiempos y proyectos</b><span class="d">Cronometrá cada tarea, seguí tus proyectos y derivá trabajo dentro de tu grupo.</span><span class="k"><span><b>${fdur(cr.totales.semana)}</b> esta semana</span><span><b>${cr.tareas.length}</b> tareas a tu cargo</span><span><b>${cr.grupos}</b> ${cr.grupos === 1 ? 'grupo' : 'grupos'}</span></span></span></a>`);
+  if (cr) mods.push(`<a class="mod" href="#/cr-tablero">${chip('timer', 't-gr')}<span><b>Cronos · Tiempos y tareas</b><span class="d">Cronometrá cada tarea, seguí tus proyectos y las tareas del mes, y derivá trabajo dentro de tu grupo.</span><span class="k"><span><b>${fdur(cr.totales.semana)}</b> esta semana</span><span><b>${cr.tareas.length}</b> tareas a tu cargo</span><span><b>${cr.grupos}</b> ${cr.grupos === 1 ? 'grupo' : 'grupos'}</span></span></span></a>`);
   h += `<div class="mods">${mods.join('')}</div>`;
   if (cr) {
     if (cr.corriendo) h += crRunningPanel(cr.corriendo);
@@ -537,8 +537,8 @@ V.auditoria = async () => {
 
 V.usuarios = async () => {
   const list = await api('GET', '/api/users');
-  const roles = S.roles || ['Abastecimiento', 'Ingeniería', 'Gerencia', 'Sistemas', 'Colaborador'];
-  return head('usuarios', 'Usuarios', 'Quién puede entrar y qué área tiene. El área define qué puede hacer: «Colaborador» solo usa Cronos (tiempos y proyectos); las demás áreas usan los dos módulos.') + `
+  const roles = S.roles || ['Abastecimiento', 'Ingeniería', 'Gerencia', 'Sistemas', 'Administración', 'Colaborador'];
+  return head('usuarios', 'Usuarios', 'Quién puede entrar y qué área tiene. El área define qué puede hacer: «Administración» y «Colaborador» solo usan Cronos (tiempos, proyectos y tareas del mes) y no ven la documentación; las demás áreas usan los dos módulos.') + `
   <div class="panel" style="overflow:auto"><table><thead><tr><th>Persona</th><th>Área</th><th>Estado</th></tr></thead><tbody>${list.map((u) => `<tr><td><div class="tcell">${avatar(u.name, 'sm')}<div><b>${esc(u.name)}</b><div class="muted small">${esc(u.email)}</div></div></div></td><td>${roles.includes(u.role) ? `<select data-change="role" data-email="${esc(u.email)}" style="width:auto" aria-label="Área de ${esc(u.name)}">${roles.map((r) => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>` : `<span class="pill st p-gray">${esc(u.role)}</span> <span class="muted small">usuario de servicio</span>`}</td><td>${u.active ? '<span class="pill st p-ok">Activo</span>' : '<span class="pill st p-gray">Inactivo</span>'}${u.must_change ? ' <span class="pill st p-pend" title="Todavía no eligió una clave propia">Clave temporal</span>' : ''} <button class="btn sm" data-act="toggleuser" data-email="${esc(u.email)}" data-active="${u.active ? 1 : 0}">${u.active ? 'Desactivar' : 'Activar'}</button>${!u.active && roles.includes(u.role) ? ` <button class="btn sm" data-act="deluser" data-email="${esc(u.email)}" data-name="${esc(u.name)}">${ic('alert', 'sm')} Eliminar</button>` : ''}${roles.includes(u.role) ? ` <button class="btn sm" data-act="resetpw" data-email="${esc(u.email)}">${ic('lock', 'sm')} Restablecer clave</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
   <div class="panel">${h2i('plus', 'Dar de alta')}<form data-form="newuser"><div class="two"><div class="f"><label for="ue">Correo</label><input id="ue" name="email" type="email" required></div><div class="f"><label for="un">Nombre</label><input id="un" name="name" required></div></div><div class="two"><div class="f"><label for="ur">Área</label><select id="ur" name="role">${roles.map((r) => `<option>${r}</option>`).join('')}</select></div><div class="f"><label for="up">Clave inicial (opcional)</label><input id="up" name="password" type="text" autocomplete="off" placeholder="Vacío: el portal genera una"><div class="hint">Si la escribís, la persona puede quedarse con esa clave. Si la dejás vacía, el portal genera una temporal que tiene que cambiar.</div><label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="force" style="width:auto"> Obligar a cambiarla en el primer ingreso</label></div></div><button class="btn primary" type="submit">${ic('plus')} Crear usuario</button></form></div>`;
 };
@@ -765,7 +765,7 @@ function crTaskTable(list, opts = {}) {
   return `<div style="overflow:auto"><table><thead><tr><th></th><th>Tarea</th><th>Estado</th><th>Prioridad</th><th>Responsable</th><th>Vence</th><th>Horas</th></tr></thead><tbody>${list.map((t) => {
     const est = t.estimado_h ? Math.min(100, Math.round(t.segundos / 36 / t.estimado_h)) : null;
     const over = t.estimado_h && t.segundos / 3600 > t.estimado_h;
-    return `<tr><td style="width:1%">${crPlay(t, opts.miembro !== false)}</td><td><a href="#/cr-tarea/${t.id}"><b>${esc(t.titulo)}</b></a>${opts.grupo ? `<div class="muted small">${esc(t.proyecto || '')} · ${esc(t.grupo || '')}</div>` : ''}${t.corriendo && t.corriendo.length ? `<div class="small" style="color:var(--green)"><span class="dot" style="display:inline-block;margin-right:5px"></span>${esc(t.corriendo.map((x) => x.nombre).join(', '))} ${t.corriendo.length === 1 ? 'está' : 'están'} trabajando</div>` : ''}</td>
+    return `<tr><td style="width:1%">${crPlay(t, opts.miembro !== false)}</td><td><a href="#/cr-tarea/${t.id}"><b>${esc(t.titulo)}</b></a>${t.fija ? ` <span class="pill p-gray" title="${opts.fijaTxt || 'Se repite todos los meses'}">${ic('refresh', 'sm')} ${opts.fijaLbl || 'mensual'}</span>` : ''}${opts.grupo ? `<div class="muted small">${esc(t.proyecto || '')} · ${esc(t.grupo || '')}</div>` : ''}${t.corriendo && t.corriendo.length ? `<div class="small" style="color:var(--green)"><span class="dot" style="display:inline-block;margin-right:5px"></span>${esc(t.corriendo.map((x) => x.nombre).join(', '))} ${t.corriendo.length === 1 ? 'está' : 'están'} trabajando</div>` : ''}</td>
     <td>${opts.estado ? `<select class="inline-sel" data-change="crtstate" data-id="${t.id}" aria-label="Estado de ${esc(t.titulo)}">${optSel(CR_T, t.estado)}</select>` : crPill(CR_T, t.estado)}</td><td>${crPill(CR_PRI, t.prioridad)}</td>
     <td>${t.responsable ? `<div class="tcell">${avatar(t.responsable_nombre, 'sm')}<span class="small">${esc(t.responsable_nombre)}</span></div>` : '<span class="muted small">Sin responsable</span>'}</td>
     <td class="small ${late(t) ? 'late' : ''}">${t.vence ? fday(t.vence) : '—'}</td>
@@ -779,6 +779,7 @@ V['cr-tablero'] = async () => {
   let h = head('cr-tablero', 'Mi tablero', 'Iniciá el cronómetro en la tarea que estás haciendo y pausalo al terminar o al cortar. Si iniciás otra tarea, la anterior se pausa sola: nunca corren dos a la vez.');
   if (r.corriendo) h += crRunningPanel(r.corriendo);
   h += `<div class="tiles">${tile(fdur(r.totales.hoy), 'hoy', 'clock', 't-gr')}${tile(fdur(r.totales.semana), 'esta semana', 'calendar', 't-tl')}${tile(fdur(r.totales.mes), 'este mes', 'chart', 't-or')}${tile(r.tareas.length, 'tareas a tu cargo', 'clipboard', 't-am')}</div>`;
+  if (r.meses && r.meses.length) h += `<div class="panel"><div class="ph">${h2i('calendar', 'Tareas del mes')}<a class="btn sm right" href="#/cr-mes">${ic('calendar', 'sm')} Ver las tareas del mes</a></div><table class="rows"><tbody>${r.meses.map((m) => `<tr class="click" data-go="cr-mes/${m.grupo_id}"><td style="width:34%"><b>${esc(m.grupo)}</b><div class="muted small">${esc(m.nombre_mes)}${m.mias_abiertas ? ` · <b>${pl(m.mias_abiertas, 'tarea')}</b> a tu cargo sin completar` : ''}</div></td><td>${crAvance(m)}</td></tr>`).join('')}</tbody></table></div>`;
   if (r.permiso) h += `<div class="notice info">Tenés permiso para <b>corregir tus propios tiempos</b>${r.permiso.hasta ? ` hasta el ${fday(r.permiso.hasta)}` : ''}. Entrá a la tarea y usá «Corregir» o «Cargar tiempo a mano». Cada corrección pide un motivo y queda en la auditoría.</div>`;
   if (!r.grupos) h += `<div class="notice">Todavía no estás en ningún grupo de trabajo. ${r.admin ? 'Creá uno en <a href="#/cr-grupos">Grupos y proyectos</a> y sumate.' : 'Pedile a Gerencia o Sistemas que te sumen a uno.'}</div>`;
   if (r.derivadas.length) h += `<div class="panel">${h2i('forward', 'Te derivaron (últimos 7 días)')}<ul class="tl">${r.derivadas.map((d) => `<li><a href="#/cr-tarea/${d.tarea_id}"><b>${esc(d.titulo)}</b></a> <span class="muted small">· ${esc(d.proyecto)}</span><div class="small">${esc(d.por_nombre)} te la pasó${d.de ? ` (la tenía ${esc(d.de_nombre)})` : ''} · ${fdate(d.en)}${d.nota ? ` · «${esc(d.nota)}»` : ''}</div></li>`).join('')}</ul></div>`;
@@ -806,6 +807,7 @@ V['cr-grupo'] = async (id) => {
   window.__crg = g;
   const acts = [];
   if (!g.archivado) acts.push(`<button class="btn primary" data-act="crnewproj" data-gid="${g.id}">${ic('plus')} Nuevo proyecto</button>`);
+  acts.push(`<a class="btn" href="#/cr-mes/${g.id}">${ic('calendar', 'sm')} Tareas del mes</a>`);
   if (g.admin) acts.push(`<button class="btn" data-act="creditgroup">${ic('edit', 'sm')} Editar</button>`, `<button class="btn" data-act="crarch" data-on="${g.archivado ? 0 : 1}">${ic('archive', 'sm')} ${g.archivado ? 'Reactivar' : 'Archivar'}</button>`);
   let h = `<a class="back" href="#/cr-grupos">${ic('arrow-left', 'sm')} Grupos</a>` + head('cr-grupo', esc(g.nombre), esc(g.descripcion || ''), `<div class="row2">${acts.join('')}</div>`);
   if (g.archivado) h += '<div class="notice">Este grupo está archivado: no se pueden cronometrar sus tareas ni crear proyectos.</div>';
@@ -813,16 +815,88 @@ V['cr-grupo'] = async (id) => {
   const cerrados = g.proyectos.filter((p) => ['completado', 'cancelado'].includes(p.estado));
   h += `<div class="tiles">${tile(g.miembros.length, 'miembros', 'users', 't-tl')}${tile(abiertos.length, 'proyectos abiertos', 'briefcase', 't-or')}${tile(cerrados.length, 'proyectos cerrados', 'check-circle', 't-gr')}${tile(fdur(g.miembros.reduce((a, m) => a + m.segundos, 0)), 'trabajadas en total', 'clock', 't-am')}</div>`;
   const ptable = (list) => `<div style="overflow:auto"><table><thead><tr><th>Proyecto</th><th>Estado</th><th>Avance</th><th>Horas</th><th>Vence</th></tr></thead><tbody>${list.map((p) => `<tr><td><a href="#/cr-proyecto/${p.id}"><b>${esc(p.nombre)}</b></a>${p.cliente ? `<div class="muted small">${esc(p.cliente)}</div>` : ''}</td><td>${crPill(CR_P, p.estado)}</td><td style="min-width:140px"><div class="bar"><i class="done" style="width:${p.tareas ? Math.round(p.tareas_cerradas * 100 / p.tareas) : 0}%"></i></div><div class="muted small">${p.tareas_cerradas} de ${pl(p.tareas, 'tarea')} cerradas</div></td><td class="small"><b>${fdur(p.segundos)}</b></td><td class="small ${late(p) ? 'late' : ''}">${p.vence ? fday(p.vence) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+  if (g.mes) h += `<div class="panel"><div class="ph">${h2i('calendar', 'Tareas de ' + esc(g.mes.nombre_mes))}<a class="btn sm right" href="#/cr-mes/${g.id}">Ver el mes ${ic('chevron', 'sm')}</a></div>${crAvance(g.mes)}${g.mes.completo ? '<p class="small" style="margin:8px 0 0;color:var(--green)">Todas las tareas del mes están completadas.</p>' : ''}</div>`;
   h += `<div class="panel">${h2i('briefcase', 'Proyectos')}${abiertos.length ? ptable(abiertos) : '<p class="empty">No hay proyectos abiertos.</p>'}${cerrados.length ? `<details><summary>${pl(cerrados.length, 'proyecto')} ${cerrados.length === 1 ? 'cerrado' : 'cerrados'}</summary>${ptable(cerrados)}</details>` : ''}</div>`;
+  const fj = g.fijas_proyecto || [], editF = g.puede_fijas && !g.archivado;
+  h += `<div class="panel"><div class="ph">${h2i('refresh', 'Tareas fijas de cada proyecto nuevo')}${editF ? `<button class="btn sm right" data-act="crnewfija">${ic('plus', 'sm')} Agregar tarea fija</button>` : ''}</div><p class="muted small" style="margin-top:0">Las tareas que siempre lleva un proyecto de este grupo. Al crear un proyecto se cargan solas (se puede elegir no cargarlas). Cambiar esta lista no toca los proyectos que ya existen.</p>${fj.length ? crFijasTable(fj, 'proyecto', editF) : '<p class="empty">Todavía no hay tareas fijas.</p>'}</div>`;
   const others = (g.candidatos || []).filter((c) => !g.miembros.some((m) => m.email === c.email)).map((c) => [c.email, c.nombre]);
   h += `<div class="panel">${h2i('users', 'Miembros')}<div style="overflow:auto"><table><thead><tr><th>Persona</th><th>Horas en el grupo</th><th>Tareas abiertas</th><th></th></tr></thead><tbody>${g.miembros.map((m) => `<tr><td><div class="tcell">${avatar(m.nombre, 'sm')}<div><b>${esc(m.nombre)}</b> ${m.lider ? '<span class="pill p-run">Líder</span>' : ''}<div class="muted small">${esc(m.area)}</div></div></div></td><td class="small">${fdur(m.segundos)}</td><td class="small">${m.abiertas}</td><td class="tbtn">${g.admin ? `<button class="btn sm" data-act="crlider" data-email="${esc(m.email)}" data-on="${m.lider ? 0 : 1}">${m.lider ? 'Sacar líder' : 'Hacer líder'}</button> ` : ''}${g.puede_gestionar && (!m.lider || g.admin) ? `<button class="btn sm bad" data-act="crrm" data-email="${esc(m.email)}" data-name="${esc(m.nombre)}">${ic('x', 'sm')} Quitar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Todavía no hay miembros.</td></tr>'}</tbody></table></div>
   ${g.puede_gestionar && !g.archivado ? `<form data-form="crmiembro" class="row2" style="margin-top:14px"><input type="hidden" name="gid" value="${g.id}"><select name="email" required style="flex:1 1 240px;max-width:360px" aria-label="Persona a sumar"><option value="">Elegí a quién sumar…</option>${others.map(([e, n]) => `<option value="${esc(e)}">${esc(n)} (${esc(e)})</option>`).join('')}</select>${g.admin ? '<label class="small" style="margin:0"><input type="checkbox" name="lider"> Como líder</label>' : ''}<button class="btn primary" type="submit">${ic('user-plus', 'sm')} Sumar al grupo</button></form><p class="muted small">Un líder puede sumar y quitar colaboradores, derivar cualquier tarea del grupo y ver las horas de todo el grupo en los informes (sin importes).</p>` : ''}</div>`;
   return h;
 };
 
+/* ---------- Tareas del mes ---------- */
+const CR_REP = { no: 'Solo este mes', si: 'Este mes y todos los siguientes', proximo: 'Todos los meses, a partir del próximo' };
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mesNom = (m) => { const n = MESES[+m.slice(5, 7) - 1]; return `${n[0].toUpperCase()}${n.slice(1)} ${m.slice(0, 4)}`; };
+function crAvance(a) {
+  if (!a || !a.total) return '<span class="muted small">Todavía no hay tareas este mes.</span>';
+  const base = a.total - a.canceladas, pct = base ? Math.round(a.completadas * 100 / base) : 100;
+  return `<div class="bar" title="${pct}%"><i class="done" style="width:${pct}%"></i></div><div class="muted small" style="margin-top:4px;display:block"><span style="font-weight:700;color:var(--ink)">${a.completadas}</span> de ${pl(base, 'tarea')} completadas (${pct}%)${a.atrasadas ? ` · <span class="late">${a.atrasadas} ${a.atrasadas === 1 ? 'atrasada' : 'atrasadas'}</span>` : ''}${a.canceladas ? ` · ${a.canceladas} ${a.canceladas === 1 ? 'cancelada' : 'canceladas'}` : ''}</div>`;
+}
+/* lista de tareas fijas (mensuales o de proyecto) */
+function crFijasTable(list, tipo, edit) {
+  return `<div style="overflow:auto"><table><thead><tr><th>Tarea</th><th>Responsable</th><th>Prioridad</th><th>${tipo === 'mensual' ? 'Vence' : 'Entrega'}</th>${tipo === 'mensual' ? '<th>Desde</th>' : ''}<th></th></tr></thead><tbody>${list.map((f) => `<tr><td><b>${esc(f.titulo)}</b>${f.descripcion ? `<div class="muted small">${esc(f.descripcion.slice(0, 120))}</div>` : ''}${f.estimado_h ? `<div class="muted small">${f.estimado_h} h estimadas</div>` : ''}</td>
+  <td>${f.responsable ? `<div class="tcell">${avatar(f.responsable_nombre, 'sm')}<span class="small">${esc(f.responsable_nombre)}</span></div>` : '<span class="muted small">Sin responsable</span>'}</td><td>${crPill(CR_PRI, f.prioridad)}</td>
+  <td class="small">${f.dia == null ? '—' : tipo === 'mensual' ? `día ${f.dia} de cada mes` : f.dia === 0 ? 'el mismo día' : `a los ${pl(f.dia, 'día')}`}</td>${tipo === 'mensual' ? `<td class="small">${f.desde_mes ? esc(mesNom(f.desde_mes)) : '—'}</td>` : ''}
+  <td class="tbtn">${edit ? `<button class="btn sm" data-act="creditfija" data-id="${f.id}" data-tipo="${tipo}">${ic('edit', 'sm')} Editar</button> <button class="btn sm bad" data-act="crbajafija" data-id="${f.id}" data-name="${esc(f.titulo)}" data-tipo="${tipo}">${ic('x', 'sm')} ${tipo === 'mensual' ? 'Dejar de repetir' : 'Quitar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+V['cr-mes'] = async (arg, q) => {
+  if (arg) return crMesView(arg, q.get('mes'));
+  const r = await api('GET', '/api/crono/meses');
+  if (r.grupos.length === 1) return crMesView(r.grupos[0].grupo_id, q.get('mes'));
+  let h = head('cr-mes', 'Tareas del mes', `${esc(r.nombre_mes)}. Cada grupo tiene sus tareas que se repiten todos los meses y las que se cargan solo para este mes. Lo que queda sin completar sigue en su mes.`);
+  h += r.grupos.length ? `<div class="cards">${r.grupos.map((g) => `<a class="card gcard" href="#/cr-mes/${g.grupo_id}">${chip('calendar', 't-am')}<span><b>${esc(g.grupo)}</b><span class="d" style="display:block;margin:6px 0">${crAvance(g.avance)}</span><span class="gmeta">${g.fijas ? `${pl(g.fijas, 'tarea')} que se ${g.fijas === 1 ? 'repite' : 'repiten'}` : 'Ninguna tarea se repite todavía'}${g.mias_abiertas ? ` · ${g.mias_abiertas} a tu cargo sin completar` : ''}</span>${g.meses_incompletos.length ? `<span class="gmeta late">Quedaron sin completar: ${esc(g.meses_incompletos.map((x) => `${x.nombre_mes} (${x.abiertas})`).join(', '))}</span>` : ''}</span></a>`).join('')}</div>` : '<div class="panel empty">Todavía no estás en ningún grupo de trabajo. Pedile a Gerencia o Sistemas que te sumen a uno.</div>';
+  return h;
+};
+async function crMesView(gid, mes) {
+  const m = await api('GET', `/api/crono/grupos/${gid}/mes${mes ? '?mes=' + encodeURIComponent(mes) : ''}`);
+  window.__crm = m;
+  const actual = m.mes === m.mes_actual, pasado = m.mes < m.mes_actual, edit = (m.soy_miembro || m.admin) && !m.grupo_archivado;
+  const acts = m.puede_cargar ? [`<button class="btn primary" data-act="crnewmes">${ic('plus')} Nueva tarea</button>`] : [];
+  let h = `<a class="back" href="#/cr-grupo/${m.grupo_id}">${ic('arrow-left', 'sm')} ${esc(m.grupo)}</a>` + head('cr-mes', `Tareas del mes · ${esc(m.grupo)}`, 'Las tareas que se repiten aparecen solas al empezar cada mes. Iniciá el cronómetro en la que estás haciendo y pasala a «Completada» al terminar: así se ve si el mes quedó al día.', acts.join(''));
+  h += `<div class="panel"><div class="row2" style="justify-content:space-between"><a class="btn sm" href="#/cr-mes/${gid}?mes=${m.anterior}">${ic('arrow-left', 'sm')} ${esc(mesNom(m.anterior))}</a><h2 style="margin:0;text-align:center">${esc(m.nombre_mes)} <span class="pill ${actual ? 'p-run' : 'p-gray'}">${actual ? 'Mes en curso' : pasado ? 'Mes anterior' : 'Mes próximo'}</span></h2><a class="btn sm" href="#/cr-mes/${gid}?mes=${m.siguiente}">${esc(mesNom(m.siguiente))} ${ic('arrow-right', 'sm')}</a></div>${actual ? '' : `<p class="small" style="margin:10px 0 0;text-align:center"><a href="#/cr-mes/${gid}">Ir al mes en curso</a></p>`}</div>`;
+  const a = m.avance;
+  if (a && a.total) {
+    h += `<div class="tiles">${tile(`${a.completadas}/${a.total - a.canceladas}`, 'completadas', 'check-circle', 't-gr')}${tile(a.abiertas, 'sin completar', 'clipboard', 't-am')}${tile(a.atrasadas, 'atrasadas', 'alert', 't-or')}${tile(fdur(m.segundos), 'trabajadas', 'clock', 't-tl')}</div>`;
+    h += `<div class="panel">${crAvance(a)}${a.completo ? `<div class="notice" style="margin:12px 0 0;background:#E6F4EA;border-color:#B7DFC2">${ic('check-circle', 'sm')} Todas las tareas de ${esc(m.nombre_mes)} están completadas.</div>` : pasado && a.abiertas ? `<div class="notice" style="margin:12px 0 0">Este mes quedó con ${pl(a.abiertas, 'tarea')} sin completar. Se pueden terminar igual: cambiales el estado cuando estén hechas.</div>` : ''}</div>`;
+  }
+  const abiertas = m.tareas.filter((t) => !['completada', 'cancelada'].includes(t.estado));
+  const cerradas = m.tareas.filter((t) => ['completada', 'cancelada'].includes(t.estado));
+  const run = m.soy_miembro && !m.grupo_archivado;
+  const vacio = pasado ? 'Este mes no tuvo tareas.' : actual ? 'Todavía no hay tareas este mes. Creá la primera con «Nueva tarea» y elegí si se repite todos los meses.' : 'Las tareas que se repiten se agregan solas cuando empiece el mes. Si hace falta algo puntual para ese mes, cargalo con «Nueva tarea».';
+  h += `<div class="panel">${h2i('clipboard', 'Tareas de ' + esc(m.nombre_mes))}${!m.soy_miembro && m.tareas.length ? '<p class="muted small">No sos miembro de este grupo: podés ver y cambiar estados, pero no cronometrar.</p>' : ''}${abiertas.length ? crTaskTable(abiertas, { estado: true, miembro: run }) : `<p class="empty">${m.tareas.length ? 'No quedan tareas por hacer.' : vacio}</p>`}${cerradas.length ? `<details ${abiertas.length ? '' : 'open'}><summary>${pl(cerradas.length, 'tarea')} ${cerradas.length === 1 ? 'cerrada' : 'cerradas'}</summary>${crTaskTable(cerradas, { estado: true, miembro: false })}</details>` : ''}</div>`;
+  h += `<div class="panel"><div class="ph">${h2i('refresh', 'Tareas que se repiten todos los meses')}${edit && m.puede_repetir ? `<button class="btn sm right" data-act="crnewmes" data-rep="si">${ic('plus', 'sm')} Agregar</button>` : ''}</div><p class="muted small" style="margin-top:0">Cada una aparece sola en cada mes nuevo. Si la cambiás, vale para los meses que vienen (y para la de este mes si todavía nadie la empezó). «Dejar de repetir» no borra la de este mes.</p>${m.fijas.length ? crFijasTable(m.fijas, 'mensual', edit) : '<p class="empty">Todavía no hay tareas que se repitan.</p>'}</div>`;
+  const otros = m.meses.filter((x) => x.mes !== m.mes);
+  if (otros.length) h += `<div class="panel">${h2i('calendar', 'Otros meses')}<table class="rows"><tbody>${otros.map((x) => `<tr class="click" data-go="cr-mes/${gid}?mes=${x.mes}"><td style="width:30%"><b>${esc(x.nombre_mes)}</b>${x.abiertas && x.mes < m.mes_actual ? `<div class="small late">${pl(x.abiertas, 'tarea')} sin completar</div>` : ''}</td><td>${crAvance(x)}</td></tr>`).join('')}</tbody></table></div>`;
+  return h;
+}
+function mesModal(rep) {
+  const m = window.__crm;
+  const repOpts = m.puede_repetir ? Object.entries(CR_REP) : [['no', CR_REP.no]];
+  const sel = rep && m.puede_repetir ? rep : 'no';
+  modal(`${h2i('plus', `Nueva tarea · ${esc(m.nombre_mes)}`)}<form data-form="crmestarea"><input type="hidden" name="gid" value="${m.grupo_id}"><input type="hidden" name="mes" value="${m.mes}">
+  ${fld('mt', 'Tarea', '<input id="mt" name="titulo" required maxlength="160" placeholder="Ej.: Liquidar IVA">')}${fld('md', 'Descripción (opcional)', '<textarea id="md" name="descripcion" maxlength="4000"></textarea>')}
+  <div class="f"><label>¿Se repite?</label>${repOpts.map(([k, v]) => `<label class="small" style="display:flex;gap:10px;align-items:center;margin:6px 0;font-weight:400"><input type="radio" name="repetir" value="${k}" ${k === sel ? 'checked' : ''} style="margin:0"> ${esc(v)}</label>`).join('')}</div>
+  <div class="two">${fld('mr', 'Responsable', `<select id="mr" name="responsable">${memberOpts(m.miembros, m.soy_miembro ? S.user.email : '', 'Sin responsable (alguien la toma)')}</select>`)}${fld('mp', 'Prioridad', `<select id="mp" name="prioridad">${optSel(CR_PRI, 'media')}</select>`)}</div>
+  <div class="two">${fld('mdia', 'Vence el día (opcional)', '<input id="mdia" type="number" min="1" max="31" name="dia" placeholder="Ej.: 20">', 'Día del mes. Si el mes es más corto, vence el último día.')}${fld('me', 'Horas estimadas (opcional)', '<input id="me" type="number" step="0.25" min="0" name="estimado_h">')}</div>${mActs('Crear tarea')}</form>`);
+}
+function fijaModal(f, tipo) {
+  const miembros = tipo === 'mensual' ? window.__crm.miembros : window.__crg.miembros;
+  const gid = tipo === 'mensual' ? window.__crm.grupo_id : window.__crg.id;
+  const dia = tipo === 'mensual' ? fld('fdia', 'Vence el día (opcional)', `<input id="fdia" type="number" min="1" max="31" name="dia" value="${f && f.dia != null ? f.dia : ''}">`, 'Día de cada mes. Si el mes es más corto, vence el último día.')
+    : fld('fdia', 'Entrega: días después de crear el proyecto (opcional)', `<input id="fdia" type="number" min="0" max="3650" name="dia" value="${f && f.dia != null ? f.dia : ''}">`, 'Vacío: sin fecha de entrega.');
+  const titulo = f ? 'Editar tarea fija' : (tipo === 'mensual' ? 'Nueva tarea que se repite' : 'Nueva tarea fija de proyecto');
+  modal(`${h2i('refresh', titulo)}${f ? `<p class="muted small">${tipo === 'mensual' ? 'Los cambios valen para los meses que vienen; la tarea de este mes también cambia si todavía nadie la empezó.' : 'Los cambios valen para los proyectos que se creen de acá en adelante.'}</p>` : ''}<form data-form="${f ? 'crfijaedit' : 'crfija'}"><input type="hidden" name="id" value="${f ? f.id : ''}"><input type="hidden" name="grupo_id" value="${gid}"><input type="hidden" name="tipo" value="${tipo}">
+  ${fld('ft', 'Tarea', `<input id="ft" name="titulo" required maxlength="160" value="${esc(f ? f.titulo : '')}">`)}${fld('fd', 'Descripción (opcional)', `<textarea id="fd" name="descripcion" maxlength="4000">${esc(f ? f.descripcion : '')}</textarea>`)}
+  <div class="two">${fld('fr', 'Responsable', `<select id="fr" name="responsable">${memberOpts(miembros, f ? f.responsable : '', 'Sin responsable (alguien la toma)')}</select>`)}${fld('fp', 'Prioridad', `<select id="fp" name="prioridad">${optSel(CR_PRI, f ? f.prioridad : 'media')}</select>`)}</div>
+  <div class="two">${dia}${fld('fe', 'Horas estimadas (opcional)', `<input id="fe" type="number" step="0.25" min="0" name="estimado_h" value="${f && f.estimado_h != null ? f.estimado_h : ''}">`)}</div>${mActs(f ? 'Guardar' : 'Agregar')}</form>`);
+}
+
 /* ---------- Proyecto ---------- */
 V['cr-proyecto'] = async (id) => {
   const p = await api('GET', '/api/crono/proyectos/' + id);
+  if (p.mes) { location.replace(`#/cr-mes/${p.grupo_id}?mes=${p.mes}`); return ''; }
   window.__crp = p;
   const cerrado = ['completado', 'cancelado'].includes(p.estado);
   const acts = [];
@@ -851,7 +925,7 @@ V['cr-tarea'] = async (id) => {
   const acts = [`<button class="btn" data-act="credittask">${ic('edit', 'sm')} Editar</button>`];
   if (t.puede_derivar && !['completada', 'cancelada'].includes(t.estado)) acts.push(`<button class="btn" data-act="crderive">${ic('forward', 'sm')} ${t.responsable ? 'Derivar' : 'Asignar o tomar'}</button>`);
   if (t.puede_cargar) acts.push(`<button class="btn" data-act="crmanual">${ic('plus', 'sm')} Cargar tiempo a mano</button>`);
-  let h = `<a class="back" href="#/cr-proyecto/${t.proyecto_id}">${ic('arrow-left', 'sm')} ${esc(t.proyecto)}</a>` + head('cr-tarea', esc(t.titulo), `${esc(t.proyecto)} · ${esc(t.grupo)}`, `<div class="row2">${acts.join('')}</div>`);
+  let h = `<a class="back" href="${t.mes ? `#/cr-mes/${t.grupo_id}?mes=${t.mes}` : `#/cr-proyecto/${t.proyecto_id}`}">${ic('arrow-left', 'sm')} ${t.mes ? 'Tareas de ' : ''}${esc(t.proyecto)}</a>` + head('cr-tarea', esc(t.titulo), `${esc(t.proyecto)} · ${esc(t.grupo)}`, `<div class="row2">${acts.join('')}</div>`);
   const otros = t.corriendo.filter((c) => c.email !== S.user.email);
   h += `<div class="panel"><div class="row2" style="gap:18px">${mine ? `<span class="runpill" style="font-size:16px;padding:6px 8px 6px 16px"><span class="dot"></span><b style="color:var(--green)">Corriendo</b>${live(S.cr.corriendo.segundos)}</span><button class="btn playing" data-act="crpause">${ic('pause')} Pausar</button>` : (t.puede_cronometrar ? `<button class="btn ok" data-act="crstart" data-id="${t.id}" style="font-size:16px;padding:10px 18px">${ic('play')} Iniciar el cronómetro</button>` : `<span class="muted">${['completada', 'cancelada'].includes(t.estado) ? 'La tarea está cerrada: para seguir trabajándola, cambiale el estado.' : 'Para cronometrar tenés que ser miembro del grupo.'}</span>`)}
   <span class="right"><b style="font:700 24px var(--display)">${fdur(t.segundos)}</b> <span class="muted small">en total</span>${t.mios ? ` · <b>${fdur(t.mios)}</b> <span class="muted small">tuyas</span>` : ''}${'importe' in t ? ` · <b>${fmoney(t.importe)}</b>` : ''}</span></div>
@@ -916,7 +990,7 @@ V['cr-equipo'] = async () => {
   let h = head('cr-equipo', 'Equipo y valores hora', `Todas las personas que pueden registrar tiempos.${r.valores ? ' El valor hora se usa para calcular la remuneración y, si el proyecto no tiene tarifa propia, la facturación. Se guarda la historia: un aumento rige desde la fecha que elijas y no cambia lo ya trabajado.' : ''} Desde acá también das o sacás el permiso para que alguien corrija sus propios tiempos.`);
   h += `<div class="panel" style="overflow:auto"><table><thead><tr><th>Persona</th><th>Grupos</th>${r.valores ? '<th>Valor hora</th>' : ''}<th>Corregir sus tiempos</th><th>Ahora</th><th></th></tr></thead><tbody>${r.personas.map((p) => `<tr><td><div class="tcell">${avatar(p.nombre, 'sm')}<div><b>${esc(p.nombre)}</b><div class="muted small">${esc(p.area)}</div></div></div></td><td class="small">${p.grupos.length ? esc(p.grupos.join(', ')) : '<span class="muted">Sin grupo</span>'}</td>${r.valores ? `<td class="small">${p.valor_hora != null ? `<b>${fmoney(p.valor_hora)}</b>` : '<span class="muted">Sin cargar</span>'}${p.proximo_valor ? `<div class="muted">${fmoney(p.proximo_valor.valor)} desde ${fday(p.proximo_valor.desde)}</div>` : ''}</td>` : ''}<td class="small">${p.permiso ? `<span class="pill p-ok">Sí${p.permiso.hasta ? ' hasta ' + fday(p.permiso.hasta) : ''}</span>` : '<span class="muted">No</span>'}</td><td class="small">${p.corriendo ? `<span style="color:var(--green)"><span class="dot" style="display:inline-block;margin-right:5px"></span>${esc(p.corriendo.tarea)}</span> ${live(p.corriendo.segundos)}` : '<span class="muted">—</span>'}</td>
   <td class="tbtn">${r.valores ? `<button class="btn sm" data-act="crvalue" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}">${ic('dollar', 'sm')} Valor hora</button> ` : ''}<button class="btn sm" data-act="crperm" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}" data-has="${p.permiso ? 1 : 0}">${ic('key', 'sm')} Permiso</button>${p.corriendo && p.email !== S.user.email ? ` <button class="btn sm" data-act="crstop" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}">${ic('pause', 'sm')} Pausar</button>` : ''}</td></tr>`).join('')}</tbody></table>${r.personas.length ? '' : '<p class="empty">No hay personas.</p>'}</div>
-  <p class="muted small">Para sumar personas, Sistemas las da de alta en <a href="#/usuarios">Usuarios</a> (el área «Colaborador» entra solo a Cronos) y después se las suma a un grupo.</p>`;
+  <p class="muted small">Para sumar personas, Sistemas las da de alta en <a href="#/usuarios">Usuarios</a> (las áreas «Administración» y «Colaborador» entran solo a Cronos) y después se las suma a un grupo.</p>`;
   return h;
 };
 
@@ -966,7 +1040,11 @@ function projModal(p, gid) {
   modal(`${h2i('briefcase', p ? 'Editar proyecto' : 'Nuevo proyecto')}<form data-form="${p ? 'crproyedit' : 'crproy'}"><input type="hidden" name="id" value="${p ? p.id : ''}"><input type="hidden" name="grupo_id" value="${gid || ''}">
   ${fld('pn', 'Nombre', `<input id="pn" name="nombre" required maxlength="120" value="${esc(p ? p.nombre : '')}">`)}${fld('pc', 'Cliente (opcional)', `<input id="pc" name="cliente" maxlength="120" value="${esc(p ? p.cliente : '')}">`)}
   ${fld('pd', 'Descripción (opcional)', `<textarea id="pd" name="descripcion" maxlength="2000">${esc(p ? p.descripcion : '')}</textarea>`)}
-  <div class="two">${fld('pv', 'Fecha de entrega (opcional)', `<input id="pv" type="date" name="vence" value="${esc(p && p.vence ? p.vence : '')}">`)}${val ? fld('pt', `Tarifa de facturación por hora (opcional)`, `<input id="pt" type="number" step="0.01" min="0" name="tarifa" value="${p && p.tarifa != null ? p.tarifa : ''}">`, 'Vacío: se factura con el valor hora de cada persona.') : ''}</div>${mActs(p ? 'Guardar' : 'Crear proyecto')}</form>`);
+  <div class="two">${fld('pv', 'Fecha de entrega (opcional)', `<input id="pv" type="date" name="vence" value="${esc(p && p.vence ? p.vence : '')}">`)}${val ? fld('pt', `Tarifa de facturación por hora (opcional)`, `<input id="pt" type="number" step="0.01" min="0" name="tarifa" value="${p && p.tarifa != null ? p.tarifa : ''}">`, 'Vacío: se factura con el valor hora de cada persona.') : ''}</div>${fijasChk(p)}${mActs(p ? 'Guardar' : 'Crear proyecto')}</form>`);
+}
+function fijasChk(p) {
+  const fj = !p && window.__crg ? (window.__crg.fijas_proyecto || []) : [];
+  return fj.length ? `<div class="f"><label class="small" style="font-weight:400"><input type="checkbox" name="con_fijas" checked> Cargar ${fj.length === 1 ? 'la tarea fija' : `las ${fj.length} tareas fijas`} del grupo</label><div class="hint">${esc(fj.map((f) => f.titulo).join(' · '))}</div></div>` : '';
 }
 function taskModal(t, p) {
   const miembros = (p || t).miembros;
@@ -1007,6 +1085,10 @@ document.addEventListener('click', (e) => {
     if (a === 'crnewproj') return projModal(null, t.dataset.gid);
     if (a === 'creditproj') return projModal(window.__crp, window.__crp.grupo_id);
     if (a === 'crnewtask') return taskModal(null, window.__crp);
+    if (a === 'crnewmes') return mesModal(t.dataset.rep);
+    if (a === 'crnewfija') return fijaModal(null, 'proyecto');
+    if (a === 'creditfija') { const list = t.dataset.tipo === 'mensual' ? window.__crm.fijas : window.__crg.fijas_proyecto; return fijaModal(list.find((f) => String(f.id) === id), t.dataset.tipo); }
+    if (a === 'crbajafija') { if (!confirm(t.dataset.tipo === 'mensual' ? `¿Dejar de repetir «${t.dataset.name}»? La de este mes queda; desde el mes que viene ya no aparece.` : `¿Quitar «${t.dataset.name}» de las tareas fijas? Los proyectos que ya existen no cambian.`)) return; await api('POST', `/api/crono/fijas/${id}/baja`, {}); return crReload(t.dataset.tipo === 'mensual' ? 'Ya no se repite' : 'Tarea fija quitada'); }
     if (a === 'credittask') return taskModal(window.__crt, null);
     if (a === 'crderive') { const x = window.__crt; return modal(`${h2i('forward', 'Derivar la tarea')}<p class="small">«${esc(x.titulo)}» ${x.responsable ? `hoy la tiene <b>${esc(x.responsable_nombre)}</b>` : 'no tiene responsable'}. Solo se puede pasar a alguien del mismo grupo; si quien la tenía estaba cronometrándola, se le pausa.</p><form data-form="crderivar"><input type="hidden" name="id" value="${x.id}">${fld('dp', 'Pasarla a', `<select id="dp" name="para" required>${memberOpts(x.miembros.filter((m) => m.email !== x.responsable), '', 'Elegí a quién…')}</select>`)}${fld('dn', 'Nota (opcional)', '<input id="dn" name="nota" maxlength="300" placeholder="Ej.: falta revisar el plano 3">')}${mActs('Derivar', 'primary', 'forward')}</form>`); }
     if (a === 'crfix' || a === 'crdel' || a === 'crrestore') return regModal(a.slice(2), window.__crt.registros.find((r) => String(r.id) === id));
@@ -1047,7 +1129,10 @@ document.addEventListener('submit', (e) => {
         case 'crgrupo': { const r = await api('POST', '/api/crono/grupos', d); closeModal(); toast('Grupo creado: sumá a sus colaboradores'); location.hash = '#/cr-grupo/' + r.id; return; }
         case 'crgrupoedit': await api('PATCH', '/api/crono/grupos/' + d.id, { nombre: d.nombre, descripcion: d.descripcion }); return crReload('Grupo actualizado');
         case 'crmiembro': await api('POST', `/api/crono/grupos/${d.gid}/miembros`, { email: d.email, lider: !!d.lider }); return crReload('Sumado al grupo');
-        case 'crproy': { const r = await api('POST', '/api/crono/proyectos', d); closeModal(); toast('Proyecto creado: sumale tareas'); location.hash = '#/cr-proyecto/' + r.id; return; }
+        case 'crproy': { const fc = f.querySelector('[name=con_fijas]'); if (fc) d.con_fijas = fc.checked; const r = await api('POST', '/api/crono/proyectos', d); closeModal(); toast(r.tareas_fijas ? `Proyecto creado con ${r.tareas_fijas} ${r.tareas_fijas === 1 ? 'tarea fija' : 'tareas fijas'}` : 'Proyecto creado: sumale tareas'); location.hash = '#/cr-proyecto/' + r.id; return; }
+        case 'crmestarea': { const r = await api('POST', `/api/crono/grupos/${d.gid}/mes`, d); return crReload(d.repetir === 'no' ? 'Tarea creada para este mes' : d.repetir === 'proximo' ? 'Listo: aparece desde el mes que viene' : (r.tarea_id ? 'Tarea creada: se repite todos los meses' : 'Listo: aparece cuando empiece ese mes')); }
+        case 'crfija': { const { id, ...rest } = d; await api('POST', '/api/crono/fijas', rest); return crReload('Tarea fija agregada'); }
+        case 'crfijaedit': { const { id, grupo_id, tipo, ...rest } = d; const r = await api('PATCH', '/api/crono/fijas/' + id, rest); return crReload(r.sin_cambios ? 'No había nada para cambiar' : r.tarea_del_mes_actualizada ? 'Guardado (también en la tarea de este mes)' : 'Guardado'); }
         case 'crproyedit': { const { id, grupo_id, ...rest } = d; if (!('tarifa' in rest)) delete rest.tarifa; await api('PATCH', '/api/crono/proyectos/' + id, rest); return crReload('Proyecto actualizado'); }
         case 'crtarea': await api('POST', '/api/crono/tareas', d); return crReload('Tarea creada');
         case 'crtareaedit': { const { id, proyecto_id, ...rest } = d; await api('PATCH', '/api/crono/tareas/' + id, rest); return crReload('Tarea actualizada'); }

@@ -171,6 +171,26 @@ CREATE TABLE IF NOT EXISTS cr_auditoria (
   motivo TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_cr_aud ON cr_auditoria(en);
+-- Tareas que se repiten: «mensual» (todos los meses, p. ej. Administración) o «proyecto» (se cargan en cada proyecto nuevo del grupo)
+CREATE TABLE IF NOT EXISTS cr_plantillas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  grupo_id INTEGER NOT NULL REFERENCES cr_grupos(id),
+  tipo TEXT NOT NULL,
+  titulo TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  responsable TEXT,
+  prioridad TEXT NOT NULL DEFAULT 'media',
+  estimado_h REAL,
+  dia INTEGER,
+  orden INTEGER NOT NULL DEFAULT 0,
+  desde_mes TEXT,
+  hasta_mes TEXT,
+  activa INTEGER NOT NULL DEFAULT 1,
+  creado_por TEXT NOT NULL,
+  creado_en TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_cr_plant ON cr_plantillas(grupo_id, tipo);
 """
 
 
@@ -189,5 +209,15 @@ def init_db():
     cols = {r["name"] for r in con.execute("PRAGMA table_info(users)")}
     if "must_change" not in cols:
         con.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
+    # Cronos: el «mes» de un proyecto mensual (AAAA-MM) y la tarea fija de la que salió cada tarea
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_proyectos)")}
+    if "mes" not in cols:
+        con.execute("ALTER TABLE cr_proyectos ADD COLUMN mes TEXT")
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_tareas)")}
+    if "plantilla_id" not in cols:
+        con.execute("ALTER TABLE cr_tareas ADD COLUMN plantilla_id INTEGER")
+    # un solo «mes» por grupo, y una sola copia de cada tarea fija por proyecto (aunque dos pedidos lleguen a la vez)
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_mes ON cr_proyectos(grupo_id, mes) WHERE mes IS NOT NULL")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_plant_tarea ON cr_tareas(proyecto_id, plantilla_id) WHERE plantilla_id IS NOT NULL")
     con.commit()
     con.close()

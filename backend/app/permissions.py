@@ -1,13 +1,14 @@
-"""Roles y permisos del portal INGENIA.
+"""Roles y permisos del Portal SERVELEC.
 
 El portal tiene dos módulos:
-  - Códigos y documentación (cambios de código en planillas, revisiones, Magnus...).
-  - Cronos: grupos de trabajo, proyectos, tareas y cronómetro de tiempos.
+  - Códigos y documentación (cambios de código en planillas, revisiones, Magnus...): solo las áreas técnicas.
+  - Cronos: grupos de trabajo, proyectos, tareas del mes y cronómetro de tiempos: todas las áreas.
 
-«Colaborador» es para quien solo registra tiempos: entra a Cronos pero no ve el módulo de códigos."""
+«Administración» y «Colaborador» entran solo a Cronos: no ven el módulo de códigos ni la documentación."""
 
 DOC_ROLES = ["Abastecimiento", "Ingeniería", "Gerencia", "Sistemas"]      # áreas que usan el módulo de códigos
-ROLES = DOC_ROLES + ["Colaborador"]                                          # todas las áreas que se pueden asignar
+CRONO_ONLY_ROLES = ["Administración", "Colaborador"]                          # áreas que solo usan Cronos
+ROLES = DOC_ROLES + CRONO_ONLY_ROLES                                         # todas las áreas que se pueden asignar
 
 # Usuario de servicio (n8n, asistente): puede mirar, pedir cambios y avisar codigos que faltan. Nunca aprueba, revierte ni administra.
 SERVICE_ROLE = "Automatización"

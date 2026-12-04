@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import assistant, cronos, engine, events, magnus, services
+from . import assistant, cronos, cronos_fijas, engine, events, magnus, services
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -104,7 +104,14 @@ ROUTES = [
     ("PATCH", r"/api/crono/grupos/(\d+)", lambda u, m, q, b: cronos.editar_grupo(u, int(m[0]), b)),
     ("POST", r"/api/crono/grupos/(\d+)/miembros", lambda u, m, q, b: cronos.agregar_miembro(u, int(m[0]), b.get("email"), bool(b.get("lider")))),
     ("POST", r"/api/crono/grupos/(\d+)/miembros/quitar", lambda u, m, q, b: cronos.quitar_miembro(u, int(m[0]), b.get("email"))),
-    ("POST", r"/api/crono/proyectos", lambda u, m, q, b: cronos.crear_proyecto(u, _id(b.get("grupo_id")), b.get("nombre"), b.get("descripcion", ""), b.get("cliente", ""), b.get("vence"), b.get("tarifa"))),
+    ("POST", r"/api/crono/proyectos", lambda u, m, q, b: cronos.crear_proyecto(u, _id(b.get("grupo_id")), b.get("nombre"), b.get("descripcion", ""), b.get("cliente", ""), b.get("vence"), b.get("tarifa"), b.get("con_fijas", True) not in (False, "0", "no", "false"))),
+    # tareas que se repiten: todos los meses (tareas del mes) o en cada proyecto nuevo del grupo
+    ("GET", r"/api/crono/meses", lambda u, m, q, b: cronos_fijas.meses_resumen(u)),
+    ("GET", r"/api/crono/grupos/(\d+)/mes", lambda u, m, q, b: cronos_fijas.ver_mes(u, int(m[0]), q.get("mes"))),
+    ("POST", r"/api/crono/grupos/(\d+)/mes", lambda u, m, q, b: cronos_fijas.crear_tarea_mes(u, int(m[0]), b.get("mes"), b)),
+    ("POST", r"/api/crono/fijas", lambda u, m, q, b: cronos_fijas.crear_fija(u, _id(b.get("grupo_id")), b.get("tipo"), b, b.get("repetir", "si"), b.get("mes"))),
+    ("PATCH", r"/api/crono/fijas/(\d+)", lambda u, m, q, b: cronos_fijas.editar_fija(u, int(m[0]), b)),
+    ("POST", r"/api/crono/fijas/(\d+)/baja", lambda u, m, q, b: cronos_fijas.baja_fija(u, int(m[0]), b.get("motivo", ""))),
     ("GET", r"/api/crono/proyectos/(\d+)", lambda u, m, q, b: cronos.obtener_proyecto(u, int(m[0]))),
     ("PATCH", r"/api/crono/proyectos/(\d+)", lambda u, m, q, b: cronos.editar_proyecto(u, int(m[0]), b)),
     ("POST", r"/api/crono/tareas", lambda u, m, q, b: cronos.crear_tarea(u, _id(b.get("proyecto_id")), b.get("titulo"), b.get("descripcion", ""), b.get("responsable"), b.get("vence"), b.get("prioridad", "media"), b.get("estimado_h"))),

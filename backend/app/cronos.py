@@ -13,7 +13,9 @@ Reglas principales
     un registro eliminado queda marcado y se puede restaurar.
   - El valor hora de cada persona (y la tarifa de facturación de cada proyecto) los ven y cargan solo Gerencia y Sistemas.
 
-No depende de FastAPI: se prueba solo (tests/test_cronos.py)."""
+Tareas que se repiten (todos los meses, o en cada proyecto nuevo del grupo): ver cronos_fijas.py.
+
+No depende de FastAPI: se prueba solo (tests/test_cronos.py y tests/test_cronos_fijas.py)."""
 import base64
 import datetime as dt
 import io
@@ -174,7 +176,7 @@ def _proyecto(con, pid):
 
 
 def _tarea(con, tid):
-    t = con.execute("SELECT t.*, p.grupo_id, p.nombre AS proyecto, p.estado AS proyecto_estado FROM cr_tareas t "
+    t = con.execute("SELECT t.*, p.grupo_id, p.nombre AS proyecto, p.estado AS proyecto_estado, p.mes FROM cr_tareas t "
                     "JOIN cr_proyectos p ON p.id=t.proyecto_id WHERE t.id=?", (tid,)).fetchone()
     if not t:
         raise LookupError("No existe esa tarea.")
@@ -313,8 +315,12 @@ def resumen(u):
             if d >= mes.isoformat():
                 tot["mes"] += s
         grupos = _grupos_de(con, u)
+        from . import cronos_fijas as F
+        for gid in grupos:                                  # el primer ingreso del mes arma las tareas mensuales
+            F.asegurar_mes(con, gid)
+        con.commit()
         tareas = []
-        for t in con.execute("SELECT t.*, p.nombre AS proyecto, p.grupo_id, g.nombre AS grupo FROM cr_tareas t "
+        for t in con.execute("SELECT t.*, p.nombre AS proyecto, p.grupo_id, p.mes, g.nombre AS grupo FROM cr_tareas t "
                              "JOIN cr_proyectos p ON p.id=t.proyecto_id JOIN cr_grupos g ON g.id=p.grupo_id "
                              "WHERE t.responsable=? AND t.estado NOT IN ('completada','cancelada') AND g.archivado=0 "
                              "ORDER BY CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END, "
@@ -323,12 +329,14 @@ def resumen(u):
         derivadas = [dict(r) | {"de_nombre": nombres.get(r["de"], r["de"] or "—"), "por_nombre": nombres.get(r["por"], r["por"])}
                      for r in con.execute("SELECT d.*, t.titulo, t.proyecto_id, p.nombre AS proyecto FROM cr_derivaciones d "
                                           "JOIN cr_tareas t ON t.id=d.tarea_id JOIN cr_proyectos p ON p.id=t.proyecto_id "
-                                          "WHERE d.para=? AND d.por<>? AND d.en>=? ORDER BY d.id DESC LIMIT 10",
-                                          (u["email"], u["email"], _iso(ahora() - dt.timedelta(days=7))))]
+                                          "WHERE d.para=? AND d.por<>? AND d.por<>? AND d.en>=? ORDER BY d.id DESC LIMIT 10",
+                                          (u["email"], u["email"], "Portal (automático)", _iso(ahora() - dt.timedelta(days=7))))]
         out = {"corriendo": mio, "totales": tot, "tareas": tareas, "derivadas": derivadas, "grupos": len(grupos),
                "puede_corregir": es_admin(u) or bool(_permiso_vigente(con, u["email"])),
                "permiso": _permiso_vigente(con, u["email"]), "aviso_horas": aviso_horas(),
-               "admin": es_admin(u), "valores": ve_valores(u), "moneda": moneda()}
+               "admin": es_admin(u), "valores": ve_valores(u), "moneda": moneda(),
+               "meses": F.resumen_meses(con, u, [r["grupo_id"] for r in con.execute(
+                   "SELECT grupo_id FROM cr_miembros WHERE email=?", (u["email"],))])}
         if es_admin(u):
             out["equipo_corriendo"] = [_corriendo_dict(con, r, nombres) for r in con.execute(
                 "SELECT r.*, t.titulo, t.proyecto_id, p.nombre AS proyecto, p.grupo_id, g.nombre AS grupo FROM cr_registros r "
@@ -351,7 +359,8 @@ def _tarea_corta(con, t, nombres, email=None):
             "corriendo": [{"email": e, "nombre": nombres.get(e, e)} for e in corriendo],
             "proyecto_id": t["proyecto_id"], "proyecto": t["proyecto"] if "proyecto" in keys else None,
             "grupo_id": t["grupo_id"] if "grupo_id" in keys else None, "grupo": t["grupo"] if "grupo" in keys else None,
-            "descripcion": t["descripcion"], "actualizado_en": t["actualizado_en"]}
+            "descripcion": t["descripcion"], "actualizado_en": t["actualizado_en"],
+            "mes": t["mes"] if "mes" in keys else None}
 
 
 # ================================================================== grupos
@@ -366,7 +375,7 @@ def listar_grupos(u, incluir_archivados=False):
             if g["id"] not in ids or (g["archivado"] and not incluir_archivados):
                 continue
             miembros = con.execute("SELECT email, lider FROM cr_miembros WHERE grupo_id=?", (g["id"],)).fetchall()
-            pr = con.execute("SELECT estado, COUNT(*) n FROM cr_proyectos WHERE grupo_id=? GROUP BY estado", (g["id"],)).fetchall()
+            pr = con.execute("SELECT estado, COUNT(*) n FROM cr_proyectos WHERE grupo_id=? AND mes IS NULL GROUP BY estado", (g["id"],)).fetchall()
             abiertos = sum(r["n"] for r in pr if r["estado"] not in PROYECTO_CERRADO)
             seg = sum(_seg(r["inicio"], r["fin"]) for r in con.execute(
                 "SELECT r.inicio, r.fin FROM cr_registros r JOIN cr_tareas t ON t.id=r.tarea_id JOIN cr_proyectos p ON p.id=t.proyecto_id "
@@ -374,7 +383,9 @@ def listar_grupos(u, incluir_archivados=False):
             out.append({"id": g["id"], "nombre": g["nombre"], "descripcion": g["descripcion"], "archivado": bool(g["archivado"]),
                         "miembros": len(miembros), "lideres": [nombres.get(m["email"], m["email"]) for m in miembros if m["lider"]],
                         "proyectos_abiertos": abiertos, "proyectos": sum(r["n"] for r in pr), "segundos": seg,
-                        "soy_lider": any(m["email"] == u["email"] and m["lider"] for m in miembros)})
+                        "soy_lider": any(m["email"] == u["email"] and m["lider"] for m in miembros),
+                        "mensuales": con.execute("SELECT COUNT(*) FROM cr_plantillas WHERE grupo_id=? AND tipo='mensual' AND activa=1",
+                                                 (g["id"],)).fetchone()[0]})
         return out
     finally:
         con.close()
@@ -451,13 +462,21 @@ def obtener_grupo(u, gid):
                                              "p.grupo_id=? AND t.responsable=? AND t.estado NOT IN ('completada','cancelada')",
                                              (gid, m["email"])).fetchone()[0]}
                     for m in con.execute("SELECT * FROM cr_miembros WHERE grupo_id=? ORDER BY lider DESC, email", (gid,))]
+        from . import cronos_fijas as F
+        if not g["archivado"]:
+            F.asegurar_mes(con, gid)
+            con.commit()
         proyectos = [_proyecto_corto(con, p, nombres) for p in con.execute(
-            "SELECT * FROM cr_proyectos WHERE grupo_id=? ORDER BY CASE WHEN estado IN ('completado','cancelado') THEN 1 ELSE 0 END, "
+            "SELECT * FROM cr_proyectos WHERE grupo_id=? AND mes IS NULL ORDER BY CASE WHEN estado IN ('completado','cancelado') THEN 1 ELSE 0 END, "
             "COALESCE(vence,'9999'), id DESC", (gid,))]
+        mes = F.resumen_meses(con, u, [gid])
         return {"id": g["id"], "nombre": g["nombre"], "descripcion": g["descripcion"], "archivado": bool(g["archivado"]),
                 "candidatos": [{"email": e, "nombre": n} for e, n in _personas_crono(con).items()],
                 "creado_por": nombres.get(g["creado_por"], g["creado_por"]), "creado_en": g["creado_en"],
                 "miembros": miembros, "proyectos": proyectos,
+                "fijas_proyecto": F.listar_fijas(con, gid, "proyecto", nombres),
+                "mensuales": len(F.listar_fijas(con, gid, "mensual", nombres)), "mes": mes[0] if mes else None,
+                "puede_fijas": es_admin(u) or bool(_miembro(con, gid, u["email"])),
                 "puede_gestionar": es_admin(u) or _es_lider(con, gid, u["email"]), "admin": es_admin(u)}
     finally:
         con.close()
@@ -525,6 +544,7 @@ def quitar_miembro(u, gid, email):
                              "AND t.estado NOT IN ('completada','cancelada')", (gid, email)).fetchall()
         for t in libres:
             con.execute("UPDATE cr_tareas SET responsable=NULL, actualizado_en=? WHERE id=?", (_iso(ahora()), t["id"]))
+        con.execute("UPDATE cr_plantillas SET responsable=NULL WHERE grupo_id=? AND responsable=?", (gid, email))
         con.execute("DELETE FROM cr_miembros WHERE grupo_id=? AND email=?", (gid, email))
         _aud(con, u, "Quitó un colaborador", "miembro", None, email, antes={"lider": bool(m["lider"])},
              despues={"tareas_liberadas": len(libres)}, grupo_id=gid)
@@ -542,7 +562,7 @@ def _check_tarifa(u, v):
     return t
 
 
-def crear_proyecto(u, gid, nombre, descripcion="", cliente="", vence=None, tarifa=None):
+def crear_proyecto(u, gid, nombre, descripcion="", cliente="", vence=None, tarifa=None, con_fijas=True):
     _req(u)
     nombre = _txt(nombre, "el nombre del proyecto", 120, True)
     descripcion = _txt(descripcion, "la descripción", 2000)
@@ -562,8 +582,14 @@ def crear_proyecto(u, gid, nombre, descripcion="", cliente="", vence=None, tarif
         pid = cur.lastrowid
         _aud(con, u, "Creó el proyecto", "proyecto", pid, despues={"nombre": nombre, "cliente": cliente,
              "vence": vence.isoformat() if vence else None}, grupo_id=gid, proyecto_id=pid)
+        fijas = 0
+        if con_fijas:                                     # las tareas que siempre lleva un proyecto de este grupo
+            from . import cronos_fijas as F
+            fijas = F.copiar_fijas_proyecto(con, gid, pid, t)
+            if fijas:
+                _aud(con, u, "Cargó las tareas fijas", "proyecto", pid, despues={"tareas": fijas}, grupo_id=gid, proyecto_id=pid)
         con.commit()
-        return {"id": pid, "nombre": nombre}
+        return {"id": pid, "nombre": nombre, "tareas_fijas": fijas}
     finally:
         con.close()
 
@@ -600,7 +626,7 @@ def obtener_proyecto(u, pid):
                "creado_por": nombres.get(p["creado_por"], p["creado_por"]), "creado_en": p["creado_en"],
                "actualizado_en": p["actualizado_en"], "tareas": tareas, "personas": personas, "miembros": miembros,
                "segundos": sum(por_persona.values()), "soy_miembro": bool(_miembro(con, p["grupo_id"], u["email"])),
-               "admin": es_admin(u)}
+               "admin": es_admin(u), "mes": p["mes"]}
         if ve_valores(u):
             out["tarifa"] = p["tarifa"]
             out["importe"] = round(sum(x.get("importe", 0) for x in personas), 2)

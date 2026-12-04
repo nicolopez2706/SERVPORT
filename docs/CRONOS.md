@@ -1,6 +1,8 @@
-# Cronos · Tiempos y proyectos (módulo de INGENIA)
+# Cronos · Tiempos y tareas (módulo del Portal SERVELEC)
 
 Cronos registra cuánto tiempo lleva cada tarea, de cada proyecto, de cada grupo de trabajo, y quién lo trabajó.
+También lleva las **tareas del mes** (las que se repiten todos los meses, como en Administración) y las **tareas fijas**
+que se cargan solas en cada proyecto nuevo de un grupo.
 Está dentro del mismo portal: se entra con el mismo correo y clave y se cambia de módulo con el selector
 **Documentación / Cronos** del menú.
 
@@ -15,10 +17,11 @@ Grupo de trabajo   (lo crean Gerencia o Sistemas, que suman a los colaboradores 
 
 ## Quién puede qué
 
-| | Colaborador / Ingeniería / Abastecimiento | Líder del grupo | Gerencia y Sistemas |
+| | Administración / Colaborador / Ingeniería / Abastecimiento | Líder del grupo | Gerencia y Sistemas |
 |---|---|---|---|
 | Cronometrar tareas de sus grupos | ✔ | ✔ | ✔ (si son miembros del grupo) |
 | Crear proyectos y tareas, cambiar estados | ✔ | ✔ | ✔ |
+| Cargar tareas del mes y tareas fijas de proyecto | ✔ (en sus grupos) | ✔ | ✔ |
 | Derivar una tarea | La suya, o tomar una sin responsable | Cualquiera del grupo | Cualquiera |
 | Sumar / quitar colaboradores | — | ✔ (no nombra líderes) | ✔ |
 | Crear, editar y archivar grupos | — | — | ✔ |
@@ -27,7 +30,38 @@ Grupo de trabajo   (lo crean Gerencia o Sistemas, que suman a los colaboradores 
 | Valor hora, tarifa, remuneración y facturación | — | — | ✔ |
 | Auditoría | Lo que lo afecta o hizo | Ídem | Todo |
 
-El área **Colaborador** es para quien solo registra tiempos: no ve el módulo de códigos.
+Las áreas **Administración** y **Colaborador** entran solo a Cronos: no ven el módulo de códigos ni la documentación.
+
+## Tareas del mes (tareas que se repiten todos los meses)
+
+Pensadas para Administración (liquidaciones, cierres, pagos, conciliaciones…), pero cualquier grupo las puede usar.
+Menú **Tareas del mes**, o el botón del mismo nombre dentro de un grupo.
+
+- Cada grupo tiene una lista de **tareas que se repiten todos los meses**, cada una con su responsable, prioridad,
+  horas estimadas y **día de vencimiento** (si el mes es más corto, vence el último día).
+- El primer día que alguien entra en un mes nuevo (o al arrancar el portal), Cronos arma solo el mes del grupo
+  —por ejemplo *Diciembre 2026*— con una copia de cada tarea que se repite. No se duplican aunque entren varios a la vez.
+- Esas tareas se cronometran, se derivan y cambian de estado como cualquier otra. La pantalla del mes muestra el avance
+  (*X de Y completadas*), las atrasadas y las horas; cuando todo está *Completada* (o *Cancelada*) avisa que el mes quedó completo.
+- Al crear una tarea en un mes se elige: **Solo este mes**, **Este mes y todos los siguientes**, o
+  **Todos los meses, a partir del próximo**.
+- Lo que quedó sin completar **queda en su mes** (el mes nuevo arranca limpio) y figura como «sin completar»; se puede
+  terminar igual. A los meses pasados no se les pueden sumar tareas que se repitan.
+- **Editar** una tarea que se repite vale para los meses que vienen; la copia del mes en curso también cambia si
+  todavía nadie la empezó (sigue *Pendiente* y sin tiempo cargado).
+- **Dejar de repetir** la saca de los meses siguientes; la copia de este mes queda.
+- Las tareas del mes no aparecen en la lista de proyectos del grupo, pero sí en *Mi tablero*, en los informes y en el Excel
+  (como proyecto «Diciembre 2026», etc.).
+
+## Tareas fijas de proyecto
+
+En la pantalla de un grupo, **Tareas fijas de cada proyecto nuevo**: la lista de tareas que siempre lleva un proyecto de
+ese grupo (responsable, prioridad, horas estimadas y, opcional, cuántos días después de crear el proyecto vence).
+Al crear un proyecto se cargan solas; en el formulario se puede destildar «Cargar las tareas fijas del grupo».
+Cambiar o quitar una tarea fija no toca los proyectos que ya existen.
+
+Si alguien deja el grupo, deja de ser responsable de sus tareas fijas (quedan sin responsable).
+Todo alta, cambio y baja de tareas fijas queda en la **Auditoría de tiempos**.
 
 ## Cronómetro
 
