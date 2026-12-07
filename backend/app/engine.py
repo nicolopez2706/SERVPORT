@@ -270,14 +270,19 @@ _CACHE = {}          # ruta -> (firma, [(hoja, celda, texto)])
 _CACHE_LOADED = False
 _DIRTY = False       # hay celdas nuevas en memoria que todavia no se guardaron en disco
 _BLOB = {}           # ruta -> (firma, texto en mayusculas de todo el archivo, celdas): filtro rapido para buscar
-_SNAP = {}           # raiz -> (momento, datos, omitidos): resultado reciente de scan() para consultas de lectura
+_SNAP = {}           # raiz -> (momento, datos, omitidos, descubrimiento): resultado reciente de scan() para consultas de lectura
+_FAILED = {}         # ruta -> (firma, motivo): planillas que no se pudieron abrir; no se reintentan hasta que cambien
+_DISC = {}           # raiz -> (momento, descubrimiento): ultimo recorrido completo, para los avisos del sistema
+_GEN = [0]           # aumenta con cada cambio de archivos: un recorrido que empezo antes de un cambio no se guarda
 _IDX_LOCK = threading.RLock()
 _SNAP_LOCK = threading.RLock()
 
 
 def invalidate_scan():
     """Olvida el resultado reciente de scan(): se llama en todo lo que modifica archivos."""
+    _GEN[0] += 1
     _SNAP.clear()
+    _DISC.clear()
 
 
 def _writes(fn):
@@ -327,6 +332,8 @@ def reset_cache():
     _CACHE.clear()
     _BLOB.clear()
     _SNAP.clear()
+    _FAILED.clear()
+    _DISC.clear()
     _CACHE_LOADED = False
     _DIRTY = False
 
@@ -364,31 +371,43 @@ def _read_xlsx_cells(path):
     return out
 
 
-def index_files(paths):
+def index_files(paths, sigs=None):
+    """sigs: {clave de ruta: firma} que ya trajo el recorrido de carpetas (evita volver a preguntarle al servidor)."""
     with _IDX_LOCK:
-        return _index_files(paths)
+        return _index_files(paths, sigs)
 
 
-def _index_files(paths):
+def _index_files(paths, sigs=None):
     """Devuelve {ruta: celdas}. Lee solo lo que cambio desde la ultima vez. Los .xls pendientes
-    se convierten todos juntos con una sola llamada a LibreOffice."""
+    se convierten todos juntos con una sola llamada a LibreOffice.
+    Una planilla que no se pudo abrir no se vuelve a intentar mientras no cambie (misma firma): antes se reintentaba
+    en cada busqueda, y con los .xls eso significaba abrir LibreOffice cada vez."""
     global _DIRTY
     _load_cache()
-    res, errors, pend_xls = {}, {}, []
+    res, errors, pend_xls, firmas = {}, {}, [], {}
     for p in paths:
-        sg = _sig(p)
+        sg = sigs.get(_nk(p)) if sigs else None
+        if sg is None:
+            sg = _sig(p)
         hit = _CACHE.get(str(p))
         if hit and hit[0] == sg:
             res[p] = hit[1]
             continue
+        bad = _FAILED.get(str(p))
+        if bad and bad[0] == sg:
+            errors[p] = bad[1]
+            continue
         if p.suffix.lower() == ".xls":
             pend_xls.append(p)
+            firmas[p] = sg
             continue
         try:
             cells = _read_xlsx_cells(p) if p.suffix.lower() in XLSX_EXTS else odsmod.OdsDoc(p).cells()
             _CACHE[str(p)] = (sg, cells); res[p] = cells; _DIRTY = True
+            _FAILED.pop(str(p), None)
         except Exception as e:
             errors[p] = f"no se pudo abrir ({type(e).__name__})"
+            _FAILED[str(p)] = (sg, errors[p])
     if pend_xls:
         tmp = Path(tempfile.mkdtemp(prefix="xlsidx_"))
         try:
@@ -396,12 +415,16 @@ def _index_files(paths):
             for p, c in conv.items():
                 try:
                     cells = _read_xlsx_cells(c)
-                    _CACHE[str(p)] = (_sig(p), cells); res[p] = cells; _DIRTY = True
+                    _CACHE[str(p)] = (firmas[p], cells); res[p] = cells; _DIRTY = True
+                    _FAILED.pop(str(p), None)
                 except Exception as e:
                     errors[p] = f"no se pudo convertir ({type(e).__name__})"
+                    _FAILED[str(p)] = (firmas[p], errors[p])
         except Exception as e:
             for p in pend_xls:
                 errors[p] = str(e) if isinstance(e, RuntimeError) else f"no se pudo convertir ({type(e).__name__})"
+                if not isinstance(e, RuntimeError):          # falta LibreOffice: se reintenta (puede instalarse sin reiniciar)
+                    _FAILED[str(p)] = (firmas[p], errors[p])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     save_cache()
@@ -560,6 +583,8 @@ class _Index:
         self.files, self.dirs = {}, {}           # nk -> Path (solo lo recorrido)
         self.by_dir, self.names, self.dnames = {}, {}, {}
         self.bases = []
+        self.sigs = {}                            # nk -> firma (fecha, tamaño) leida al recorrer
+        self.locks = set()                        # nk de las marcas de bloqueo (~$archivo, .~lock.archivo#)
 
     def add_dir(self, p):
         self.dirs[_nk(p)] = p
@@ -571,40 +596,77 @@ class _Index:
         self.names.setdefault(p.name.lower(), []).append(p)
 
 
+def _is_symlink(entry):
+    try:
+        return entry.is_symlink()
+    except OSError:
+        return False
+
+
 def _walk(root):
-    """Recorre la raiz y las carpetas extra. Devuelve (indice, archivos, accesos directos)."""
+    """Recorre la raiz y las carpetas extra. Devuelve (indice, accesos directos).
+    Usa os.scandir: en Windows la lista de una carpeta ya trae, para cada archivo, si es carpeta o enlace, la fecha y
+    el tamaño. Antes se volvia a preguntar al servidor por cada archivo (si era enlace, su firma, si tenia marca de
+    bloqueo): con miles de archivos en una unidad de red eran miles de viajes de ida y vuelta."""
     idx, lnks = _Index(), []
     seen = set()
     for label, base in roots_list(root):
         if not base.exists():
             continue
         idx.bases.append(base)
-        for dirpath, dirnames, filenames in os.walk(base):
-            dp = Path(dirpath)
-            keep = []
-            for d in sorted(dirnames):
-                if _skip_dir(d):
-                    continue
-                full = dp / d
-                if os.path.islink(full):
-                    lnks.append((full, "symlink"))
-                else:
-                    keep.append(d)
-            dirnames[:] = keep
+        pila = [base]
+        while pila:                                     # mismo orden que os.walk: cada carpeta y despues sus subcarpetas
+            dp = pila.pop()
+            try:
+                with os.scandir(dp) as it:
+                    entradas = sorted(it, key=lambda e: e.name)
+            except OSError:                             # carpeta sin permiso o que desaparecio: se saltea (como os.walk)
+                continue
             idx.add_dir(dp)
-            for fn in sorted(filenames):
-                if fn.startswith(("~$", ".tmp_", ".~lock")):
+            subdirs = []
+            for e in entradas:
+                full = dp / e.name
+                try:
+                    es_dir = e.is_dir()
+                except OSError:
+                    es_dir = False
+                if es_dir:
+                    if _skip_dir(e.name):
+                        continue
+                    if _is_symlink(e):
+                        lnks.append((full, "symlink"))
+                    else:
+                        subdirs.append(full)
                     continue
-                full = dp / fn
+                fn = e.name
+                if fn.startswith(("~$", ".~lock")):
+                    idx.locks.add(_nk(full))
+                    continue
+                if fn.startswith(".tmp_"):
+                    continue
                 ext = full.suffix.lower()
                 if ext in LINK_EXTS:
                     lnks.append((full, ext[1:]))
-                elif os.path.islink(full):
+                elif _is_symlink(e):
                     lnks.append((full, "symlink"))
                 elif ext in EXTS and _nk(full) not in seen:
                     seen.add(_nk(full))
                     idx.add_file(full)
+                    try:
+                        st = e.stat()
+                        idx.sigs[_nk(full)] = (st.st_mtime_ns, st.st_size)
+                    except OSError:
+                        pass                            # se averigua despues, archivo por archivo
+            pila.extend(reversed(subdirs))
     return idx, lnks
+
+
+def _locked_in(idx, p):
+    """Como is_locked, pero con las marcas de bloqueo que ya vio el recorrido (sin consultar el servidor)."""
+    if settings.ignore_locks:
+        return False
+    par = Path(p).parent
+    return _nk(par / ("~$" + p.name)) in idx.locks or _nk(par / (".~lock." + p.name + "#")) in idx.locks
 
 
 def _unique(lst):
@@ -836,17 +898,39 @@ def _drive_twin(root, d, p):
 
 def scan_full(root):
     """(datos, omitidos, descubrimiento)."""
+    gen = _GEN[0]
     d = discover(root)
     ok, skipped = [], []
     for p in sorted(d["files"], key=lambda x: _nk(x)):
-        if is_locked(p):
+        if _locked_in(d["index"], p):
             skipped.append({"file": to_rel(root, p), "why": "abierto por otra persona"})
         else:
             ok.append(p)
-    data, errors = index_files(ok)
+    data, errors = index_files(ok, d["index"].sigs)
     for p, why in errors.items():
         skipped.append({"file": to_rel(root, p), "why": why})
+    if gen == _GEN[0]:
+        _DISC[str(root)] = (time.monotonic(), d)
     return {p: data[p] for p in ok if p in data}, skipped, d
+
+
+def _scan_snap(root, ttl=0):
+    """(datos, omitidos, descubrimiento). Con ttl > 0 reusa el resultado de hace poco (ver scan)."""
+    key = str(root)
+    if ttl:
+        hit = _SNAP.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return hit[1], hit[2], hit[3]
+    with _SNAP_LOCK:
+        if ttl:                                         # otro hilo pudo haberlo calculado mientras esperabamos
+            hit = _SNAP.get(key)
+            if hit and time.monotonic() - hit[0] < ttl:
+                return hit[1], hit[2], hit[3]
+        gen = _GEN[0]
+        data, skipped, d = scan_full(root)
+        if ttl and gen == _GEN[0]:                      # si mientras tanto se modifico algo, no guardar un resultado viejo
+            _SNAP[key] = (time.monotonic(), data, skipped, d)
+    return data, skipped, d
 
 
 def scan(root, ttl=0):
@@ -854,27 +938,43 @@ def scan(root, ttl=0):
     Con ttl > 0 (segundos) reusa el resultado de hace poco: sirve para consultas de lectura (buscar, catalogo)
     y evita volver a recorrer el servidor en cada pedido. Todo lo que modifica archivos lo descarta.
     Quien llame con ttl no debe modificar lo devuelto."""
-    key = str(root)
-    if ttl:
-        hit = _SNAP.get(key)
-        if hit and time.monotonic() - hit[0] < ttl:
-            return hit[1], hit[2]
-    with _SNAP_LOCK:
-        if ttl:                                         # otro hilo pudo haberlo calculado mientras esperabamos
-            hit = _SNAP.get(key)
-            if hit and time.monotonic() - hit[0] < ttl:
-                return hit[1], hit[2]
-        data, skipped, _ = scan_full(root)
-        if ttl:
-            _SNAP[key] = (time.monotonic(), data, skipped)
+    data, skipped, _ = _scan_snap(root, ttl)
     return data, skipped
 
 
-def simulate(root, code):
-    """Que pasaria con 'code': carpetas -> archivos -> celdas. No modifica nada.
-    Cada archivo trae 'via': los accesos directos que apuntan a el."""
-    root, code = Path(root), norm(code)
-    data, skipped, d = scan_full(root)
+def refresh_scan(root):
+    """Vuelve a recorrer las carpetas y deja el resultado listo para las busquedas (lo usa la actualizacion en
+    segundo plano: asi quien busca no tiene que esperar el recorrido). Devuelve la cantidad de planillas."""
+    key = str(root)
+    with _SNAP_LOCK:
+        gen = _GEN[0]
+        data, skipped, d = scan_full(root)
+        if gen == _GEN[0]:
+            _SNAP[key] = (time.monotonic(), data, skipped, d)
+    return len(data)
+
+
+_REFRESH_BUSY = threading.Lock()
+
+
+def refresh_async(root):
+    """Despues de un cambio de archivos, vuelve a armar el recorrido en segundo plano para que la proxima busqueda o
+    pedido no tenga que esperarlo. Solo con SCAN_REFRESH activo (en las pruebas queda apagado)."""
+    if not settings.scan_refresh or not _REFRESH_BUSY.acquire(blocking=False):
+        return False
+
+    def _run():
+        try:
+            refresh_scan(root)
+        except Exception as e:
+            print(f"[portal] no se pudo actualizar el indice despues del cambio: {e!r}", flush=True)
+        finally:
+            _REFRESH_BUSY.release()
+    threading.Thread(target=_run, daemon=True, name="indice-tras-cambio").start()
+    return True
+
+
+def _build_sim(root, code, data, skipped, d):
     folders = {}
     for p, cells in data.items():
         if code not in _blob(p, cells):
@@ -895,6 +995,62 @@ def simulate(root, code):
             "total_files": sum(len(fs) for fs in folders.values()), "skipped": skipped,
             "links_total": sum(len(f.get("via", [])) for fs in folders.values() for f in fs),
             "drive_files": sum(1 for fs in folders.values() for f in fs if f.get("drive"))}
+
+
+def simulate(root, code, ttl=0):
+    """Que pasaria con 'code': carpetas -> archivos -> celdas. No modifica nada.
+    Cada archivo trae 'via': los accesos directos que apuntan a el.
+    ttl > 0: usa el recorrido reciente (para mostrar y guardar el pedido; al aprobar se vuelve a revisar)."""
+    root, code = Path(root), norm(code)
+    data, skipped, d = _scan_snap(root, ttl)
+    return _build_sim(root, code, data, skipped, d)
+
+
+def simulate_scope(root, code, folders, ttl=0):
+    """Como simulate, pero vuelve a leer del servidor solo las carpetas indicadas (las del pedido): es lo que se usa
+    al aprobar. Los archivos de esas carpetas se revisan en el momento (si cambiaron, se releen); los accesos
+    directos que apuntan a ellos salen del recorrido reciente (o de uno completo si no hay)."""
+    root, code = Path(root), norm(code)
+    _, prev_skipped, d = _scan_snap(root, ttl)
+    scope = set(folders)
+    # las planillas que no se pudieron leer FUERA de las carpetas del pedido siguen contando (podrian tener el codigo):
+    # con eso el pedido queda «parcial» igual que antes. Las de adentro se revisan de nuevo abajo.
+    skipped = [x for x in prev_skipped if (x["file"].rsplit("/", 1)[0] if "/" in x["file"] else ".") not in scope]
+    files, sigs, locks = [], {}, set()
+    for rel in folders:
+        dp = from_rel(root, rel)
+        try:
+            with os.scandir(dp) as it:
+                entradas = sorted(it, key=lambda e: e.name)
+        except OSError:
+            continue
+        for e in entradas:
+            full = dp / e.name
+            if e.name.startswith(("~$", ".~lock")):
+                locks.add(_nk(full))
+                continue
+            if e.name.startswith(".tmp_") or full.suffix.lower() not in EXTS:
+                continue
+            try:
+                if e.is_dir() or e.is_symlink():
+                    continue
+                st = e.stat()
+                sigs[_nk(full)] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
+            files.append(full)
+    idx = _Index()
+    idx.locks = locks
+    ok = []
+    for p in files:
+        if _locked_in(idx, p):
+            skipped.append({"file": to_rel(root, p), "why": "abierto por otra persona"})
+        else:
+            ok.append(p)
+    data, errors = index_files(ok, sigs)
+    for p, why in errors.items():
+        skipped.append({"file": to_rel(root, p), "why": why})
+    return _build_sim(root, code, {p: data[p] for p in ok if p in data}, skipped, d)
 
 
 def search_text(root, text, limit=200):
@@ -1035,15 +1191,17 @@ def revise_and_save(path, doc, mode, entry, today=None):
     doc.write_control(dict(entry, rev=info["tag"] if info else "—"))
     tmp = folder / (".tmp_" + newname)
     doc.save(tmp)
-    if getattr(doc, "kind", "") == "xlsx" and path.suffix.lower() in XLSX_EXTS:
-        try:
+    try:
+        if getattr(doc, "kind", "") == "xlsx" and path.suffix.lower() in XLSX_EXTS:
             check_no_loss(path, tmp)
             if getattr(doc, "descartado", None) and not settings.allow_content_loss:
                 raise ValueError("no se modificó porque se perdería contenido que el portal no sabe conservar: "
                                  + ", ".join(doc.descartado) + ". Cambialo a mano en esa planilla.")
-        except Exception:
-            tmp.unlink(missing_ok=True)
-            raise
+        elif getattr(doc, "kind", "") == "ods":
+            odsmod.verificar(tmp, hojas_minimas=len(doc.sheets))      # nunca reemplazar una planilla por un archivo roto
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     obs_path, obs_prev, moved = None, False, False
     try:
         if mode == "rev":
@@ -1265,7 +1423,8 @@ def _calc_warnings(root):
     if not root.exists():
         out.append({"code": "sin_carpeta", "text": f"No existe la carpeta de documentos ({root}). Revisá DOCS_ROOT en el archivo .env."})
     else:
-        d = discover(root)
+        hit = _DISC.get(str(root))                  # si hace poco se recorrio todo (busqueda, segundo plano), se reusa
+        d = hit[1] if hit and time.monotonic() - hit[0] < 600 else discover(root)
         xls = [p for p in d["files"] if p.suffix.lower() == ".xls"]
         if xls and not find_soffice():
             out.append({"code": "sin_libreoffice", "count": len(xls),

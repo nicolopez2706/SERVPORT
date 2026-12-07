@@ -29,6 +29,19 @@ def _calentar():
             print(f"[portal] indice listo: {len(data)} planillas en {time.monotonic() - t0:.1f}s", flush=True)
     except Exception as e:
         print(f"[portal] no se pudo preparar el indice: {e!r}", flush=True)
+    cada = settings.scan_refresh
+    if not cada:
+        return
+    print(f"[portal] actualizacion en segundo plano: cada {cada}s", flush=True)
+    while True:                                          # mantiene el recorrido al dia: las busquedas no esperan
+        time.sleep(cada)
+        t1 = time.monotonic()
+        try:
+            if settings.docs_root.exists():
+                n = engine.refresh_scan(settings.docs_root)
+                print(f"[portal] indice actualizado en segundo plano: {n} planillas en {time.monotonic() - t1:.1f}s", flush=True)
+        except Exception as e:
+            print(f"[portal] no se pudo actualizar el indice en segundo plano: {e!r}", flush=True)
 
 
 @asynccontextmanager

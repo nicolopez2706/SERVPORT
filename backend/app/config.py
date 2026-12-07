@@ -142,11 +142,22 @@ class Settings:
     @property
     def scan_ttl(self):
         """SCAN_TTL=segundos  Cuanto se reusa el recorrido de las carpetas en buscar y en el catalogo (por defecto 30).
-        0 = recorrer en cada consulta. Los cambios y las simulaciones siempre recorren de nuevo."""
+        0 = recorrer en cada consulta. Los cambios y las simulaciones siempre recorren de nuevo.
+        Con SCAN_REFRESH activo vale al menos el doble de SCAN_REFRESH (si no, el recorrido en segundo plano no serviria)."""
         try:
-            return max(0, int(os.getenv("SCAN_TTL", "30")))
+            ttl = max(0, int(os.getenv("SCAN_TTL", "30")))
         except ValueError:
-            return 30
+            ttl = 30
+        return max(ttl, 2 * self.scan_refresh) if ttl and self.scan_refresh else ttl
+
+    @property
+    def scan_refresh(self):
+        """SCAN_REFRESH=segundos  Cada cuanto el portal recorre las carpetas solo, en segundo plano, para que las busquedas
+        respondan enseguida. 0 = apagado (por defecto). En el servidor de la empresa: 300 (cada 5 minutos)."""
+        try:
+            return max(0, int(os.getenv("SCAN_REFRESH", "0")))
+        except ValueError:
+            return 0
 
     @property
     def exclude_dirs(self):
