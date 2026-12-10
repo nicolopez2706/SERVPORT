@@ -2,7 +2,7 @@
 
 > **Documento de trabajo, no código.** Es el relevamiento de las tareas de Administración que se armó en otro chat y se unió acá para instalar todo junto en SERVELECFIN01. **No carga nada en el portal**: ni grupos, ni tareas, ni personas. La carga se hace a mano en «Tareas del mes» cuando se cierren los puntos abiertos (sección 10).
 
-## 0. Lo que el portal ya hace hoy (validado en el código, rama `ingenia-cronos-magnus`, 10/12)
+## 0. Lo que el portal ya hace hoy (validado en el código, rama `cronos/magnus-reloj-administracion`, 10/12)
 
 El análisis de abajo dejó varios puntos como **A VALIDAR en el código**. Se revisó `cronos.py`, `cronos_fijas.py`, `permissions.py` y la pantalla; esto es lo que hay:
 
