@@ -768,20 +768,57 @@ setInterval(() => {
    Chrome y Edge (116 o más) solo la ofrecen en páginas «seguras» (https o localhost): con http://servelecfin01:8000 hay que activar una vez un ajuste del navegador
    (ver la ayuda que muestra el botón); mientras tanto el botón ofrece abrir el reloj en una ventana común (/reloj), sin «siempre encima».
    Necesita una pestaña del portal abierta: si se cierra, la ventanita se cierra (el cronómetro sigue en el servidor). Para un reloj que sobreviva al navegador está el programa de escritorio. */
+/* Dígitos de 7 segmentos dibujados (los mismos del reloj de escritorio /reloj): estilo temporizador de gimnasio, con los segmentos apagados de fondo */
+const LED = (() => {
+  const SEGS = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+  const W = 60, H = 104, T = 11, G = 2;
+  function poligono(s) {
+    const h = (y) => `${T / 2 + G},${y} ${T + G},${y - T / 2} ${W - T - G},${y - T / 2} ${W - T / 2 - G},${y} ${W - T - G},${y + T / 2} ${T + G},${y + T / 2}`;
+    const v = (x, y0, y1) => `${x},${y0 + T / 2 + G} ${x + T / 2},${y0 + T + G} ${x + T / 2},${y1 - T - G} ${x},${y1 - T / 2 - G} ${x - T / 2},${y1 - T - G} ${x - T / 2},${y0 + T + G}`;
+    const m = H / 2;
+    return { a: h(T / 2), g: h(m), d: h(H - T / 2), f: v(T / 2, 0, m), b: v(W - T / 2, 0, m), e: v(T / 2, m, H), c: v(W - T / 2, m, H) }[s];
+  }
+  const digito = (n, x) => { const on = n === null ? '' : SEGS[n]; return `<g transform="translate(${x},0)">${'abcdefg'.split('').map((q) => `<polygon class="seg${on.includes(q) ? ' on' : ''}" points="${poligono(q)}"/>`).join('')}</g>`; };
+  const dos = (x) => `<g class="dos" transform="translate(${x},0)"><circle class="seg on" cx="6" cy="${H * .32}" r="5.5"/><circle class="seg on" cx="6" cy="${H * .68}" r="5.5"/></g>`;
+  function dibujar(seg) {
+    const ok = Number.isFinite(seg), n = ok ? Math.max(0, Math.floor(seg)) : 0, hh = Math.floor(n / 3600), mm = Math.floor(n / 60) % 60, ss = n % 60;
+    const d = ok ? [Math.floor(hh / 10) % 10, hh % 10, Math.floor(mm / 10), mm % 10, Math.floor(ss / 10), ss % 10] : [null, null, null, null, null, null];
+    const paso = W + 10; let x = 0, out = '';
+    [0, 1].forEach((i) => { out += digito(d[i], x); x += paso; }); out += dos(x - 2); x += 20;
+    [2, 3].forEach((i) => { out += digito(d[i], x); x += paso; }); out += dos(x - 2); x += 20;
+    [4, 5].forEach((i) => { out += digito(d[i], x); x += paso; });
+    return `<svg viewBox="0 0 ${x - 10} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${ok ? `${hh} horas ${mm} minutos ${ss} segundos` : 'sin dato'}">${out}</svg>`;
+  }
+  return { dibujar };
+})();
 const Flot = {
   w: null, datos: null, leidoEn: 0, seq: 0, saliendo: false, aviso: null, ocupado: false, ultLeer: 0, reloj: null,
   TAM: { solo: { w: 250, h: 86, nombre: 'Solo números' }, chico: { w: 330, h: 150, nombre: 'Chico' }, grande: { w: 500, h: 250, nombre: 'Grande' } },
-  CSS: `html,body{margin:0;height:100%;background:#0b0b0d;color:#f9fafb;font-family:"Segoe UI",Arial,sans-serif;overflow:hidden;user-select:none}
-#r{box-sizing:border-box;height:100%;display:grid;grid-template-columns:1fr auto;grid-template-rows:1fr auto auto;grid-template-areas:"d b" "t t" "p p";align-items:center;padding:1.5vmin 2.5vmin;column-gap:2vmin}
-#d{grid-area:d;font:700 min(12.5vw,34vh) "Courier New",Consolas,monospace;line-height:1;text-align:center;white-space:nowrap;letter-spacing:-.02em}
-#b{grid-area:b;display:flex;flex-direction:column;gap:1vmin}
-#t{grid-area:t;font-weight:700;font-size:clamp(11px,min(5vw,14vh),26px);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#p{grid-area:p;font-size:clamp(10px,min(3.4vw,9vh),17px);color:#9ca3af;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-button{background:#1f2024;color:#f9fafb;border:1px solid #3a3b40;border-radius:8px;font:600 clamp(11px,min(4vw,12vh),18px) "Segoe UI",Arial,sans-serif;padding:.35em .7em;cursor:pointer;white-space:nowrap}
-button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;outline-offset:1px}
-#pp{background:#ff3b30;border-color:#ff3b30;color:#fff}#r.pausa #pp{background:#16a34a;border-color:#16a34a}#r.off #pp{background:#374151;border-color:#374151}
-#r.corre #d{color:#ff3b30}#r.largo #d{color:#ff9f0a}#r.pausa #d{color:#f5a524}#r.off #d{color:#6b7280}
-#r.solo{grid-template-areas:"d b";grid-template-rows:1fr}#r.solo #t,#r.solo #p,#r.solo .tx{display:none}#r.chico #p{display:none}`,
+  CSS: `html,body{margin:0;height:100%;background:#070707;color:#e9e6e1;font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
+#r{box-sizing:border-box;height:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:"d d" "t b" "p p";align-items:center;padding:1.8vmin 3.2vmin 2vmin;row-gap:.9vmin;column-gap:2vmin}
+#d{grid-area:d;position:relative;min-height:0;height:100%;display:flex;align-items:center;justify-content:center}
+#led{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+#led svg{width:100%;height:100%}
+#sw{position:absolute;left:0;bottom:0;height:3px;width:0;border-radius:2px;background:#ff3b2f;opacity:.85}
+.seg{fill:transparent}                      /* los segmentos apagados no se dibujan: solo se ve el número, nítido y sin halo */
+#r.corre .seg.on,#r.largo .seg.on{fill:#ff3b2f}
+#r.pausa .seg.on{fill:#ff8a1f}
+#r.off .seg.on{fill:#4b4743}
+#r.pausa #sw{background:#ff8a1f}
+#r.off .seg{fill:#1f1c1b}#r.off #sw{display:none}
+
+#t{grid-area:t;font-weight:600;font-size:clamp(11px,min(4.4vw,11vh),20px);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#p{grid-area:p;font-size:clamp(9px,min(2.8vw,7.5vh),13px);color:#ff8a1f;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#b{grid-area:b;display:flex;gap:1.2vmin}
+button{background:#17140f;color:#e9e6e1;border:1px solid #3a3531;border-radius:7px;font:600 clamp(11px,min(3.8vw,10vh),16px) "Segoe UI",system-ui,sans-serif;padding:.3em .75em;cursor:pointer;white-space:nowrap}
+button:hover{background:#221d17}button:focus-visible{outline:2px solid #ff8a1f;outline-offset:1px}
+#pp{background:#ff3b2f;border-color:#ff3b2f;color:#fff}#pp:hover{background:#ff5a4f}
+#r.pausa #pp{background:#1f8f4e;border-color:#1f8f4e}#r.pausa #pp:hover{background:#26a95c}
+#r.off #pp{background:#374151;border-color:#374151}
+#tm{color:#8d8780}#r.chico #tm .tx{display:none}
+#r.solo{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);grid-template-areas:"d b";padding:1.5vmin 2.4vmin}
+#r.solo #t,#r.solo #p,#r.solo .tx{display:none}#r.solo #b{flex-direction:column;gap:.8vmin}#r.solo button{padding:.15em .5em}
+#r.chico #p{display:none}`,
   soporta() { return !!window.documentPictureInPicture; },
   quiere() { try { return localStorage.getItem('sv_flot') === '1'; } catch (e) { return false; } },
   recordar(v) { try { localStorage.setItem('sv_flot', v ? '1' : '0'); } catch (e) { /* sin almacenamiento: queda solo para esta vez */ } },
@@ -797,10 +834,10 @@ button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;o
     if (!this.soporta()) throw new Error('Este navegador solo permite la ventana flotante en páginas seguras.');
     const t = this.TAM[this.tam()];
     const w = await window.documentPictureInPicture.requestWindow({ width: t.w, height: t.h });
-    this.w = w; this.seq++;
+    this.w = w; this.seq++; this.ledHtml = null;
     const d = w.document; d.title = 'Cronos';
     d.head.innerHTML = '<meta charset="utf-8"><style></style>'; d.head.querySelector('style').textContent = this.CSS;
-    d.body.innerHTML = `<div id="r" class="pausa ${this.tam()}"><div id="d">--:--:--</div><div id="b"><button id="pp" type="button" title="Pausar o seguir el cronómetro (barra espaciadora)"><span class="ic">▶</span><span class="tx"> Seguir</span></button><button id="tm" type="button" title="Cambiar el tamaño de la ventana">⤢<span class="tx"> Tamaño</span></button></div><div id="t"></div><div id="p"></div></div>`;
+    d.body.innerHTML = `<div id="r" class="pausa ${this.tam()}"><div id="d"><div id="led"></div><div id="sw"></div></div><div id="b"><button id="pp" type="button" title="Pausar o seguir el cronómetro (barra espaciadora)"><span class="ic">►</span><span class="tx"> Seguir</span></button><button id="tm" type="button" title="Cambiar el tamaño de la ventana">⤢<span class="tx"> Tamaño</span></button></div><div id="t"></div><div id="p"></div></div>`;
     d.getElementById('pp').onclick = () => this.alternarCrono();
     d.getElementById('tm').onclick = () => this.cambiarTam();
     d.addEventListener('keydown', (e) => { if (e.code === 'Space' && !/BUTTON/.test((e.target || {}).tagName || '')) { e.preventDefault(); this.alternarCrono(); } });
@@ -885,14 +922,16 @@ button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;o
     const trans = (Date.now() - this.leidoEn) / 1000;
     const seg = c ? (c.hoy_previo || 0) + c.segundos + trans : (u ? u.hoy : 0);     // «hoy en esta tarea»: al pausar queda quieto y al seguir continúa
     r.className = (sin ? 'off' : (c ? (c.largo ? 'largo' : 'corre') : 'pausa')) + ' ' + this.tam();
-    doc.getElementById('d').textContent = sin ? '--:--:--' : hms(seg);
+    const led = LED.dibujar(sin ? NaN : seg);
+    if (led !== this.ledHtml) { doc.getElementById('led').innerHTML = led; this.ledHtml = led; }          // solo se vuelve a dibujar cuando cambia el número
+    doc.getElementById('sw').style.width = sin ? '0' : (Math.floor(seg) % 60) / 60 * 100 + '%';          // barrita que recorre el minuto
     const av = this.aviso && Date.now() < this.aviso.hasta ? this.aviso.txt : null;
     doc.getElementById('t').textContent = av || (sin ? 'Sin conexión con el portal' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : (u ? 'Pausado · ' + u.tarea : 'Sin cronómetro · tocá Seguir')));
     const ruta = c ? [c.proyecto, c.equipo] : (u ? [u.proyecto, u.equipo] : []);
     doc.getElementById('p').textContent = sin ? '' : [ruta.filter(Boolean).join('  ›  '), d ? 'Hoy ' + hms(d.totales.hoy + (c ? trans : 0)) : ''].filter(Boolean).join('  ·  ');
     const pp = doc.getElementById('pp');
     pp.disabled = this.ocupado; pp.style.opacity = this.ocupado ? '.6' : '';
-    pp.querySelector('.ic').textContent = c ? '⏸' : '▶'; pp.querySelector('.tx').textContent = c ? ' Pausar' : ' Seguir';
+    pp.querySelector('.ic').textContent = c ? '❚❚' : '►'; pp.querySelector('.tx').textContent = c ? ' Pausar' : ' Seguir';
     doc.title = c && !sin ? `${hms(seg)} · ${c.tarea}` : 'Cronos';
   },
 };
