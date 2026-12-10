@@ -142,11 +142,15 @@ que muestra el pedido › equipo › tarea en curso y el tiempo. Pausar/iniciar 
 Se puede **achicar** a solo los números en una esquina (sin irse), con ícono de bandeja que cambia de color, atajos Ctrl+Alt+P / Ctrl+Alt+M y avisos de Windows.
 Si el portal no responde pasa a gris «Sin conexión» y deja de contar (no inventa tiempo). Ver `reloj/README.md`.
 
-**Reloj flotante sin instalar nada.** En Chrome o Edge, el botón *Reloj flotante* de la barra del portal abre el mismo display (rojo sobre negro) como ventana
-chica **siempre encima de las demás** (imagen en imagen del navegador). Tiene tres tamaños (solo números, chico —el de arranque— y grande; botón «Tamaño» junto al botón del reloj) y además se achica o agranda arrastrando una esquina. La primera vez se toca el botón (el navegador exige un clic); queda activado y se
-vuelve a abrir solo al iniciar un cronómetro. La X de la ventanita lo desactiva. El botón de pausa/play de la ventanita pausa o sigue el cronómetro (sigue con la última tarea) y siempre refleja el estado real. Límite del navegador: tiene que
-seguir abierta una pestaña del portal; si se cierra el navegador, la ventanita se cierra (el cronómetro sigue corriendo en el servidor). Para un reloj que
-sobreviva al navegador y arranque con Windows hace falta el programa de escritorio.
+**Reloj flotante sin instalar nada.** El botón *Reloj flotante* de la barra del portal abre una ventanita **siempre encima de las demás** (Picture-in-Picture de
+documento de Chrome/Edge 116 o más): display rojo sobre negro, nombre de la tarea (y pedido › equipo en el tamaño grande), un botón **Pausar/Seguir** (también la barra
+espaciadora; «Seguir» retoma la última tarea) y un botón ⤢ que cambia el **tamaño real de la ventana** entre *solo números*, *chico* (el de arranque) y *grande*; además se
+puede arrastrar una esquina. Se abre sola al iniciar un cronómetro una vez activada (y con el primer clic después de recargar el portal); la X la cierra y la desactiva.
+El navegador solo ofrece esta ventana en páginas «seguras»: con `http://servelecfin01:8000` hay que activar **una vez por PC** `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
+(o `edge://flags/...`) con la dirección del portal y relanzar el navegador; el botón muestra esos pasos y mientras tanto ofrece abrir `/reloj` en una ventana común
+(se puede agrandar/achicar de verdad, pero otras ventanas la pueden tapar). Para toda la oficina se puede cargar ese mismo ajuste por política (Chrome/Edge:
+`OverrideSecurityRestrictionsOnInsecureOrigin`). Límite: tiene que seguir abierta una pestaña del portal; si se cierra el navegador, la ventanita se cierra (el cronómetro
+sigue corriendo en el servidor). Para un reloj que sobreviva al navegador y arranque con Windows hace falta el programa de escritorio.
 
 ## Estados
 

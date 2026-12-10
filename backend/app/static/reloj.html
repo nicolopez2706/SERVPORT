@@ -183,7 +183,11 @@ function pintarMini(d, c, sinRespuesta) {
   avisar();
 }
 function ponerModo(mini) {                    // con el programa de escritorio, quien achica la ventana es él; acá solo se cambia el dibujo
-  if (puente) puente.modo(mini ? 'mini' : 'normal'); else aplicarModo(mini ? 'mini' : 'normal');
+  if (puente) puente.modo(mini ? 'mini' : 'normal');
+  else {
+    aplicarModo(mini ? 'mini' : 'normal');
+    if (window.opener) { try { window.resizeTo(mini ? 270 : 400, mini ? 140 : 330); } catch (e) { /* el navegador no lo permitió */ } }   // abierta desde el portal como ventana común: se achica de verdad
+  }
 }
 function aplicarModo(m) { R.mini = m === 'mini'; document.body.classList.toggle('mini', R.mini); pintar(); }
 function avisar() {                           // le cuenta al programa de escritorio cómo está el reloj (ícono de bandeja, avisos)
