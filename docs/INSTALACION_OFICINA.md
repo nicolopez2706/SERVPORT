@@ -17,7 +17,7 @@ en Windows**: hacer primero una vuelta completa en la laptop y anotar cualquier 
 
 ## 1. Instalar
 
-1. Copiar el proyecto a la computadora (`git clone https://github.com/nicolopez2706/servport` o copiar la carpeta) en `C:\servport`.
+1. Copiar el proyecto a la computadora (`git clone https://github.com/nicolopez2706/SERVPORT` o copiar la carpeta) en `C:\servport`.
 2. PowerShell, dentro de `C:\servport`:
    ```powershell
    .\scripts\windows\instalar_portal.ps1 -DocsRoot "Z:\Doc_Productos"

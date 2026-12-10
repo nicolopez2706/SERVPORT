@@ -31,7 +31,7 @@ Cerrar antes el portal y todo lo que tenga abierta la carpeta (editor, otras ven
 2. **Dirección nueva de GitHub y nombre de la carpeta:**
 
        cd C:\proyecto-servelec
-       git remote set-url origin https://github.com/nicolopez2706/servport.git
+       git remote set-url origin https://github.com/nicolopez2706/SERVPORT.git
        cd C:\
        Rename-Item proyecto-servelec servport
 
