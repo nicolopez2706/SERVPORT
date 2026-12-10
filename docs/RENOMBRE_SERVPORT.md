@@ -22,6 +22,8 @@ GitHub redirige la dirección vieja a la nueva: un `git pull` con la dirección 
 
 Cerrar antes el portal y todo lo que tenga abierta la carpeta (editor, otras ventanas de PowerShell, el Explorador).
 
+0. **Renombrar el repositorio en GitHub** (una sola vez, lo hace el dueño desde la web): repositorio → *Settings* → *Repository name* → `servport` → *Rename*. Las cuentas con acceso siguen igual y la dirección vieja redirige a la nueva.
+
 1. **Copia de seguridad de los datos** (por si algo sale mal):
 
        Copy-Item C:\proyecto-servelec\backend\data C:\respaldo_data_antes_de_servport -Recurse
