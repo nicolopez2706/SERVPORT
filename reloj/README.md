@@ -20,7 +20,7 @@ También se puede abrir `http://servelecfin01:8000/reloj` en cualquier navegador
 
 ## Armar el programa para Windows (en una PC con Node.js)
 ```powershell
-cd C:\proyecto-servelec\reloj
+cd C:\servport\reloj
 npm install
 npm run empaquetar
 ```

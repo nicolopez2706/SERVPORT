@@ -1,4 +1,4 @@
-"""Roles y permisos del Portal SERVELEC.
+"""Roles y permisos del SERVPORT.
 
 El portal tiene dos módulos:
   - Códigos y documentación (cambios de código en planillas, revisiones, Magnus...): solo las áreas técnicas.

@@ -1,5 +1,5 @@
 ﻿<#
- Crea la tarea programada «INGENIA vigilante»: prende el portal (y n8n si está instalado) al arrancar la computadora,
+ Crea la tarea programada «SERVPORT vigilante»: prende el portal (y n8n si está instalado) al arrancar la computadora,
  oculto, y cada 5 minutos revisa que siga prendido; si se cayó, lo vuelve a prender. PowerShell COMO ADMINISTRADOR.
 
  Dos formas:
@@ -16,9 +16,11 @@ param([string]$Cuenta = "", [switch]$SinClave, [switch]$Quitar)
 $ErrorActionPreference = "Stop"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw "Abrir PowerShell con 'Ejecutar como administrador' y volver a correr esto." }
-$nombre = "INGENIA vigilante"
+$nombre = "SERVPORT vigilante"
+$viejo = "INGENIA vigilante"      # nombre anterior del proyecto: si existe, se reemplaza por la tarea nueva
 if ($Quitar) {
     Unregister-ScheduledTask -TaskName $nombre -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $viejo -Confirm:$false -ErrorAction SilentlyContinue
     Write-Host "Tarea '$nombre' eliminada."; return
 }
 if ($Cuenta -eq "") { $Cuenta = "$env:COMPUTERNAME\$env:USERNAME" }
@@ -30,6 +32,10 @@ $cada5 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repetition
 $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
 Unregister-ScheduledTask -TaskName $nombre -Confirm:$false -ErrorAction SilentlyContinue
+if (Get-ScheduledTask -TaskName $viejo -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $viejo -Confirm:$false -ErrorAction SilentlyContinue
+    Write-Host "Se reemplazó la tarea anterior '$viejo'."
+}
 
 if ($SinClave) {
     $inicio = New-ScheduledTaskTrigger -AtLogOn -User $Cuenta

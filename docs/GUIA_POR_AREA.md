@@ -1,4 +1,4 @@
-# Guía rápida por área (Portal SERVELEC)
+# Guía rápida por área (SERVPORT)
 
 El portal tiene dos módulos: **Códigos y documentación** y **Cronos · tiempos y tareas**. Se cambia con el selector del menú; «Inicio» muestra un resumen de los dos.
 

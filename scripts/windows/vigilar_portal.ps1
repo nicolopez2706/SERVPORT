@@ -1,5 +1,5 @@
 ﻿<#
- Vigilante del portal (y de n8n si está instalado). Lo ejecuta la tarea programada «INGENIA vigilante» al prender la
+ Vigilante del portal (y de n8n si está instalado). Lo ejecuta la tarea programada «SERVPORT vigilante» al prender la
  computadora y cada 5 minutos. Si el portal no está prendido, lo prende OCULTO (sin ventanas); si ya está, no hace nada.
  Antes conecta la unidad de red (Z:) si falta: el portal lee las planillas desde ahí.
 

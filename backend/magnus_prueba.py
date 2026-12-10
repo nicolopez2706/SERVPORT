@@ -1,7 +1,7 @@
 """Prueba previa de la lectura de pedidos de Magnus. NO escribe nada: ni en Magnus, ni en el portal, ni en ningún archivo.
 Sirve para comprobar, antes de prender la lectura en el portal, que la fuente del .env se lee bien y qué pedidos entrarían.
 
-    cd C:\\proyecto-servelec\\backend
+    cd C:\\servport\\backend
     python magnus_prueba.py              (usa la fuente que está en el .env)
     python magnus_prueba.py archivo      (fuerza el Excel/CSV: MAGNUS_PEDIDOS)
     python magnus_prueba.py sql          (fuerza la conexión SQL de solo lectura: MAGNUS_SQL_CONN)

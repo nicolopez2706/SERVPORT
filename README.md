@@ -1,6 +1,6 @@
-# Portal SERVELEC
+# SERVPORT
 
-Un solo portal con dos módulos:
+Portal interno de SERVELEC (todas las áreas: Ingeniería, Administración, Abastecimiento, Gerencia y el resto). Un solo portal con dos módulos:
 
 - **Códigos y documentación**: cambia un código por otro (X → Y) en las planillas de documentación (`.ods`, `.xls`,
   `.xlsx`) con pedido, aprobación, respaldo, auditoría y posibilidad de revertir; arma y lee códigos con las reglas de

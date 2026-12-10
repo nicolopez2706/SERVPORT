@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#F4F6F8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23E8660A'/%3E%3Cpath d='M18 5L8 18h7l-1 9 10-13h-7z' fill='white'/%3E%3C/svg%3E">
-<title>Portal SERVELEC</title>
+<title>SERVPORT</title>
 <style>
 :root{--ink:#14202B;--ink2:#3F4D59;--mute:#62707B;--paper:#F4F6F8;--panel:#fff;--line:#DCE2E7;--line2:#EBEFF2;--orange:#E8660A;--btn:#C2540A;--btn-h:#A44708;--orange-bg:#FDEBDD;--teal:#0A8FB5;--teal-d:#066A86;--teal-bg:#DDF1F7;--green:#1B7F46;--green-bg:#DFF3E7;--amber:#8F5400;--amber-bg:#FBEFD2;--red:#B3261E;--red-bg:#FBE3E1;
 --r:14px;--r-sm:9px;--sh:0 1px 2px rgba(20,32,43,.05),0 4px 14px rgba(20,32,43,.05);--sh-h:0 2px 4px rgba(20,32,43,.06),0 12px 28px rgba(20,32,43,.12);
@@ -123,7 +123,7 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .msg ul{margin:8px 0 0;padding-left:20px}.msg li{margin:2px 0}
 .mcodes,.macts,.chatsug{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chatform{display:flex;gap:10px;margin-top:14px}.chatform input{flex:1}
-/* ===== Portal SERVELEC: marca, selector de módulos y Cronos ===== */
+/* ===== SERVPORT: marca, selector de módulos y Cronos ===== */
 .brand{display:flex;flex-direction:column;gap:10px}.brand img{align-self:flex-start;width:auto;height:38px;max-width:100%;object-fit:contain}.pname{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
 aside .home{margin-top:10px}
 .modsw{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:4px;margin:12px 2px 4px}
@@ -254,8 +254,8 @@ function shell(route, inner) {
   }).join('') : '';
   const adm = ADMIN_NAV.filter((i) => can(i[2]));
   const nav = link(['inicio', 'Inicio'], 'home') + sw + modNav + (adm.length ? '<div class="grp">Administración</div>' + adm.map((i) => link(i)).join('') : '');
-  return `<div id="app"><aside><div class="brand"><img src="/static/logo.png" alt="SERVELEC"><div class="pname"><b>Portal</b><span>Ingeniería · Administración</span></div></div>${nav}<div class="sidefoot">${ic('zap')}<span>Portal SERVELEC</span></div></aside><div class="scrim" data-act="menu"></div><main>
-  <div class="top"><button class="btn ico burger" data-act="menu" aria-label="Abrir el menú">${ic('menu')}</button><span class="crumb">${ICON[route] ? ic(ICON[route]) : ''}${esc(LABEL[route] || 'Portal SERVELEC')}</span>
+  return `<div id="app"><aside><div class="brand"><img src="/static/logo.png" alt="SERVELEC"><div class="pname"><b>SERV<i>PORT</i></b><span>Portal interno de SERVELEC</span></div></div>${nav}<div class="sidefoot">${ic('zap')}<span>SERVPORT</span></div></aside><div class="scrim" data-act="menu"></div><main>
+  <div class="top"><button class="btn ico burger" data-act="menu" aria-label="Abrir el menú">${ic('menu')}</button><span class="crumb">${ICON[route] ? ic(ICON[route]) : ''}${esc(LABEL[route] || 'SERVPORT')}</span>
   <span class="right who"><span id="crpill">${crPillHtml()}</span>${avatar(S.user.name)}<span class="nm"><b>${esc(S.user.name)}</b><span class="muted small">${esc(S.user.role)}</span></span><button class="btn sm" data-act="chpw" title="Cambiar mi clave">${ic('lock', 'sm')}<span class="hide-s"> Mi clave</span></button><button class="btn sm" data-act="logout">${ic('log-out', 'sm')}<span class="hide-s"> Salir</span></button></span></div>
   <div class="page">${modOf(route) === 'docs' || route === 'inicio' ? (S.warn || []).map((w) => `<div class="notice bad"><b>Atención:</b> ${esc(w.text)}</div>`).join('') : ''}${S.ro && modOf(route) === 'docs' ? '<div class="notice info"><b>Modo solo lectura.</b> Podés buscar, simular y pedir cambios, pero no se aplica ni se revierte nada hasta que se saque <span class="mono">READ_ONLY</span> del archivo .env.</div>' : ''}${inner}</div></main></div>`;
 }
@@ -285,7 +285,7 @@ V.inicio = async () => {
   if (docs && can('approve')) { stats.push([pend.length, 'pedidos para decidir']); if (pend.length) frases.push(`Tenés ${pl(pend.length, 'pedido')} de códigos para decidir.`); }
   if (docs && !can('approve')) stats.push([myOpen, 'pedidos míos en espera']);
   if (docs && can('codegen') && reqs.length) frases.push(`Hay ${pl(reqs.length, 'aviso')} de códigos que faltan.`);
-  let h = `<div class="hero"><div class="hmain"><h1>${sal}, ${esc(S.user.name.split(' ')[0])}</h1><p>${frases.join(' ') || 'Bienvenido al Portal SERVELEC.'}</p></div><div class="stats">${stats.map((x) => `<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
+  let h = `<div class="hero"><div class="hmain"><h1>${sal}, ${esc(S.user.name.split(' ')[0])}</h1><p>${frases.join(' ') || 'Bienvenido al SERVPORT.'}</p></div><div class="stats">${stats.map((x) => `<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
   const mods = [];
   if (docs) mods.push(`<a class="mod" href="#/pedidos">${chip('file', 't-or')}<span><b>Códigos y documentación</b><span class="d">Cambiar códigos en las planillas, armar códigos nuevos, revisiones, accesos directos y control contra Magnus.</span><span class="k"><span><b>${pend.length}</b> para decidir</span><span><b>${myOpen}</b> míos en espera</span>${can('codegen') || can('request') ? `<span><b>${reqs.length}</b> avisos abiertos</span>` : ''}</span></span></a>`);
   if (cr) mods.push(`<a class="mod" href="#/cr-tablero">${chip('timer', 't-gr')}<span><b>Cronos · Tiempos y tareas</b><span class="d">Cronometrá cada tarea, seguí tus proyectos y las tareas del mes, y derivá trabajo dentro de tu grupo.</span><span class="k"><span><b>${fdur(cr.totales.semana)}</b> esta semana</span><span><b>${cr.tareas.length}</b> tareas a tu cargo</span><span><b>${cr.grupos}</b> ${cr.grupos === 1 ? 'grupo' : 'grupos'}</span></span></span></a>`);
@@ -761,7 +761,7 @@ setInterval(() => { if (S.token && S.user && S.cr && !document.hidden && !Flot.a
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && S.user && S.cr) CrSync.sondear(); });
 setInterval(() => {
   const c = S.cr && S.cr.corriendo;
-  document.title = c ? `${hms((c.hoy_previo || 0) + c.segundos + (Date.now() - (S.crT || Date.now())) / 1000)} · ${c.tarea}` : 'Portal SERVELEC';
+  document.title = c ? `${hms((c.hoy_previo || 0) + c.segundos + (Date.now() - (S.crT || Date.now())) / 1000)} · ${c.tarea}` : 'SERVPORT';
 }, 1000);
 /* ---------- Reloj flotante: sin instalar nada. Ventana chica siempre encima de las demás (Picture-in-Picture de documento del navegador) ---------- */
 /* Es una ventana de verdad (tamaño real, se arrastra de una esquina) con el display rojo sobre negro, el nombre de la tarea y botones de pausa/seguir y de tamaño.

@@ -277,7 +277,7 @@ class Settings:
     @property
     def link_map(self):
         """LINK_MAP=origen=destino;...  Como se llama el servidor "visto desde el acceso directo" y donde esta en
-        esta computadora. Ej: Z:\\Doc_Productos=C:\\proyecto-servelec\\docs_prueba"""
+        esta computadora. Ej: Z:\\Doc_Productos=C:\\servport\\docs_prueba"""
         out = []
         for part in os.getenv("LINK_MAP", "").split(";"):
             if "=" in part:

@@ -1,7 +1,7 @@
 {
   "name": "reloj-cronos",
   "version": "1.0.0",
-  "description": "Reloj de escritorio de Cronos (Portal SERVELEC)",
+  "description": "Reloj de escritorio de Cronos (SERVPORT)",
   "main": "main.js",
   "private": true,
   "scripts": {

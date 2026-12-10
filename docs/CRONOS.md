@@ -1,4 +1,4 @@
-# Cronos · Tiempos y tareas (módulo del Portal SERVELEC)
+# Cronos · Tiempos y tareas (módulo del SERVPORT)
 
 Cronos registra cuánto tiempo lleva cada tarea, de cada proyecto, de cada grupo de trabajo, y quién lo trabajó.
 En los grupos de **Administración** lleva las **tareas del mes** (las que se repiten todos los meses y las eventuales);
@@ -116,7 +116,7 @@ reactivan si se vuelve al tipo anterior. «Descartar» oculta un renglón que no
 nuevos, el portal lo sigue y lo deja en la auditoría; lo que se editó a mano (vencimiento, nombre) no se pisa. Un proyecto cerrado no recibe equipos nuevos.
 **Ver qué entraría** simula la lectura sin guardar nada.
 
-**Prueba previa sin escribir nada:** `cd C:\proyecto-servelec\backend` y `python magnus_prueba.py` (usa el `.env`; `python magnus_prueba.py sql` o `archivo`
+**Prueba previa sin escribir nada:** `cd C:\servport\backend` y `python magnus_prueba.py` (usa el `.env`; `python magnus_prueba.py sql` o `archivo`
 fuerza la fuente). Muestra cuántos pedidos y equipos entrarían, qué queda afuera y cuántos pedidos no tienen Ped/Dev.
 
 **Cómo se lee:** botón «Leer pedidos ahora» (panel «Pedidos de Magnus» de la pantalla de grupos, permiso Ingeniería/Gerencia/Sistemas),
@@ -191,7 +191,7 @@ Todo Cronos vive en la misma base del portal (`DATA_DIR\portal.db`), así que `p
 
 `backend\cargar_tareas_administracion.py` crea los 8 grupos de Administración y sus tareas del mes («se repite todos los meses») desde `backend\catalogos\administracion_catalogo.json`, armado con el relevamiento de la carpeta de Administración (solo lectura). Es un **borrador**: falta que Gerencia valide grupos, líderes, responsables y días (las referencias como «2.ª semana» se tradujeron a un día fijo; las tareas semanales, diarias, anuales o eventuales no se cargan y el script las lista al final).
 
-    cd C:\proyecto-servelec\backend
+    cd C:\servport\backend
     .\.venv\Scripts\python.exe cargar_tareas_administracion.py --simular     (muestra qué haría, sin guardar)
     .\.venv\Scripts\python.exe cargar_tareas_administracion.py               (carga)
 

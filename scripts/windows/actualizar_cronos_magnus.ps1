@@ -3,7 +3,7 @@
  PowerShell COMÚN (no como administrador: una ventana de administrador no ve Z: y el portal no encuentra códigos).
  No toca Magnus ni Z: ni S: (solo lectura / ni siquiera se escribe). No borra datos del portal: antes hace un respaldo.
 
-   cd C:\proyecto-servelec
+   cd C:\servport
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
    .\scripts\windows\actualizar_cronos_magnus.ps1                 (hace todo, pidiendo confirmación)
    .\scripts\windows\actualizar_cronos_magnus.ps1 -Configurar     (además agrega al .env las líneas de Magnus que falten)
@@ -16,7 +16,7 @@
  para volver atrás ver «Volver atrás» en la guía (git checkout de la rama anterior y restaurar el respaldo).
 #>
 param([string]$Rama = "ingenia-cronos-magnus", [string]$Respaldos = "J:\respaldos_portal", [switch]$Configurar, [int]$Puerto = 8000,
-      [string]$Pedidos = "S:\Softech\Vista Pedidos\Vista Pedidos.xlsx", [string]$Tarea = "INGENIA vigilante")
+      [string]$Pedidos = "S:\Softech\Vista Pedidos\Vista Pedidos.xlsx", [string]$Tarea = "")
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $back = Join-Path $raiz "backend"
@@ -51,6 +51,10 @@ if ($LASTEXITCODE -ne 0) { Pop-Location; throw "El respaldo falló: no sigo. Rev
 Pop-Location
 Ok "Respaldo hecho."
 
+if ($Tarea -eq "") {     # la tarea se llama «SERVPORT vigilante»; en instalaciones anteriores al cambio de nombre, «INGENIA vigilante»
+    $Tarea = "SERVPORT vigilante"
+    if (-not (Get-ScheduledTask -TaskName $Tarea -ErrorAction SilentlyContinue) -and (Get-ScheduledTask -TaskName "INGENIA vigilante" -ErrorAction SilentlyContinue)) { $Tarea = "INGENIA vigilante" }
+}
 Paso "Apagando el portal (tarea '$Tarea' y proceso del puerto $Puerto)"
 $t = Get-ScheduledTask -TaskName $Tarea -ErrorAction SilentlyContinue
 if ($t) {

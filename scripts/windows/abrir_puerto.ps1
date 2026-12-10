@@ -4,11 +4,12 @@
  Solo abre para la red local (LocalSubnet), nunca para internet. Para cerrar de nuevo:  -Quitar
  El puerto de n8n (5678) NO se abre nunca: n8n se usa solo desde esta computadora.
 #>
-param([switch]$Quitar, [int]$Puerto = 8000, [string]$Nombre = "Portal SERVELEC")
+param([switch]$Quitar, [int]$Puerto = 8000, [string]$Nombre = "SERVPORT")
 $ErrorActionPreference = "Stop"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw "Abrir PowerShell con 'Ejecutar como administrador' y volver a correr esto." }
 Get-NetFirewallRule -DisplayName $Nombre -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+Get-NetFirewallRule -DisplayName "Portal SERVELEC" -ErrorAction SilentlyContinue | Remove-NetFirewallRule      # regla con el nombre anterior del proyecto
 if ($Quitar) { Write-Host "Regla '$Nombre' eliminada."; return }
 New-NetFirewallRule -DisplayName $Nombre -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Puerto -RemoteAddress LocalSubnet -Profile Domain,Private | Out-Null
 Write-Host "Listo: la red local puede entrar al puerto $Puerto (perfiles Dominio y Privado)."

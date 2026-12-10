@@ -87,7 +87,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Portal SERVELEC", version="0.3", lifespan=lifespan)
+app = FastAPI(title="SERVPORT", version="0.3", lifespan=lifespan)
 app.add_middleware(CabecerasSeguras)
 
 
