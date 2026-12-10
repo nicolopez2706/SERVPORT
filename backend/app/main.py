@@ -44,6 +44,26 @@ def _calentar():
             print(f"[portal] no se pudo actualizar el indice en segundo plano: {e!r}", flush=True)
 
 
+def _leer_magnus_programado():
+    """MAGNUS_REFRESH=minutos: el portal lee los pedidos de Magnus solo (siempre en solo lectura). Un fallo se anota y se reintenta
+    en el próximo turno: nunca frena el portal."""
+    cada = settings.magnus_refresh
+    if not cada:
+        return
+    from . import cronos_equipos
+    sistema = {"email": "Portal (automático)", "name": "Portal (automático)", "role": "Sistemas"}
+    print(f"[portal] lectura de pedidos de Magnus en segundo plano: cada {cada} min", flush=True)
+    while True:
+        time.sleep(cada * 60)
+        try:
+            r = cronos_equipos.sincronizar(sistema)
+            if r["proyectos_nuevos"] or r["equipos_nuevos"] or r["proyectos_actualizados"]:
+                print(f"[portal] Magnus: {r['proyectos_nuevos']} proyecto(s) nuevo(s), {r['equipos_nuevos']} equipo(s), "
+                      f"{r['proyectos_actualizados']} actualizado(s)", flush=True)
+        except Exception as e:
+            print(f"[portal] no se pudieron leer los pedidos de Magnus: {e}", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(app):
     init_db()
@@ -63,6 +83,7 @@ async def lifespan(app):
     except Exception as e:
         print(f"[portal] no se pudieron armar las tareas del mes: {e!r}", flush=True)
     threading.Thread(target=_calentar, daemon=True, name="calentar-indice").start()
+    threading.Thread(target=_leer_magnus_programado, daemon=True, name="leer-magnus").start()
     yield
 
 

@@ -50,6 +50,7 @@ PERMS = {
     "crono_admin": ["Gerencia", "Sistemas"],             # ver todos los grupos, nombrar líderes, corregir tiempos de todos, auditoría
     "crono_mes": ["Administración", "Gerencia", "Sistemas"],          # pantalla «Tareas del mes» (grupos de Administración)
     "crono_valores": ["Gerencia", "Sistemas"],           # valor hora de cada persona, importes y facturación
+    "crono_magnus": ["Ingeniería", "Gerencia", "Sistemas", SERVICE_ROLE],   # leer los pedidos de Magnus y armar proyectos (n8n lo programa)
     # ---- administración
     "admin": ["Sistemas"],
 }

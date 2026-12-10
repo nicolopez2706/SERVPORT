@@ -741,7 +741,7 @@ function crPillHtml() {
   if (!S.cr) return '';
   const r = S.cr.corriendo;
   if (!r) return `<a class="btn sm" href="#/cr-tablero" title="No tenés ningún cronómetro corriendo">${ic('timer', 'sm')}<span class="hide-s"> Sin cronómetro</span></a>`;
-  return `<span class="runpill${r.largo ? ' long' : ''}"><span class="dot"></span><a href="#/cr-tarea/${r.tarea_id}" title="${esc(r.proyecto)} · ${esc(r.tarea)}">${esc(r.tarea)}</a>${live(r.segundos)}<button class="btn sm" data-act="crpause" title="Pausar">${ic('pause', 'sm')}</button></span>`;
+  return `<span class="runpill${r.largo ? ' long' : ''}"><span class="dot"></span><a href="#/cr-tarea/${r.tarea_id}" title="${esc(r.proyecto)}${r.equipo ? ' › ' + esc(r.equipo) : ''} › ${esc(r.tarea)}">${r.equipo ? esc(r.equipo) + ' › ' : ''}${esc(r.tarea)}</a>${live(r.segundos)}<button class="btn sm" data-act="crpause" title="Pausar">${ic('pause', 'sm')}</button></span>`;
 }
 function crPlay(t, canRun = true) {
   const run = S.cr && S.cr.corriendo && S.cr.corriendo.tarea_id === t.id;
@@ -752,7 +752,7 @@ function crPlay(t, canRun = true) {
 }
 function crRunningPanel(c) {
   const largo = c.largo ? `<div class="notice" style="margin-top:14px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);color:#fff">Este cronómetro lleva más de ${S.cr.aviso_horas} horas corriendo. Si te lo olvidaste, pausalo y pedí que corrijan el tiempo${S.cr.puede_corregir ? ' (o corregilo vos desde la tarea)' : ''}.</div>` : '';
-  return `<div class="hero crhero${c.largo ? ' long' : ''}"><div class="hmain"><div class="eyebrow"><span class="dot"></span>Trabajando ahora</div><h1>${esc(c.tarea)}</h1><p>${esc(c.proyecto)} · ${esc(c.grupo)}</p><div class="acts"><button class="btn primary" data-act="crpause">${ic('pause')} Pausar</button><a class="btn" href="#/cr-tarea/${c.tarea_id}">Ver la tarea</a></div>${largo}</div><div class="bigclock">${live(c.segundos)}<span class="sub">en esta sesión · total en la tarea ${live(c.segundos, c.acumulado_previo)}</span></div></div>`;
+  return `<div class="hero crhero${c.largo ? ' long' : ''}"><div class="hmain"><div class="eyebrow"><span class="dot"></span>Trabajando ahora</div><h1>${esc(c.tarea)}</h1><p>${esc(c.proyecto)}${c.equipo ? ' › ' + esc(c.equipo) : ''} · ${esc(c.grupo)}</p><div class="acts"><button class="btn primary" data-act="crpause">${ic('pause')} Pausar</button><a class="btn" href="#/cr-tarea/${c.tarea_id}">Ver la tarea</a></div>${largo}</div><div class="bigclock">${live(c.segundos)}<span class="sub">en esta sesión · total en la tarea ${live(c.segundos, c.acumulado_previo)}</span></div></div>`;
 }
 /* tabla de tareas: opts.grupo (mostrar proyecto y grupo), opts.estado (select editable), opts.miembro (puede cronometrar) */
 function crTaskTable(list, opts = {}) {
@@ -765,6 +765,73 @@ function crTaskTable(list, opts = {}) {
     <td class="small ${late(t) ? 'late' : ''}">${t.vence ? fday(t.vence) : '—'}</td>
     <td class="small" style="min-width:110px"><b>${fdur(t.segundos)}</b>${t.mios && t.mios !== t.segundos ? `<div class="muted">tuyas: ${fdur(t.mios)}</div>` : ''}${est != null ? `<div class="bar" title="Estimado: ${t.estimado_h} h"><i class="${over ? 'over' : ''}" style="width:${est}%"></i></div><div class="muted">de ${t.estimado_h} h estimadas</div>` : ''}</td></tr>`;
   }).join('')}</tbody></table></div>`;
+}
+
+/* ---------- Equipos de un pedido de Magnus: equipo > tarea > subtarea ---------- */
+const CR_TIPOS = { equipo: 'Equipos', banco: 'Bancos', transformador: 'Transformadores', estandar: 'Estándar' };
+const CR_TIPO_TXT = { equipo: 'EQ', banco: 'BB', transformador: 'TR', estandar: '—' };
+function crArbolFilas(nodos, nivel, p, opts) {
+  return nodos.map((t) => {
+    if (t.estado === 'cancelada' && !opts.verCanceladas) return '';
+    const cerr = ['completada', 'cancelada'].includes(t.estado);
+    const conHijas = t.hijas.some((h) => h.estado !== 'cancelada');
+    const total = t.hijas.length ? t.segundos_total : t.segundos;
+    const fila = `<tr class="${t.estado === 'cancelada' ? 'muted' : ''}"><td style="width:1%">${crPlay(t, p.soy_miembro && !opts.cerrado)}</td>
+      <td style="padding-left:${12 + nivel * 22}px"><a href="#/cr-tarea/${t.id}"><b>${esc(t.titulo)}</b></a>${t.corriendo && t.corriendo.length ? ` <span class="small" style="color:var(--green)"><span class="dot" style="display:inline-block;margin:0 4px 0 6px"></span>${esc(t.corriendo.map((x) => x.nombre).join(', '))}</span>` : ''}</td>
+      <td><select class="inline-sel" data-change="crtstate" data-id="${t.id}" aria-label="Estado de ${esc(t.titulo)}">${optSel(CR_T, t.estado)}</select></td>
+      <td>${t.responsable ? `<div class="tcell">${avatar(t.responsable_nombre, 'sm')}<span class="small">${esc(t.responsable_nombre)}</span></div>` : '<span class="muted small">Sin responsable</span>'}</td>
+      <td class="small" style="min-width:96px"><b>${fdur(total)}</b>${conHijas && t.segundos ? `<div class="muted">propias: ${fdur(t.segundos)}</div>` : ''}</td>
+      <td class="tbtn">${!opts.cerrado && !cerr ? `<button class="btn sm" data-act="crnewsub" data-id="${t.id}" data-name="${esc(t.titulo)}" title="Crear una subtarea de esta tarea">${ic('plus', 'sm')}<span class="hide-s"> Subtarea</span></button>` : ''}</td></tr>`;
+    return fila + crArbolFilas(t.hijas, nivel + 1, p, opts);
+  }).join('');
+}
+function crEquipoHtml(e, p, cerrado) {
+  const acts = [];
+  if (!cerrado && !p.grupo_archivado) {
+    if (!e.descartado) {
+      acts.push(`<button class="btn sm" data-act="crtipo" data-id="${e.id}">${ic('edit', 'sm')} ${e.tipo ? 'Cambiar tipo' : 'Elegir tipo'}</button>`);
+      if (e.tipo) acts.push(`<button class="btn sm" data-act="crnewtaskeq" data-id="${e.id}">${ic('plus', 'sm')} Tarea</button>`);
+      acts.push(`<button class="btn sm bad" data-act="crdescartar" data-id="${e.id}" data-name="${esc(e.codigo)}" title="Este renglón no es de Ingeniería">${ic('x', 'sm')} Descartar</button>`);
+    } else acts.push(`<button class="btn sm" data-act="crrestequipo" data-id="${e.id}">${ic('undo', 'sm')} Restaurar</button>`);
+  }
+  const tipo = e.tipo ? `<span class="pill p-run" title="Tipo de equipo">${esc(e.tipo_nombre)}</span>` : '<span class="pill p-pend">Falta elegir el tipo</span>';
+  const sug = !e.tipo && e.tipo_sugerido && !e.descartado && !cerrado ? `<div class="notice info" style="margin:10px 0 0">Sugerencia: <b>${esc(e.tipo_sugerido_nombre)}</b> (${esc(e.tipo_motivo)}). <button class="btn sm primary" data-act="crtipook" data-id="${e.id}" data-tipo="${e.tipo_sugerido}">${ic('check', 'sm')} Aceptar</button> <span class="muted small">o elegí otro tipo.</span></div>` : '';
+  const cuerpo = e.descartado ? '<p class="muted small" style="margin:8px 0 0">Descartado: no se trabaja en Ingeniería.</p>'
+    : e.tareas.length ? `<div style="overflow:auto"><table><thead><tr><th></th><th>Tarea</th><th>Estado</th><th>Responsable</th><th>Horas</th><th></th></tr></thead><tbody>${crArbolFilas(e.tareas, 0, p, { cerrado })}</tbody></table></div>`
+      : (e.tipo ? '<p class="empty">Este equipo no tiene tareas.</p>' : '');
+  return `<div class="panel" style="${e.descartado ? 'opacity:.7' : ''}"><div class="ph"><div><b style="font-size:16px">${esc(e.codigo)}</b> ${tipo}${e.cantidad ? ` <span class="muted small">· cantidad ${Number(e.cantidad).toLocaleString('es-AR')}</span>` : ''}
+    <div class="muted small">${esc(e.descripcion || '')}${e.linea ? ` · Línea ${esc(e.linea)}${e.linea_desc ? ' (' + esc(e.linea_desc) + ')' : ''}` : ''}</div></div>
+    <div class="right row2"><span class="small"><b>${fdur(e.segundos)}</b>${e.tareas_total ? ` · ${e.tareas_hechas}/${e.tareas_total} tareas` : ''}</span>${acts.join(' ')}</div></div>${sug}${cuerpo}</div>`;
+}
+function crEquiposPanel(p, cerrado) {
+  const eq = p.equipos || [];
+  const nuevo = !cerrado && !p.grupo_archivado ? `<button class="btn sm right" data-act="crnewequipo">${ic('plus', 'sm')} Agregar equipo</button>` : '';
+  if (!eq.length) return p.origen === 'magnus' ? `<div class="panel"><div class="ph">${h2i('clipboard', 'Equipos')}${nuevo}</div><p class="empty">Este pedido no tiene equipos de Ingeniería (todos sus renglones eran servicio técnico, envíos, celdas o repuestos).</p></div>` : '';
+  return `<div class="ph" style="margin:18px 0 6px">${h2i('clipboard', `Equipos (${eq.filter((e) => !e.descartado).length})`)}${nuevo}</div>${eq.map((e) => crEquipoHtml(e, p, cerrado)).join('')}`;
+}
+function crTipoModal(e) {
+  modal(`${h2i('edit', e.tipo ? 'Cambiar el tipo del equipo' : 'Elegir el tipo del equipo')}<p class="small"><b>${esc(e.codigo)}</b> ${esc(e.descripcion || '')}. Al elegir el tipo se arman sus tareas. Si ya tenía tareas de otro tipo, solo se puede cambiar mientras nadie las haya trabajado (las anteriores quedan canceladas, no se borran).</p>
+  <form data-form="crtipo"><input type="hidden" name="id" value="${e.id}"><div class="f">${Object.entries(CR_TIPOS).map(([k, n]) => `<label class="small" style="display:flex;gap:10px;align-items:flex-start;margin:6px 0;font-weight:400"><input type="radio" name="tipo" value="${k}" ${e.tipo === k || (!e.tipo && e.tipo_sugerido === k) ? 'checked' : ''} style="margin:3px 0 0" required><span><b>${n}</b>${k === 'estandar' ? ' · solo «1- ANALISIS»' : ''}${e.tipo_sugerido === k ? ' · sugerido' : ''}</span></label>`).join('')}</div>${e.tipo ? fld('tm', 'Motivo (opcional)', '<input id="tm" name="motivo" maxlength="300">') : ''}${mActs('Guardar')}</form>`);
+}
+async function crMagnusPanel() {
+  if (!can('crono_magnus')) return '';
+  let m;
+  try { m = await api('GET', '/api/crono/magnus'); } catch (e) { return ''; }
+  const u = m.ultima;
+  const fuente = m.fuente === 'sql' ? 'conexión directa a Magnus (solo lectura)' : m.fuente === 'archivo' ? `archivo: ${esc(m.archivo)}` : '';
+  const estado = !m.fuente ? '<p class="small" style="margin:6px 0">Todavía no está configurada la fuente de pedidos. Sistemas tiene que indicar <code>MAGNUS_PEDIDOS</code> (archivo de la vista de pedidos) o <code>MAGNUS_SQL_CONN</code> (conexión de solo lectura) en el archivo <code>.env</code>.</p>'
+    : `<p class="small" style="margin:6px 0">Fuente: <b>${fuente}</b>. Entran los pedidos en <b>${esc(m.estados.join(', '))}</b> (verde en Magnus) de los comprobantes ${esc(m.comprobantes.join(', '))}, en el grupo «${esc(m.grupo)}».</p>
+    <p class="small muted" style="margin:6px 0">${u ? `Última lectura: ${fdate(u.en)} por ${esc(u.por)} · ${pl(u.resumen.proyectos_nuevos || 0, 'proyecto')} ${(u.resumen.proyectos_nuevos || 0) === 1 ? 'nuevo' : 'nuevos'}.` : 'Todavía no se leyó nunca.'}${m.equipos_sin_tipo ? ` <b>${pl(m.equipos_sin_tipo, 'equipo')}</b> esperando que se les elija el tipo.` : ''}</p>`;
+  return `<div class="panel" style="margin-top:18px"><div class="ph">${h2i('refresh', 'Pedidos de Magnus')}${m.fuente ? `<div class="right row2"><button class="btn sm" data-act="crsync" data-sim="1">${ic('search', 'sm')} Ver qué entraría</button><button class="btn sm primary" data-act="crsync" data-sim="0">${ic('refresh', 'sm')} Leer pedidos ahora</button></div>` : ''}</div>${estado}<p class="muted small" style="margin:6px 0 0">El portal solo <b>lee</b> Magnus: nunca escribe en él. Leer de nuevo no duplica nada.</p></div>`;
+}
+function crSyncModal(r) {
+  const fila = (a, b) => `<tr><td>${a}</td><td class="tbtn"><b>${b}</b></td></tr>`;
+  modal(`${h2i('refresh', r.simulado ? 'Esto es lo que entraría (no se guardó nada)' : 'Pedidos leídos de Magnus')}
+  <table><tbody>${fila('Pedidos leídos', r.leidos)}${fila('Entran (estado y comprobante correctos)', r.elegibles)}${fila('Proyectos ' + (r.simulado ? 'que se crearían' : 'creados'), r.proyectos_nuevos)}${fila('Equipos ' + (r.simulado ? 'que se crearían' : 'creados'), r.equipos_nuevos)}${fila('Tareas ' + (r.simulado ? 'que se crearían' : 'creadas'), r.tareas_nuevas)}${fila('Proyectos actualizados', r.proyectos_actualizados)}${fila('Renglones salteados (servicio técnico, envíos, celdas, repuestos)', r.renglones_ignorados)}${fila('Pedidos fuera por estado / por comprobante', `${r.omitidos_estado} / ${r.omitidos_comprobante}`)}</tbody></table>
+  ${r.grupo_creado ? `<div class="notice info">Se ${r.simulado ? 'crearía' : 'creó'} el grupo «${esc(r.grupo_creado)}»: sumá a sus integrantes para que vean los proyectos.</div>` : ''}
+  ${r.sin_tipo.length ? `<div class="notice">${pl(r.sin_tipo.length, 'equipo')} ${r.sin_tipo.length === 1 ? 'queda' : 'quedan'} sin tipo hasta que alguien lo confirme (el tipo se aplica solo cuando el propio artículo lo dice).</div>` : ''}
+  ${r.avisos.length ? `<ul class="small">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+  <div class="acts">${r.simulado ? `<button class="btn primary" data-act="crsync" data-sim="0">${ic('check')} Leer pedidos ahora</button>` : ''}<button class="btn" type="button" data-act="mclose">Cerrar</button></div>`);
 }
 
 /* ---------- Mi tablero ---------- */
@@ -793,6 +860,7 @@ V['cr-grupos'] = async (arg, q) => {
   const mia = crAreaMia();
   let h = head('cr-grupos', 'Grupos y proyectos', admin ? 'Cada grupo de trabajo es de un área. <b>Ingeniería</b> trabaja por proyectos (cada proyecto nuevo trae sus tareas fijas). <b>Administración</b> trabaja por mes (tareas que se repiten todos los meses y tareas eventuales). Cada persona ve solo los grupos de su área; Gerencia y Sistemas ven todos.' : mia === 'administracion' ? 'Los grupos de Administración en los que estás. Entrá a uno para ver sus tareas del mes, o creá un grupo nuevo: quedás como líder y podés sumar a tus compañeros.' : 'Los grupos de Ingeniería en los que estás. Entrá a uno para ver sus proyectos, o creá un grupo nuevo: quedás como líder y podés sumar a tus compañeros.', `<button class="btn primary" data-act="crnewgroup">${ic('plus')} Nuevo grupo</button>`);
   h += list.length ? `<div class="cards">${list.map((g) => `<a class="card gcard" href="#/cr-grupo/${g.id}">${chip('users', g.archivado ? 't-in' : 't-tl')}<span><b>${esc(g.nombre)}</b>${g.archivado ? ' <span class="pill p-gray">Archivado</span>' : ''}${g.soy_lider ? ' <span class="pill p-run">Sos líder</span>' : ''}${admin ? ` <span class="pill ${g.area === 'administracion' ? 'p-pend' : 'p-gray'}">${esc(g.area_nombre)}</span>` : ''}<span class="d">${esc(g.descripcion || '')}</span><span class="gmeta">${pl(g.miembros, 'miembro')} · ${g.area === 'administracion' ? (g.mensuales ? `${pl(g.mensuales, 'tarea')} que se ${g.mensuales === 1 ? 'repite' : 'repiten'} cada mes` : 'sin tareas que se repitan todavía') : `${g.proyectos_abiertos} de ${pl(g.proyectos, 'proyecto')} abiertos`} · ${fdur(g.segundos)}</span>${g.lideres.length ? `<span class="gmeta muted">Líder: ${esc(g.lideres.join(', '))}</span>` : ''}</span></a>`).join('')}</div>` : `<div class="panel empty">Todavía no estás en ningún grupo. Creá uno con «Nuevo grupo» o pedí que te sumen.</div>`;
+  h += await crMagnusPanel();
   h += `<p class="small" style="margin-top:16px"><a href="#/cr-grupos${arch ? '' : '?archivados=1'}">${arch ? 'Ocultar los archivados' : 'Ver también los grupos archivados'}</a></p>`;
   return h;
 };
@@ -903,12 +971,16 @@ V['cr-proyecto'] = async (id) => {
   if (!cerrado && !p.grupo_archivado) acts.push(`<button class="btn primary" data-act="crnewtask">${ic('plus')} Nueva tarea</button>`);
   acts.push(`<button class="btn" data-act="creditproj">${ic('edit', 'sm')} Editar</button>`, `<button class="btn" data-act="crexcel" data-q="proyecto=${p.id}&agrupar=tarea&desde=2020-01-01&hasta=${isoD(new Date())}">${ic('download', 'sm')} Excel</button>`);
   let h = `<a class="back" href="#/cr-grupo/${p.grupo_id}">${ic('arrow-left', 'sm')} ${esc(p.grupo)}</a>` + head('cr-proyecto', esc(p.nombre), `${p.cliente ? `Cliente: <b>${esc(p.cliente)}</b> · ` : ''}Creado por ${esc(p.creado_por)} el ${fday(p.creado_en)}${p.vence ? ` · <span class="${late(p) ? 'late' : ''}">entrega ${fday(p.vence)}</span>` : ''}`, `<div class="row2">${acts.join('')}</div>`);
+  if (p.magnus) h += `<div class="notice info">Viene de Magnus: pedido ${p.magnus.pedido ? '<b>' + esc(p.magnus.pedido) + '</b>' : '(todavía sin el número de pedido de Ingeniería)'} · Nº interno <b>${p.magnus.interno}</b>${p.magnus.comprobante != null ? ' · comprobante ' + p.magnus.comprobante : ''} · estado en Magnus: <b>${esc(p.magnus.estado || '—')}</b>${p.magnus.entrega ? ' · entrega pactada ' + fday(p.magnus.entrega) : ''}${p.magnus.leido ? ' · leído ' + fdate(p.magnus.leido) : ''}</div>`;
   h += `<div class="panel"><div class="row2"><label for="pst" style="margin:0">Estado del proyecto</label><select id="pst" class="inline-sel" data-change="crpstate" data-id="${p.id}" style="font-size:15px">${optSel(CR_P, p.estado)}</select><span class="muted small">Lo pueden cambiar los miembros del grupo, Gerencia y Sistemas. Al completarlo o cancelarlo se pausan los cronómetros de sus tareas.</span></div>${p.descripcion ? `<p style="white-space:pre-wrap;margin:14px 0 0">${esc(p.descripcion)}</p>` : ''}</div>`;
-  const abiertas = p.tareas.filter((t) => !['completada', 'cancelada'].includes(t.estado));
-  const cerradas = p.tareas.filter((t) => ['completada', 'cancelada'].includes(t.estado));
-  h += `<div class="tiles">${tile(fdur(p.segundos), 'trabajadas', 'clock', 't-gr')}${tile(abiertas.length, 'tareas abiertas', 'clipboard', 't-am')}${tile(cerradas.length, 'tareas cerradas', 'check-circle', 't-tl')}${tile(p.personas.length, 'personas trabajaron', 'users', 't-or')}${'importe' in p ? tile(fmoney(p.importe), 'costo (valor hora)', 'dollar', 't-in') + tile(fmoney(p.facturacion), p.tarifa != null ? `facturación (${fmoney(p.tarifa)}/h)` : 'facturación (valor hora)', 'dollar', 't-gr') : ''}</div>`;
+  const sueltas = p.tareas.filter((t) => !t.equipo_id);
+  const abiertas = sueltas.filter((t) => !['completada', 'cancelada'].includes(t.estado));
+  const cerradas = sueltas.filter((t) => ['completada', 'cancelada'].includes(t.estado));
+  const abiertasTot = p.tareas.filter((t) => !['completada', 'cancelada'].includes(t.estado)).length, cerradasTot = p.tareas.length - abiertasTot;
+  h += `<div class="tiles">${tile(fdur(p.segundos), 'trabajadas', 'clock', 't-gr')}${tile(abiertasTot, 'tareas abiertas', 'clipboard', 't-am')}${tile(cerradasTot, 'tareas cerradas', 'check-circle', 't-tl')}${tile(p.personas.length, 'personas trabajaron', 'users', 't-or')}${'importe' in p ? tile(fmoney(p.importe), 'costo (valor hora)', 'dollar', 't-in') + tile(fmoney(p.facturacion), p.tarifa != null ? `facturación (${fmoney(p.tarifa)}/h)` : 'facturación (valor hora)', 'dollar', 't-gr') : ''}</div>`;
   if (!p.soy_miembro) h += '<div class="notice info">No sos miembro de este grupo: podés ver y editar, pero para cronometrar tareas tenés que sumarte al grupo.</div>';
-  h += `<div class="panel">${h2i('clipboard', 'Tareas')}${abiertas.length ? crTaskTable(abiertas, { estado: true, miembro: p.soy_miembro && !cerrado }) : `<p class="empty">${cerrado ? 'El proyecto está cerrado.' : 'No hay tareas abiertas. Creá una con «Nueva tarea».'}</p>`}${cerradas.length ? `<details><summary>${pl(cerradas.length, 'tarea')} ${cerradas.length === 1 ? 'cerrada' : 'cerradas'}</summary>${crTaskTable(cerradas, { estado: true, miembro: false })}</details>` : ''}
+  h += crEquiposPanel(p, cerrado);
+  if (!(p.equipos && p.equipos.length) || sueltas.length) h += `<div class="panel">${h2i('clipboard', p.equipos && p.equipos.length ? 'Otras tareas del pedido' : 'Tareas')}${abiertas.length ? crTaskTable(abiertas, { estado: true, miembro: p.soy_miembro && !cerrado }) : `<p class="empty">${cerrado ? 'El proyecto está cerrado.' : 'No hay tareas abiertas. Creá una con «Nueva tarea».'}</p>`}${cerradas.length ? `<details><summary>${pl(cerradas.length, 'tarea')} ${cerradas.length === 1 ? 'cerrada' : 'cerradas'}</summary>${crTaskTable(cerradas, { estado: true, miembro: false })}</details>` : ''}
   <details><summary>¿Qué significa cada estado?</summary><ul class="small">${Object.entries(CR_T).map(([k, v]) => `<li><b>${v[1]}:</b> ${CR_TXT_T[k]}</li>`).join('')}</ul></details></div>`;
   if (p.personas.length) {
     const max = Math.max(...p.personas.map((x) => x.segundos), 1);
@@ -1090,6 +1162,19 @@ document.addEventListener('click', (e) => {
     if (a === 'crnewfija') return fijaModal(null, 'proyecto');
     if (a === 'creditfija') { const list = t.dataset.tipo === 'mensual' ? window.__crm.fijas : window.__crg.fijas_proyecto; return fijaModal(list.find((f) => String(f.id) === id), t.dataset.tipo); }
     if (a === 'crbajafija') { if (!confirm(t.dataset.tipo === 'mensual' ? `¿Dejar de repetir «${t.dataset.name}»? La de este mes queda; desde el mes que viene ya no aparece.` : `¿Quitar «${t.dataset.name}» de las tareas fijas? Los proyectos que ya existen no cambian.`)) return; await api('POST', `/api/crono/fijas/${id}/baja`, {}); return crReload(t.dataset.tipo === 'mensual' ? 'Ya no se repite' : 'Tarea fija quitada'); }
+    if (a === 'crnewequipo') return modal(`${h2i('plus', 'Agregar un equipo')}<p class="small">Para un renglón que faltó o un pedido que no viene de Magnus.</p><form data-form="crequipo"><input type="hidden" name="proyecto_id" value="${window.__crp.id}">${fld('ec', 'Código del equipo', '<input id="ec" name="codigo" required maxlength="60">')}${fld('ed', 'Descripción (opcional)', '<input id="ed" name="descripcion" maxlength="300">')}<div class="two">${fld('en', 'Cantidad (opcional)', '<input id="en" type="number" step="any" min="0" name="cantidad">')}${fld('et', 'Tipo', `<select id="et" name="tipo"><option value="">Elegir después</option>${optSel(CR_TIPOS, '')}</select>`)}</div>${mActs('Agregar')}</form>`);
+    if (a === 'crtipo') return crTipoModal(window.__crp.equipos.find((x) => String(x.id) === id));
+    if (a === 'crtipook') { t.disabled = true; const r = await api('POST', `/api/crono/equipos/${id}/tipo`, { tipo: t.dataset.tipo }); return crReload(`Tipo confirmado: se armaron ${pl(r.tareas, 'tarea')}`); }
+    if (a === 'crdescartar') return modal(`${h2i('x', 'Descartar el renglón ' + esc(t.dataset.name))}<p class="small">Es un renglón del pedido que no diseña Ingeniería. Sus tareas quedan canceladas (si ya tiene tiempo cargado, no se puede) y se puede restaurar después.</p><form data-form="crdescartar"><input type="hidden" name="id" value="${id}">${fld('dm', 'Motivo (opcional)', '<input id="dm" name="motivo" maxlength="300" placeholder="Ej.: es un repuesto">')}${mActs('Descartar', 'bad', 'x')}</form>`);
+    if (a === 'crrestequipo') { await api('POST', `/api/crono/equipos/${id}/restaurar`, {}); return crReload('Equipo restaurado'); }
+    if (a === 'crnewsub') return modal(`${h2i('plus', 'Nueva subtarea')}<p class="small">Cuelga de <b>${esc(t.dataset.name)}</b>; el número sigue al de la tarea.</p><form data-form="crsub"><input type="hidden" name="id" value="${id}">${fld('st', 'Subtarea', '<input id="st" name="titulo" required maxlength="160">')}<div class="two">${fld('sr', 'Responsable', `<select id="sr" name="responsable">${memberOpts(window.__crp.miembros, window.__crp.soy_miembro ? S.user.email : '', 'Sin responsable (alguien la toma)')}</select>`)}${fld('sp', 'Prioridad', `<select id="sp" name="prioridad">${optSel(CR_PRI, 'media')}</select>`)}</div><div class="two">${fld('sv', 'Entrega (opcional)', '<input id="sv" type="date" name="vence">')}${fld('se', 'Horas estimadas (opcional)', '<input id="se" type="number" step="0.25" min="0" name="estimado_h">')}</div>${mActs('Crear subtarea')}</form>`);
+    if (a === 'crnewtaskeq') return modal(`${h2i('plus', 'Nueva tarea del equipo')}<p class="small">Una tarea de primer nivel que no estaba en la lista del tipo. Se numera a continuación de las que ya hay.</p><form data-form="crtareaeq"><input type="hidden" name="id" value="${id}">${fld('qt', 'Tarea', '<input id="qt" name="titulo" required maxlength="160">')}<div class="two">${fld('qr', 'Responsable', `<select id="qr" name="responsable">${memberOpts(window.__crp.miembros, window.__crp.soy_miembro ? S.user.email : '', 'Sin responsable (alguien la toma)')}</select>`)}${fld('qp', 'Prioridad', `<select id="qp" name="prioridad">${optSel(CR_PRI, 'media')}</select>`)}</div>${mActs('Crear tarea')}</form>`);
+    if (a === 'crsync') {
+      const sim = t.dataset.sim === '1'; const html = t.innerHTML; t.disabled = true; t.innerHTML = '<span class="spin"></span> Leyendo Magnus…';
+      try { const r = await api('POST', '/api/crono/magnus/sincronizar', { simular: sim }); closeModal(); crSyncModal(r); if (!sim) { toast(r.proyectos_nuevos ? `Listo: ${pl(r.proyectos_nuevos, 'proyecto')} ${r.proyectos_nuevos === 1 ? 'nuevo' : 'nuevos'}` : 'Listo: no había pedidos nuevos'); } }
+      finally { t.disabled = false; t.innerHTML = html; }
+      return;
+    }
     if (a === 'credittask') return taskModal(window.__crt, null);
     if (a === 'crderive') { const x = window.__crt; return modal(`${h2i('forward', 'Derivar la tarea')}<p class="small">«${esc(x.titulo)}» ${x.responsable ? `hoy la tiene <b>${esc(x.responsable_nombre)}</b>` : 'no tiene responsable'}. Solo se puede pasar a alguien del mismo grupo; si quien la tenía estaba cronometrándola, se le pausa.</p><form data-form="crderivar"><input type="hidden" name="id" value="${x.id}">${fld('dp', 'Pasarla a', `<select id="dp" name="para" required>${memberOpts(x.miembros.filter((m) => m.email !== x.responsable), '', 'Elegí a quién…')}</select>`)}${fld('dn', 'Nota (opcional)', '<input id="dn" name="nota" maxlength="300" placeholder="Ej.: falta revisar el plano 3">')}${mActs('Derivar', 'primary', 'forward')}</form>`); }
     if (a === 'crfix' || a === 'crdel' || a === 'crrestore') return regModal(a.slice(2), window.__crt.registros.find((r) => String(r.id) === id));
@@ -1135,6 +1220,11 @@ document.addEventListener('submit', (e) => {
         case 'crfija': { const { id, ...rest } = d; await api('POST', '/api/crono/fijas', rest); return crReload('Tarea fija agregada'); }
         case 'crfijaedit': { const { id, grupo_id, tipo, ...rest } = d; const r = await api('PATCH', '/api/crono/fijas/' + id, rest); return crReload(r.sin_cambios ? 'No había nada para cambiar' : r.tarea_del_mes_actualizada ? 'Guardado (también en la tarea de este mes)' : 'Guardado'); }
         case 'crproyedit': { const { id, grupo_id, ...rest } = d; if (!('tarifa' in rest)) delete rest.tarifa; await api('PATCH', '/api/crono/proyectos/' + id, rest); return crReload('Proyecto actualizado'); }
+        case 'crequipo': { const { proyecto_id, ...rest } = d; await api('POST', `/api/crono/proyectos/${proyecto_id}/equipos`, rest); return crReload('Equipo agregado'); }
+        case 'crtipo': { const r = await api('POST', `/api/crono/equipos/${d.id}/tipo`, { tipo: d.tipo, motivo: d.motivo || '' }); return crReload(r.sin_cambios ? 'No había nada para cambiar' : `Listo: ${pl(r.tareas, 'tarea')}${r.canceladas ? ` (se cancelaron ${r.canceladas} del tipo anterior)` : ''}`); }
+        case 'crdescartar': await api('POST', `/api/crono/equipos/${d.id}/descartar`, { motivo: d.motivo || '' }); return crReload('Renglón descartado');
+        case 'crsub': { const { id, ...rest } = d; const r = await api('POST', `/api/crono/tareas/${id}/subtareas`, rest); return crReload(`Subtarea creada: ${r.titulo}`); }
+        case 'crtareaeq': { const { id, ...rest } = d; const r = await api('POST', `/api/crono/equipos/${id}/tareas`, rest); return crReload(`Tarea creada: ${r.titulo}`); }
         case 'crtarea': await api('POST', '/api/crono/tareas', d); return crReload('Tarea creada');
         case 'crtareaedit': { const { id, proyecto_id, ...rest } = d; await api('PATCH', '/api/crono/tareas/' + id, rest); return crReload('Tarea actualizada'); }
         case 'crderivar': await api('POST', `/api/crono/tareas/${d.id}/derivar`, { para: d.para, nota: d.nota }); return crReload(d.para === S.user.email ? 'Ahora la tarea es tuya' : 'Tarea derivada');

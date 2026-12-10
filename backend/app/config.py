@@ -1,5 +1,6 @@
 """Configuracion. Todo lo que cambia entre la laptop y la computadora de la empresa va en .env."""
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -132,6 +133,104 @@ class Settings:
     @property
     def magnus_dir(self):
         return self.data_dir / "magnus"
+
+    # ---------------- Cronos · pedidos de Magnus (ver magnus_pedidos.py)
+    @property
+    def magnus_pedidos(self):
+        """MAGNUS_PEDIDOS: archivo (.xlsx/.csv) con la vista de pedidos de Magnus (Vista Pedidos.xlsx), o una carpeta donde
+        se deja (se usa el más nuevo). Es la fuente mientras no haya conexión directa a la base."""
+        return os.getenv("MAGNUS_PEDIDOS", "").strip().strip('"')
+
+    @property
+    def magnus_listado(self):
+        """MAGNUS_LISTADO: (opcional) exportación «Listado de artículos pedidos» de Magnus (CSV). Aporta el número de
+        pedido que usa Ingeniería (Ped/Dev) y la Línea de cada artículo, que la vista todavía no trae."""
+        return os.getenv("MAGNUS_LISTADO", "").strip().strip('"')
+
+    @property
+    def magnus_sql_conn(self):
+        """MAGNUS_SQL_CONN: cadena de conexión ODBC a la base de Magnus, con un usuario que SOLO pueda leer la vista. Es una
+        clave: va únicamente en .env, nunca en el código ni en un documento. Vacío = no se usa la conexión directa."""
+        return os.getenv("MAGNUS_SQL_CONN", "").strip()
+
+    @property
+    def magnus_sql_vista(self):
+        return os.getenv("MAGNUS_SQL_VISTA", "dbo.vw_Servelec_PedidosVenta_Detalle").strip()
+
+    @property
+    def magnus_estados(self):
+        """MAGNUS_ESTADOS=Confirmado;otro  Estados del pedido que entran al portal. «Confirmado» es el verde de Magnus."""
+        return [x.strip() for x in os.getenv("MAGNUS_ESTADOS", "Confirmado").split(";") if x.strip()]
+
+    @property
+    def magnus_comprobantes(self):
+        """MAGNUS_COMPROBANTES=41-50,450,452-455  Códigos de comprobante que entran (pedidos de producto). Quedan afuera, por
+        ejemplo, 67 (servicio post venta) y 480 (pedido interno): se pueden sumar acá."""
+        txt = os.getenv("MAGNUS_COMPROBANTES", "41-50,450,452-455")
+        out = set()
+        for parte in txt.replace(";", ",").split(","):
+            parte = parte.strip()
+            if not parte:
+                continue
+            try:
+                if "-" in parte:
+                    a, b = parte.split("-", 1)
+                    out.update(range(int(a), int(b) + 1))
+                else:
+                    out.add(int(parte))
+            except ValueError:
+                continue
+        return out
+
+    @property
+    def magnus_ignorar(self):
+        """MAGNUS_IGNORAR=SERV.TEC*;GASENVIO*  Renglones que no son equipos de Ingeniería (servicio técnico, envío, celdas,
+        repuestos). Se escriben con * como comodín y no se crean como equipo."""
+        txt = os.getenv("MAGNUS_IGNORAR", "SERV.TEC*;GASENVIO*;CS2-*;RDTREP*")
+        return [x.strip() for x in txt.split(";") if x.strip()]
+
+    @property
+    def magnus_desde(self):
+        """MAGNUS_DESDE=AAAA-MM-DD  Solo entran pedidos con fecha de pedido desde ese día (los más viejos ya se trabajaron en la planilla).
+        Vacío = todos los que estén en el estado y comprobante que corresponden."""
+        v = os.getenv("MAGNUS_DESDE", "").strip()
+        return v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else ""
+
+    @property
+    def magnus_lineas_ignorar(self):
+        """MAGNUS_LINEAS_IGNORAR=0;25;499  Líneas de Magnus que no son equipos de Ingeniería (servicio técnico, lotes de repuestos, envíos,
+        celdas, convertidores). Solo se aplica cuando se conoce la Línea del artículo."""
+        txt = os.getenv("MAGNUS_LINEAS_IGNORAR", "0;25;499;590;591;592;709")
+        return {x.strip() for x in txt.split(";") if x.strip()}
+
+    @property
+    def magnus_refresh(self):
+        """MAGNUS_REFRESH=minutos  Cada cuánto el portal lee Magnus solo, en segundo plano. 0 = apagado (por defecto); se puede leer a mano
+        desde Cronos, o programarlo con n8n. En el servidor: 15."""
+        try:
+            return max(0, int(os.getenv("MAGNUS_REFRESH", "0")))
+        except ValueError:
+            return 0
+
+    @property
+    def magnus_grupo(self):
+        """MAGNUS_GRUPO: nombre del grupo de Cronos donde se crean los proyectos que vienen de Magnus."""
+        return os.getenv("MAGNUS_GRUPO", "Ingeniería de producto").strip() or "Ingeniería de producto"
+
+    @property
+    def magnus_lineas_tipo(self):
+        """MAGNUS_LINEAS_TIPO=3=banco;11=transformador  Línea del artículo en Magnus → tipo de equipo. Lo que no figura acá no
+        se sugiere (se elige a mano). Las de fábrica salen de comparar el listado de Magnus con la planilla de Ingeniería."""
+        base = {"3": "banco",
+                "10": "transformador", "11": "transformador", "13": "transformador", "15": "transformador", "17": "transformador",
+                "18": "transformador", "19": "transformador", "20": "transformador", "22": "transformador",
+                "1": "equipo", "2": "equipo", "5": "equipo", "30": "equipo", "35": "equipo", "45": "equipo", "55": "equipo"}
+        for parte in os.getenv("MAGNUS_LINEAS_TIPO", "").split(";"):
+            if "=" in parte:
+                k, v = parte.split("=", 1)
+                if k.strip() and v.strip():
+                    base[k.strip()] = v.strip().lower()
+        return base
 
     @property
     def allow_content_loss(self):

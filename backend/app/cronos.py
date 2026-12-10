@@ -278,7 +278,9 @@ def _corriendo_dict(con, r, nombres=None):
                         (r["tarea_id"], r["email"])).fetchall()
     previo = sum(_seg(x["inicio"], x["fin"]) for x in total if x["fin"])
     seg = _seg(r["inicio"], None)
-    return {"registro": r["id"], "tarea_id": r["tarea_id"], "tarea": r["titulo"], "proyecto_id": r["proyecto_id"],
+    eq = con.execute("SELECT e.codigo, t.numero FROM cr_tareas t LEFT JOIN cr_equipos e ON e.id=t.equipo_id WHERE t.id=?", (r["tarea_id"],)).fetchone()
+    return {"registro": r["id"], "tarea_id": r["tarea_id"], "tarea": r["titulo"], "equipo": eq["codigo"] if eq else None,
+            "numero": eq["numero"] if eq else None, "proyecto_id": r["proyecto_id"],
             "proyecto": r["proyecto"], "grupo_id": r["grupo_id"], "grupo": r["grupo"], "email": r["email"],
             "nombre": (nombres or {}).get(r["email"], r["email"]), "desde": r["inicio"], "segundos": seg,
             "acumulado_previo": previo, "largo": seg >= aviso_horas() * 3600}
@@ -371,7 +373,15 @@ def _tarea_corta(con, t, nombres, email=None):
             "proyecto_id": t["proyecto_id"], "proyecto": t["proyecto"] if "proyecto" in keys else None,
             "grupo_id": t["grupo_id"] if "grupo_id" in keys else None, "grupo": t["grupo"] if "grupo" in keys else None,
             "descripcion": t["descripcion"], "actualizado_en": t["actualizado_en"],
-            "mes": t["mes"] if "mes" in keys else None}
+            "mes": t["mes"] if "mes" in keys else None,
+            "equipo_id": t["equipo_id"] if "equipo_id" in keys else None, "numero": t["numero"] if "numero" in keys else None,
+            "padre_id": t["padre_id"] if "padre_id" in keys else None,
+            "equipo": _codigo_equipo(con, t["equipo_id"]) if "equipo_id" in keys and t["equipo_id"] else None}
+
+
+def _codigo_equipo(con, eid):
+    r = con.execute("SELECT codigo FROM cr_equipos WHERE id=?", (eid,)).fetchone()
+    return r["codigo"] if r else None
 
 
 # ================================================================== grupos
@@ -656,7 +666,12 @@ def obtener_proyecto(u, pid):
                "creado_por": nombres.get(p["creado_por"], p["creado_por"]), "creado_en": p["creado_en"],
                "actualizado_en": p["actualizado_en"], "tareas": tareas, "personas": personas, "miembros": miembros,
                "segundos": sum(por_persona.values()), "soy_miembro": bool(_miembro(con, p["grupo_id"], u["email"])),
-               "admin": es_admin(u), "mes": p["mes"]}
+               "admin": es_admin(u), "mes": p["mes"], "origen": p["origen"]}
+        if p["origen"] == "magnus":
+            out["magnus"] = {"interno": p["magnus_interno"], "pedido": p["magnus_pedido"], "comprobante": p["magnus_comprobante"],
+                             "estado": p["magnus_estado"], "entrega": p["magnus_entrega"], "leido": p["magnus_sync"]}
+        from . import cronos_equipos as E
+        out["equipos"] = E.armar_equipos(con, pid, tareas)
         if ve_valores(u):
             out["tarifa"] = p["tarifa"]
             out["importe"] = round(sum(x.get("importe", 0) for x in personas), 2)

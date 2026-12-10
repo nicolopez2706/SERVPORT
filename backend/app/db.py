@@ -192,6 +192,48 @@ CREATE TABLE IF NOT EXISTS cr_plantillas (
   actualizado_en TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_cr_plant ON cr_plantillas(grupo_id, tipo);
+
+-- Cronos · pedidos de Magnus: un pedido es un proyecto; cada renglón de ingeniería es un equipo, de un tipo, con sus tareas
+CREATE TABLE IF NOT EXISTS cr_equipos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL REFERENCES cr_proyectos(id),
+  renglon INTEGER NOT NULL,
+  codigo TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  cantidad REAL,
+  tipo TEXT,
+  tipo_sugerido TEXT,
+  tipo_motivo TEXT NOT NULL DEFAULT '',
+  linea TEXT,
+  linea_desc TEXT,
+  descartado INTEGER NOT NULL DEFAULT 0,
+  origen TEXT NOT NULL DEFAULT 'manual',
+  creado_por TEXT NOT NULL,
+  creado_en TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL,
+  UNIQUE (proyecto_id, renglon)
+);
+CREATE INDEX IF NOT EXISTS ix_cr_equipos_proy ON cr_equipos(proyecto_id);
+-- Las tareas prearmadas de cada tipo (ver plantillas_equipo.py); se cargan una vez y después se pueden ajustar
+CREATE TABLE IF NOT EXISTS cr_plantillas_equipo (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tipo TEXT NOT NULL,
+  numero TEXT NOT NULL,
+  nombre TEXT NOT NULL,
+  orden INTEGER NOT NULL DEFAULT 0,
+  activa INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (tipo, numero)
+);
+-- Registro de cada vez que se leyeron los pedidos de Magnus (a mano o programado)
+CREATE TABLE IF NOT EXISTS cr_sync (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  en TEXT NOT NULL,
+  por TEXT NOT NULL,
+  origen TEXT NOT NULL,
+  simulado INTEGER NOT NULL DEFAULT 0,
+  ok INTEGER NOT NULL DEFAULT 1,
+  resumen TEXT NOT NULL DEFAULT '{}'
+);
 """
 
 
@@ -221,6 +263,27 @@ def init_db():
     cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_tareas)")}
     if "plantilla_id" not in cols:
         con.execute("ALTER TABLE cr_tareas ADD COLUMN plantilla_id INTEGER")
+    # Cronos · Magnus: el pedido de origen del proyecto, y el equipo / subtarea / plantilla de cada tarea
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_proyectos)")}
+    for nombre, definicion in (("origen", "TEXT NOT NULL DEFAULT 'manual'"), ("magnus_interno", "INTEGER"), ("magnus_pedido", "TEXT"),
+                               ("magnus_comprobante", "INTEGER"), ("magnus_estado", "TEXT"), ("magnus_entrega", "TEXT"),
+                               ("magnus_sync", "TEXT")):
+        if nombre not in cols:
+            con.execute(f"ALTER TABLE cr_proyectos ADD COLUMN {nombre} {definicion}")
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(cr_tareas)")}
+    for nombre, definicion in (("equipo_id", "INTEGER"), ("padre_id", "INTEGER"), ("numero", "TEXT"), ("plantilla_equipo_id", "INTEGER")):
+        if nombre not in cols:
+            con.execute(f"ALTER TABLE cr_tareas ADD COLUMN {nombre} {definicion}")
+    # un pedido de Magnus = un solo proyecto; una sola copia de cada tarea prearmada por equipo (aunque dos lecturas coincidan)
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_magnus ON cr_proyectos(magnus_interno) WHERE magnus_interno IS NOT NULL")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_tarea_equipo ON cr_tareas(equipo_id, plantilla_equipo_id) "
+                "WHERE equipo_id IS NOT NULL AND plantilla_equipo_id IS NOT NULL")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_cr_tareas_equipo ON cr_tareas(equipo_id)")
+    # las listas de tareas por tipo se cargan una vez; lo que ya está en la base no se pisa
+    from .plantillas_equipo import PLANTILLAS
+    for tipo, filas in PLANTILLAS.items():
+        for orden, (numero, nombre) in enumerate(filas, 1):
+            con.execute("INSERT OR IGNORE INTO cr_plantillas_equipo(tipo,numero,nombre,orden) VALUES(?,?,?,?)", (tipo, numero, nombre, orden))
     # un solo «mes» por grupo, y una sola copia de cada tarea fija por proyecto (aunque dos pedidos lleguen a la vez)
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_mes ON cr_proyectos(grupo_id, mes) WHERE mes IS NOT NULL")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_plant_tarea ON cr_tareas(proyecto_id, plantilla_id) WHERE plantilla_id IS NOT NULL")

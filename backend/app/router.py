@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import assistant, cronos, cronos_fijas, engine, events, magnus, services
+from . import assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, services
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -112,6 +112,16 @@ ROUTES = [
     ("POST", r"/api/crono/fijas", lambda u, m, q, b: cronos_fijas.crear_fija(u, _id(b.get("grupo_id")), b.get("tipo"), b, b.get("repetir", "si"), b.get("mes"))),
     ("PATCH", r"/api/crono/fijas/(\d+)", lambda u, m, q, b: cronos_fijas.editar_fija(u, int(m[0]), b)),
     ("POST", r"/api/crono/fijas/(\d+)/baja", lambda u, m, q, b: cronos_fijas.baja_fija(u, int(m[0]), b.get("motivo", ""))),
+    # equipos de un pedido, subtareas y pedidos de Magnus
+    ("GET", r"/api/crono/plantillas-equipo", lambda u, m, q, b: cronos_equipos.plantillas(u)),
+    ("POST", r"/api/crono/proyectos/(\d+)/equipos", lambda u, m, q, b: cronos_equipos.crear_equipo(u, int(m[0]), b.get("codigo"), b.get("descripcion", ""), b.get("cantidad"), b.get("tipo"))),
+    ("POST", r"/api/crono/equipos/(\d+)/tipo", lambda u, m, q, b: cronos_equipos.elegir_tipo(u, int(m[0]), b.get("tipo"), b.get("motivo", ""))),
+    ("POST", r"/api/crono/equipos/(\d+)/descartar", lambda u, m, q, b: cronos_equipos.descartar_equipo(u, int(m[0]), b.get("motivo", ""))),
+    ("POST", r"/api/crono/equipos/(\d+)/restaurar", lambda u, m, q, b: cronos_equipos.restaurar_equipo(u, int(m[0]))),
+    ("POST", r"/api/crono/equipos/(\d+)/tareas", lambda u, m, q, b: cronos_equipos.crear_tarea_equipo(u, int(m[0]), b.get("titulo"), b.get("descripcion", ""), b.get("responsable"), b.get("vence"), b.get("prioridad", "media"), b.get("estimado_h"))),
+    ("POST", r"/api/crono/tareas/(\d+)/subtareas", lambda u, m, q, b: cronos_equipos.crear_subtarea(u, int(m[0]), b.get("titulo"), b.get("descripcion", ""), b.get("responsable"), b.get("vence"), b.get("prioridad", "media"), b.get("estimado_h"))),
+    ("GET", r"/api/crono/magnus", lambda u, m, q, b: cronos_equipos.estado_magnus(u)),
+    ("POST", r"/api/crono/magnus/sincronizar", lambda u, m, q, b: cronos_equipos.sincronizar(u, b.get("simular") in (True, "1", "si", "true"), b.get("origen") or None)),
     ("GET", r"/api/crono/proyectos/(\d+)", lambda u, m, q, b: cronos.obtener_proyecto(u, int(m[0]))),
     ("PATCH", r"/api/crono/proyectos/(\d+)", lambda u, m, q, b: cronos.editar_proyecto(u, int(m[0]), b)),
     ("POST", r"/api/crono/tareas", lambda u, m, q, b: cronos.crear_tarea(u, _id(b.get("proyecto_id")), b.get("titulo"), b.get("descripcion", ""), b.get("responsable"), b.get("vence"), b.get("prioridad", "media"), b.get("estimado_h"))),

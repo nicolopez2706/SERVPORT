@@ -79,6 +79,40 @@ Cambiar o quitar una tarea fija no toca los proyectos que ya existen.
 Si alguien deja el grupo, deja de ser responsable de sus tareas fijas (quedan sin responsable).
 Todo alta, cambio y baja de tareas fijas queda en la **Auditoría de tiempos**.
 
+## Pedidos de Magnus, equipos y tareas por equipo (grupos de Ingeniería)
+
+El portal **lee** los pedidos confirmados (verdes) de Magnus y arma solo, en el grupo de Ingeniería (`MAGNUS_GRUPO`):
+
+```
+Pedido de Magnus  →  Proyecto  (nombre «Pedido {Ped/Dev} · {cliente}»; guarda Nº interno, comprobante, estado y entrega pactada)
+ └─ Renglón       →  Equipo    (tipo: Equipos / Bancos / Transformadores / Estándar)
+     └─ Tareas de la plantilla del tipo (1- ANALISIS, 2- LDM, 3- DOC PRODUCCION, 3.1, 3.2, 3.2.1 …)
+         └─ Subtareas a cualquier nivel (3.2.1.1, 3.2.1.2 …), todo con cronómetro
+```
+
+**Solo lectura.** Magnus nunca se modifica. La fuente es una conexión SQL con usuario solo lectura (`MAGNUS_SQL_CONN`) o, mientras
+no exista, el Excel `Vista Pedidos.xlsx` (`MAGNUS_PEDIDOS`). Los códigos de Magnus son los correctos: el portal no los cambia.
+
+**Qué entra:** estado Confirmado y comprobantes 41-50, 450, 452-455 (todo configurable); se ignoran renglones de servicio técnico, envíos,
+celdas y repuestos (por código y, si se conoce, por Línea del artículo). `MAGNUS_DESDE` limita por fecha de pedido.
+
+**Tipo de equipo.** Se sugiere por Línea del artículo, por prefijo del código (BB → banco; TAT/TAM/TMM/TMS → transformador) o por
+la familia del comprobante. Con evidencia firme (Línea o prefijo) se aplica y se crean las tareas; si solo hay familia de comprobante queda
+**sugerido** hasta que alguien toca «Aceptar» o «Cambiar tipo». «Estándar» (solo «1- ANALISIS») nunca se elige solo.
+Se puede cambiar el tipo mientras el equipo no tenga tiempo cargado ni avance; las tareas sin tocar se cancelan (no se borran) y se
+reactivan si se vuelve al tipo anterior. «Descartar» oculta un renglón que no es equipo; se puede restaurar. «Agregar equipo» crea uno a mano.
+
+**Se puede repetir sin miedo.** Leer varias veces no duplica nada. Si en Magnus cambia la entrega, el estado, el código o aparecen renglones
+nuevos, el portal lo sigue y lo deja en la auditoría; lo que se editó a mano (vencimiento, nombre) no se pisa. Un proyecto cerrado no recibe equipos nuevos.
+**Ver qué entraría** simula la lectura sin guardar nada.
+
+**Cómo se lee:** botón «Leer pedidos ahora» (panel «Pedidos de Magnus» de la pantalla de grupos, permiso Ingeniería/Gerencia/Sistemas),
+lectura automática con `MAGNUS_REFRESH` (minutos), o un flujo de n8n que llame `POST /api/crono/magnus/sincronizar` con el usuario de servicio.
+
+**Variables** (ver `backend/.env.example`): `MAGNUS_SQL_CONN`, `MAGNUS_SQL_VISTA`, `MAGNUS_PEDIDOS`, `MAGNUS_LISTADO`, `MAGNUS_ESTADOS`,
+`MAGNUS_COMPROBANTES`, `MAGNUS_IGNORAR`, `MAGNUS_LINEAS_IGNORAR`, `MAGNUS_LINEAS_TIPO`, `MAGNUS_DESDE`, `MAGNUS_GRUPO`, `MAGNUS_REFRESH`.
+`MAGNUS_SQL_CONN` es un secreto: va solo en `.env`, nunca en el código ni en documentos.
+
 ## Cronómetro
 
 - **Iniciar** en una tarea arranca un registro; **Pausar** lo cierra. Reanudar = iniciar de nuevo (otro registro). Se acumula por tarea, por proyecto y por persona.
