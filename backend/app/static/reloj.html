@@ -56,7 +56,8 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const puente = window.relojEscritorio || null;   // lo agrega el programa de escritorio; en un navegador común no existe
-const R = { mini: false, token: localStorage.getItem('sv_token'), datos: null, leidoEn: 0, error: null, nombre: '', ocupado: false };
+const R = { mini: false, token: localStorage.getItem('sv_token'), datos: null, leidoEn: 0, error: null, errHasta: 0, nombre: '', ocupado: false, seq: 0 };
+const ESPERA_MS = 12000;            // cuánto espera una respuesta del portal antes de rendirse
 const SONDEO_MS = 10000;            // cada cuánto le pregunta al portal
 const MAX_SIN_RESPUESTA_MS = 45000; // si el portal no contesta en este tiempo, deja de contar: no se inventa tiempo
 
@@ -89,19 +90,24 @@ const hms = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 36
 
 /* ---- portal ---- */
 async function api(method, path, body) {
-  let r;
-  try { r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(R.token ? { Authorization: 'Bearer ' + R.token } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
-  catch (e) { throw new Error('No se pudo hablar con el portal.'); }
-  let d = {}; try { d = await r.json(); } catch (e) { /* sin cuerpo */ }
+  let r, d = {};
+  const ac = new AbortController(), corte = setTimeout(() => ac.abort(), ESPERA_MS);      // si el portal no contesta, no se queda esperando para siempre
+  try {
+    r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(R.token ? { Authorization: 'Bearer ' + R.token } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: ac.signal });
+    try { d = await r.json(); } catch (e) { /* sin cuerpo */ }
+  } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'El portal tardó demasiado en responder.' : 'No se pudo hablar con el portal.'); }
+  finally { clearTimeout(corte); }
   if (r.status === 401) { R.token = null; localStorage.removeItem('sv_token'); const e = new Error('Tu sesión venció.'); e.sesion = true; throw e; }
   if (!r.ok) throw new Error(d.detail || 'Algo salió mal (' + r.status + ')');
   return d;
 }
 async function leer() {
   if (!R.token) return pintar();
+  const mi = ++R.seq;                          // una lectura lenta que llega después de otra más nueva (o de una acción) se descarta
   try {
     const d = await api('GET', '/api/crono/reloj');
-    R.datos = d; R.leidoEn = Date.now(); R.error = null;
+    if (mi !== R.seq) return;
+    R.datos = d; R.leidoEn = Date.now(); if (Date.now() > R.errHasta) R.error = null;
     R.nombre = d.nombre || R.nombre;
     if (d.corriendo) localStorage.setItem('rj_ultima', String(d.corriendo.tarea_id));
   } catch (e) {
@@ -110,9 +116,10 @@ async function leer() {
   pintar();
 }
 async function accion(fn) {
-  if (R.ocupado) return; R.ocupado = true;
-  try { await fn(); await leer(); } catch (e) { R.error = e.message; pintar(); setTimeout(() => { R.error = null; pintar(); }, 6000); }
-  R.ocupado = false;
+  if (R.ocupado) return; R.ocupado = true; R.seq++;
+  try { await fn(); } catch (e) { R.error = e.message; R.errHasta = Date.now() + 6000; setTimeout(() => { R.error = null; R.errHasta = 0; pintar(); }, 6000); }
+  finally { R.ocupado = false; }
+  await leer();
 }
 
 /* ---- pantallas ---- */

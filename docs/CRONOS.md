@@ -143,8 +143,8 @@ Se puede **achicar** a solo los números en una esquina (sin irse), con ícono d
 Si el portal no responde pasa a gris «Sin conexión» y deja de contar (no inventa tiempo). Ver `reloj/README.md`.
 
 **Reloj flotante sin instalar nada.** En Chrome o Edge, el botón *Reloj flotante* de la barra del portal abre el mismo display (rojo sobre negro) como ventana
-chica **siempre encima de las demás** (imagen en imagen del navegador). La primera vez se toca el botón (el navegador exige un clic); queda activado y se
-vuelve a abrir solo al iniciar un cronómetro. La X de la ventanita lo desactiva. Se pausa o sigue con el botón de la ventanita. Límite del navegador: tiene que
+chica **siempre encima de las demás** (imagen en imagen del navegador). Tiene tres tamaños (solo números, chico —el de arranque— y grande; botón «Tamaño» junto al botón del reloj) y además se achica o agranda arrastrando una esquina. La primera vez se toca el botón (el navegador exige un clic); queda activado y se
+vuelve a abrir solo al iniciar un cronómetro. La X de la ventanita lo desactiva. El botón de pausa/play de la ventanita pausa o sigue el cronómetro (sigue con la última tarea) y siempre refleja el estado real. Límite del navegador: tiene que
 seguir abierta una pestaña del portal; si se cierra el navegador, la ventanita se cierra (el cronómetro sigue corriendo en el servidor). Para un reloj que
 sobreviva al navegador y arranque con Windows hace falta el programa de escritorio.
 

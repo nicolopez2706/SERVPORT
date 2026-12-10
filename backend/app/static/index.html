@@ -739,34 +739,41 @@ async function crRefresh() {
 }
 /* ---------- Reloj flotante: sin instalar nada. Una ventanita siempre encima de las demás (imagen en imagen del navegador) ---------- */
 /* Es un reloj tipo display (rojo sobre negro) dibujado en un lienzo que el navegador muestra como ventana flotante. Funciona en Chrome y Edge
-   mientras el portal siga abierto en una pestaña (aunque esté tapada). Para un reloj que sobreviva al navegador está el programa de escritorio. */
+   mientras el portal siga abierto en una pestaña (aunque esté tapada). Para un reloj que sobreviva al navegador está el programa de escritorio.
+   Tres tamaños (solo números / chico / grande); además la ventanita se puede achicar o agrandar arrastrando una esquina.
+   El botón de pausa de la ventanita es el del video: el video se pausa cuando el cronómetro está pausado y sigue cuando corre, así el botón siempre muestra lo que pasa. */
 const Flot = {
-  v: null, c: null, g: null, datos: null, leidoEn: 0, pinta: null, sondea: null, ocupado: false,
-  W: 480, H: 168,
+  v: null, c: null, g: null, datos: null, leidoEn: 0, pinta: null, sondea: null, esp: null, espT: null, pidio: false, sincronizando: false, seq: 0,
+  TAM: { solo: { w: 220, h: 64, nombre: 'Solo números' }, chico: { w: 300, h: 92, nombre: 'Chico' }, grande: { w: 480, h: 168, nombre: 'Grande' } },
   soporta() { return !!(document.pictureInPictureEnabled && window.HTMLCanvasElement && HTMLCanvasElement.prototype.captureStream && 'requestPictureInPicture' in HTMLVideoElement.prototype); },
   quiere() { try { return localStorage.getItem('sv_flot') === '1'; } catch (e) { return false; } },
   recordar(v) { try { localStorage.setItem('sv_flot', v ? '1' : '0'); } catch (e) { /* sin almacenamiento: queda solo para esta vez */ } },
+  tam() { let t = null; try { t = localStorage.getItem('sv_flot_t'); } catch (e) { /* nada */ } return this.TAM[t] ? t : 'chico'; },
   activo() { return !!(this.v && document.pictureInPictureElement === this.v); },
+  ponerTam(t) {
+    try { localStorage.setItem('sv_flot_t', t); } catch (e) { /* nada */ }
+    if (this.c) { this.c.width = this.TAM[t].w; this.c.height = this.TAM[t].h; }
+    this.pintar();
+  },
+  cambiarTam() { const k = Object.keys(this.TAM); this.ponerTam(k[(k.indexOf(this.tam()) + 1) % k.length]); this.marcar(); },
   async abrir() {
     if (this.activo()) return;
     if (!this.soporta()) throw new Error('Este navegador no permite el reloj flotante. Probá con Chrome o Edge.');
     if (!this.c) {
-      this.c = document.createElement('canvas'); this.c.width = this.W; this.c.height = this.H; this.g = this.c.getContext('2d');
+      this.c = document.createElement('canvas'); this.g = this.c.getContext('2d');
       this.v = document.createElement('video'); this.v.muted = true; this.v.playsInline = true; this.v.setAttribute('aria-hidden', 'true');
       this.v.style.cssText = 'position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:.01;pointer-events:none';
       document.body.appendChild(this.v);
       this.v.srcObject = this.c.captureStream(2);
       this.v.addEventListener('leavepictureinpicture', () => { this.parar(); this.recordar(false); this.marcar(); });
-      this.v.addEventListener('pause', () => { if (this.activo()) this.v.play().catch(() => {}); });      // el video del lienzo no se pausa: lo que se pausa es el cronómetro
-      if (navigator.mediaSession) {
-        const ms = navigator.mediaSession;
-        try { ms.metadata = new MediaMetadata({ title: 'Cronos', artist: 'SERVELEC' }); } catch (e) { /* sin metadatos */ }
-        try { ms.setActionHandler('pause', () => this.accion(false)); ms.setActionHandler('play', () => this.accion(true)); } catch (e) { /* el navegador no los admite */ }
-      }
+      /* los botones de la ventanita son los del video: pausa = pausar el cronómetro; play = seguir con la última tarea */
+      this.v.addEventListener('pause', () => { if (this.propio('pause') || !this.activo()) return; this.esperar('play'); this.v.play().catch(() => {}); this.accion(false); });
+      this.v.addEventListener('play', () => { if (this.propio('play') || !this.activo()) return; this.accion(true); });
+      if (navigator.mediaSession) { for (const a of ['play', 'pause']) { try { navigator.mediaSession.setActionHandler(a, null); } catch (e) { /* nada */ } } }
     }
-    this.pintar();
-    await this.v.play();
-    await this.v.requestPictureInPicture();
+    this.ponerTam(this.tam());
+    if (this.v.paused) this.esperar('play');
+    await this.v.play(); await this.v.requestPictureInPicture();
     this.leer();
     clearInterval(this.pinta); clearInterval(this.sondea);
     this.pinta = setInterval(() => this.pintar(), 1000);
@@ -779,39 +786,82 @@ const Flot = {
   async alternar() {
     if (this.activo()) { await this.cerrar(); return toast('Reloj flotante cerrado'); }
     await this.abrir();
-    toast('Reloj flotante abierto. Se vuelve a abrir solo cuando iniciás un cronómetro; para dejarlo de usar, cerralo con la X de la ventanita.');
+    toast('Reloj flotante abierto. Se vuelve a abrir solo cuando iniciás un cronómetro. Para cerrarlo, la X de la ventanita; para cambiar el tamaño, el botón «Tamaño» (o arrastrá una esquina).');
   },
+  /* lee el estado del portal; descarta respuestas viejas (una lectura lenta que llega después de pausar no debe volver a mostrar «corriendo») */
   async leer() {
-    if (this.ocupado || !S.token) return; this.ocupado = true;
+    if (!S.token) return;
+    const mi = ++this.seq;
     try {
-      const d = await api('GET', '/api/crono/reloj'); this.datos = d; this.leidoEn = Date.now();
+      const d = await api('GET', '/api/crono/reloj');
+      if (mi !== this.seq) return;
+      this.datos = d; this.leidoEn = Date.now();
       if (d.corriendo) { try { localStorage.setItem('rj_ultima', String(d.corriendo.tarea_id)); } catch (e) { /* nada */ } }
     } catch (e) { /* sin conexión: el reloj pasa solo a «Sin conexión» a los 20 segundos */ }
-    this.ocupado = false; this.pintar();
+    this.pintar(); this.sincronizar();
+  },
+  /* eventos del video que provoca el propio reloj (no el clic de la persona): se anotan antes de pausar/seguir para no confundirlos */
+  esperar(tipo) { this.esp = tipo; clearTimeout(this.espT); this.espT = setTimeout(() => { this.esp = null; }, 1500); },
+  propio(tipo) { if (this.esp === tipo) { this.esp = null; clearTimeout(this.espT); return true; } return false; },
+  /* el video corre cuando el cronómetro corre y se pausa cuando está pausado (después de dibujar el último cuadro): así el botón de la ventanita siempre dice la verdad */
+  async sincronizar() {
+    this.pidio = true;
+    if (this.sincronizando) return;
+    this.sincronizando = true;
+    try {
+      while (this.pidio) {
+        this.pidio = false;
+        if (!this.activo()) break;
+        const corre = !!(this.datos && this.datos.corriendo) && Date.now() - this.leidoEn <= 20000;
+        try {
+          if (corre && this.v.paused) { this.esperar('play'); await this.v.play(); }
+          else if (!corre && !this.v.paused) {
+            this.pintar(); await new Promise((r) => setTimeout(r, 500));
+            if (this.activo() && !this.v.paused && !(this.datos && this.datos.corriendo)) { this.esperar('pause'); this.v.pause(); }
+          }
+        } catch (e) { /* el navegador no dejó: queda como estaba */ }
+      }
+    } finally { this.sincronizando = false; }
   },
   async accion(iniciar) {
     try {
       if (!iniciar) await api('POST', '/api/crono/pausar');
-      else { let id = null; try { id = localStorage.getItem('rj_ultima'); } catch (e) { /* nada */ } if (id) await api('POST', `/api/crono/tareas/${id}/iniciar`); }
-    } catch (e) { /* se ve en el portal: el reloj sigue mostrando lo que dice el servidor */ }
+      else {
+        const d = this.datos || {}, ts = d.tareas || [];
+        let ult = null; try { ult = localStorage.getItem('rj_ultima'); } catch (e) { /* nada */ }
+        const t = ts.find((x) => String(x.id) === ult) || ts[0];
+        if (t) await api('POST', `/api/crono/tareas/${t.id}/iniciar`);
+        else toast('No tenés tareas asignadas para iniciar', true);
+      }
+    } catch (e) { toast(e.message, true); }
     await this.leer(); if (typeof crRefresh === 'function') { await crRefresh(); this.marcar(); }
   },
   corto(t, max) { const g = this.g; if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; },
   pintar() {
     const g = this.g; if (!g) return;
-    const W = this.W, H = this.H, d = this.datos, c = d && d.corriendo, sin = !d || Date.now() - this.leidoEn > 20000;
+    const W = this.c.width, H = this.c.height, t = this.tam(), d = this.datos, c = d && d.corriendo, sin = !d || Date.now() - this.leidoEn > 20000;
     g.fillStyle = '#0b0b0d'; g.fillRect(0, 0, W, H);
     const color = sin ? '#6b7280' : (c ? (c.largo ? '#ff9f0a' : '#ff3b30') : '#f5a524');
     const seg = c ? c.segundos + (Date.now() - this.leidoEn) / 1000 : (d ? d.totales.hoy : 0);
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = color; g.font = 'bold 92px "Courier New", Consolas, monospace';
-    g.fillText(sin ? '--:--:--' : hms(seg), W / 2, 62);
-    g.font = '600 17px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#9ca3af';
-    g.fillText(this.corto(sin ? 'Sin conexión con el portal' : (c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : 'Sin cronómetro · total de hoy'), W - 28), W / 2, 124);
-    g.font = '700 24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#f9fafb';
-    g.fillText(this.corto(sin ? 'Reintentando…' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : 'Pausado'), W - 28), W / 2, 150);
-    g.fillStyle = color; g.beginPath(); g.arc(18, 18, 6, 0, 7); g.fill();
-    if (navigator.mediaSession) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* nada */ } }
+    const hora = sin ? '--:--:--' : hms(seg);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color;
+    const fuente = (px) => `bold ${px}px "Courier New", Consolas, monospace`;
+    if (t === 'solo') {
+      g.font = fuente(50); g.fillText(hora, W / 2 + 6, H / 2 + 2);
+      g.beginPath(); g.arc(9, 9, 4, 0, 7); g.fill();
+    } else if (t === 'chico') {
+      g.font = fuente(52); g.fillText(hora, W / 2, 33);
+      g.font = '700 16px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#f9fafb';
+      g.fillText(this.corto(sin ? 'Sin conexión con el portal' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : 'Pausado · total de hoy'), W - 20), W / 2, 74);
+      g.fillStyle = color; g.beginPath(); g.arc(9, 9, 4, 0, 7); g.fill();
+    } else {
+      g.font = fuente(92); g.fillText(hora, W / 2, 62);
+      g.font = '600 17px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#9ca3af';
+      g.fillText(this.corto(sin ? 'Sin conexión con el portal' : (c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : 'Sin cronómetro · total de hoy'), W - 28), W / 2, 124);
+      g.font = '700 24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#f9fafb';
+      g.fillText(this.corto(sin ? 'Reintentando…' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : 'Pausado'), W - 28), W / 2, 150);
+      g.fillStyle = color; g.beginPath(); g.arc(18, 18, 6, 0, 7); g.fill();
+    }
   },
 };
 
@@ -824,7 +874,8 @@ function crPillBase() {
 function crPillHtml() {
   if (!S.cr) return '';
   const fl = Flot.soporta() ? `<button class="btn sm${Flot.activo() ? ' playing' : ''}" data-act="crflot" title="${Flot.activo() ? 'Cerrar el reloj flotante' : 'Un reloj siempre visible, encima de las demás ventanas'}">${ic('clock', 'sm')}<span class="hide-s"> Reloj flotante</span></button>` : '';
-  return crPillBase() + fl;
+  const tm = Flot.soporta() && Flot.activo() ? `<button class="btn sm" data-act="crflott" title="Cambiar el tamaño del reloj flotante (también se puede arrastrar una esquina de la ventanita)">${ic('refresh', 'sm')}<span class="hide-s"> Tamaño: ${esc(Flot.TAM[Flot.tam()].nombre)}</span></button>` : '';
+  return crPillBase() + fl + tm;
 }
 function crPlay(t, canRun = true) {
   const run = S.cr && S.cr.corriendo && S.cr.corriendo.tarea_id === t.id;
@@ -1231,6 +1282,7 @@ document.addEventListener('click', (e) => {
   const a = t.dataset.act, id = t.dataset.id;
   guard(async () => {
     if (a === 'crflot') return Flot.alternar();
+    if (a === 'crflott') return Flot.cambiarTam();
     if (a === 'crstart') { t.disabled = true; const r = await api('POST', `/api/crono/tareas/${id}/iniciar`); if (Flot.quiere() && Flot.soporta() && !Flot.activo()) Flot.abrir().catch(() => {}); return crReload(r.pausada ? `Cronómetro iniciado. Se pausó «${r.pausada.tarea}».` : r.ya_corria ? 'Ya estaba corriendo' : 'Cronómetro iniciado'); }
     if (a === 'crpause') { t.disabled = true; const r = await api('POST', '/api/crono/pausar'); return crReload(`Pausado: ${fdur(r.segundos)} en esta sesión`); }
     if (a === 'crnewgroup') { const mia = crAreaMia(); const areaF = mia ? `<p class="muted small" style="margin-top:0">Va a ser un grupo de <b>${esc(CR_AREA[mia])}</b>${mia === 'administracion' ? ': con tareas del mes (las que se repiten todos los meses y las eventuales)' : ': con proyectos, y tareas fijas que se cargan solas en cada proyecto nuevo'}. Quedás como líder.</p>` : `<div class="f"><label>Área del grupo</label>${[['ingenieria', 'Ingeniería', 'Proyectos; cada proyecto nuevo trae las tareas fijas del grupo.'], ['administracion', 'Administración', 'Tareas del mes: las que se repiten todos los meses y las eventuales.']].map(([k, n, d], i) => `<label class="small" style="display:flex;gap:10px;align-items:flex-start;margin:6px 0;font-weight:400"><input type="radio" name="area" value="${k}" ${i ? '' : 'checked'} style="margin:3px 0 0"><span><b>${n}</b> · ${d}</span></label>`).join('')}<div class="hint">Cada persona ve solo los grupos de su área.</div></div>`;
