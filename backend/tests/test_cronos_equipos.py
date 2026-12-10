@@ -1,6 +1,7 @@
 """Pruebas de Cronos · pedidos de Magnus → proyecto → equipos → tareas prearmadas → subtareas.
 Los datos son inventados (mismas columnas que la vista de Magnus): no se usa ninguna planilla ni base real."""
 import csv
+from pathlib import Path
 import sqlite3
 
 import pytest
@@ -584,3 +585,17 @@ def test_la_lectura_programada_nunca_frena_el_portal(mg, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         main._leer_magnus_programado()
     assert llamadas == [60, 60, 60]
+
+
+def test_script_de_prueba_previa_no_escribe_nada(mg, tmp_path):
+    """magnus_prueba.py: cuenta qué entraría usando la misma configuración, sin tocar la base del portal."""
+    import subprocess, sys, os
+    base = Path(__file__).resolve().parent.parent
+    antes = {p.name: p.stat().st_mtime_ns for p in Path(os.environ["DATA_DIR"]).glob("*")} if os.environ.get("DATA_DIR") else {}
+    r = subprocess.run([sys.executable, "-I", str(base / "magnus_prueba.py")], capture_output=True, text=True, cwd=base, env=dict(os.environ))
+    assert r.returncode == 0, r.stderr
+    assert "Entrarían 2 pedidos" in r.stdout and "No se escribió nada" in r.stdout
+    assert antes == ({p.name: p.stat().st_mtime_ns for p in Path(os.environ["DATA_DIR"]).glob("*")} if antes else {})
+    sin = subprocess.run([sys.executable, "-I", str(base / "magnus_prueba.py")], capture_output=True, text=True, cwd=base,
+                         env={k: v for k, v in os.environ.items() if k != "MAGNUS_PEDIDOS"})
+    assert sin.returncode == 1 and "NO SE PUDO LEER" in sin.stdout

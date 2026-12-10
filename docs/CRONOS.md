@@ -93,7 +93,7 @@ Pedido de Magnus  →  Proyecto  (nombre «Pedido {Ped/Dev} · {cliente}»; guar
 **Solo lectura.** Magnus nunca se modifica. La fuente es una conexión SQL con usuario solo lectura (`MAGNUS_SQL_CONN`) o, mientras
 no exista, el Excel `Vista Pedidos.xlsx` (`MAGNUS_PEDIDOS`). Los códigos de Magnus son los correctos: el portal no los cambia.
 
-**Qué entra:** estado Confirmado y comprobantes 41-50, 450, 452-455 (todo configurable); se ignoran renglones de servicio técnico, envíos,
+**Qué entra:** estado Confirmado y comprobantes 41-50, 450, 452-455 (los comprobantes 67 servicio post venta y 480 pedido interno quedan afuera por decisión de Nico; todo configurable); se ignoran renglones de servicio técnico, envíos,
 celdas y repuestos (por código y, si se conoce, por Línea del artículo). `MAGNUS_DESDE` limita por fecha de pedido.
 
 **Tipo de equipo.** Se sugiere por Línea del artículo, por prefijo del código (BB → banco; TAT/TAM/TMM/TMS → transformador) o por
@@ -105,6 +105,9 @@ reactivan si se vuelve al tipo anterior. «Descartar» oculta un renglón que no
 **Se puede repetir sin miedo.** Leer varias veces no duplica nada. Si en Magnus cambia la entrega, el estado, el código o aparecen renglones
 nuevos, el portal lo sigue y lo deja en la auditoría; lo que se editó a mano (vencimiento, nombre) no se pisa. Un proyecto cerrado no recibe equipos nuevos.
 **Ver qué entraría** simula la lectura sin guardar nada.
+
+**Prueba previa sin escribir nada:** `cd C:\proyecto-servelec\backend` y `python magnus_prueba.py` (usa el `.env`; `python magnus_prueba.py sql` o `archivo`
+fuerza la fuente). Muestra cuántos pedidos y equipos entrarían, qué queda afuera y cuántos pedidos no tienen Ped/Dev.
 
 **Cómo se lee:** botón «Leer pedidos ahora» (panel «Pedidos de Magnus» de la pantalla de grupos, permiso Ingeniería/Gerencia/Sistemas),
 lectura automática con `MAGNUS_REFRESH` (minutos), o un flujo de n8n que llame `POST /api/crono/magnus/sincronizar` con el usuario de servicio.
