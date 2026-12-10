@@ -81,7 +81,10 @@ def _texto(v):
         return ""
     if isinstance(v, float) and v.is_integer():
         v = int(v)
-    return str(v).strip()
+    t = str(v)
+    if "_x" in t:                                   # el Excel escribe los saltos de línea de Windows como «_x000D_» y algunas lecturas no los convierten
+        t = re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m.group(1), 16)), t)
+    return t.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
 def _entero(v):

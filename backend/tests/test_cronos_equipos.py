@@ -605,12 +605,45 @@ def test_pantalla_del_reloj_de_escritorio_existe_y_usa_las_rutas_del_cronometro(
     """El reloj (reloj.html) usa solo rutas que existen: resumen, iniciar y pausar; y el portal la sirve en /reloj."""
     from app import router
     html = (Path(__file__).resolve().parent.parent / "app" / "static" / "reloj.html").read_text(encoding="utf-8")
-    for ruta in ("/api/crono/resumen", "/api/crono/pausar", "/api/crono/tareas/${", "/iniciar", "/api/login"):
+    for ruta in ("/api/crono/reloj", "/api/crono/pausar", "/api/crono/tareas/${", "/iniciar", "/api/login"):
         assert ruta in html
     patrones = {m for _, m, _ in router.ROUTES} if hasattr(router, "ROUTES") else set()
     if patrones:
-        assert r"/api/crono/resumen" in patrones and r"/api/crono/pausar" in patrones
+        assert r"/api/crono/reloj" in patrones and r"/api/crono/pausar" in patrones
     for clave in ("pintarMini", "relojEscritorio", "ponerModo", "alternar"):          # modo chico y puente con el programa de escritorio
         assert clave in html
     assert "contextBridge" in (Path(__file__).resolve().parent.parent.parent / "reloj" / "preload.js").read_text(encoding="utf-8")
     assert '@app.get("/reloj")' in (Path(__file__).resolve().parent.parent / "app" / "main.py").read_text(encoding="utf-8")
+
+
+def test_el_reloj_trae_lo_justo(mg):
+    """/api/crono/reloj: cronómetro en curso, total de hoy y tareas iniciables de la persona."""
+    from app import cronos
+    u = mg[0]
+    E.sincronizar(u["sis@x"])
+    cronos.agregar_miembro(u["sis@x"], _proyecto(7001)["grupo_id"], "ing@x", False)
+    eq = _equipos(_proyecto(7001)["id"])[1]
+    tarea = _tareas(eq["id"])[0]
+    con = sqlite3.connect(__import__("app.config", fromlist=["settings"]).settings.db_path)
+    con.execute("UPDATE cr_tareas SET responsable='ing@x' WHERE id=?", (tarea["id"],)); con.commit(); con.close()
+    r = cronos.reloj(u["ing@x"])
+    assert r["corriendo"] is None and r["totales"]["hoy"] == 0 and [t["id"] for t in r["tareas"]] == [tarea["id"]]
+    assert r["tareas"][0]["equipo"] == "BBXYZ100_55_AA" and r["tareas"][0]["numero"] == "1" and r["aviso_horas"] > 0
+    cronos.iniciar(u["ing@x"], tarea["id"])
+    r = cronos.reloj(u["ing@x"])
+    assert r["corriendo"]["tarea_id"] == tarea["id"] and r["corriendo"]["equipo"] == "BBXYZ100_55_AA"
+
+
+def test_los_saltos_de_linea_de_excel_no_ensucian_los_textos():
+    assert M._texto("OC 4500370982 - _x000D_\nContacto: Aldana_x000D_\nTel: 11 3169 4463_x000D_") == "OC 4500370982 - \nContacto: Aldana\nTel: 11 3169 4463"
+    assert M._texto("  A\r\nB  ") == "A\nB" and M._texto(None) == "" and M._texto(7.0) == "7" and M._texto("sin_x12_cambios") == "sin_x12_cambios"
+
+
+def test_el_reloj_renueva_su_sesion_sin_pedir_la_clave(mg):
+    from app import router
+    from app.security import make_token, read_token
+    u = mg[0]
+    st, d = router.dispatch("POST", "/api/me/renovar", token=make_token("ing@x", hours=1))
+    assert st == 200 and read_token(d["token"]) == "ing@x"
+    assert router.dispatch("POST", "/api/me/renovar", token="vencido")[0] == 401           # sin sesión vigente no se renueva
+    assert router.dispatch("POST", "/api/me/renovar")[0] == 401

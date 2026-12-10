@@ -12,6 +12,8 @@ que se está cronometrando y el tiempo corrido. Pausar/iniciar con el botón o c
 - Avisos de Windows: «¿Se olvidó el cronómetro?» (pasa el límite de horas del portal) y «Tu cronómetro sigue corriendo» al desbloquear la PC o volver de suspensión. Nunca pausa solo.
 - Siempre encima (se puede apagar), empezar con Windows, abrir el portal en el navegador, y recuerda tamaño, lugar y modo.
 
+**Independiente del navegador:** el programa tiene su propia sesión; si se cierra la pestaña del portal, se cierra el navegador o se sale del portal en otra pestaña, el reloj sigue donde está (y el cronómetro corre en el servidor). La sesión se renueva sola mientras el reloj esté abierto (no pide la clave cada 10 horas). Si se apaga la PC más de 10 horas, pide la clave una vez.
+
 La pantalla es `GET /reloj` del portal (`backend/app/static/reloj.html`); este programa solo la muestra. No guarda nada propio:
 usa el mismo correo y clave del portal. Si el portal no contesta no inventa tiempo: pasa a gris «Sin conexión».
 También se puede abrir `http://servelecfin01:8000/reloj` en cualquier navegador.

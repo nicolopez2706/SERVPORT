@@ -55,6 +55,8 @@ SOLO_CAMBIAR_CLAVE = {("GET", "/api/me"), ("POST", "/api/me/password")}
 ROUTES = [
     ("POST", r"/api/login", _login),
     ("GET", r"/api/me", _me),
+    # el reloj de escritorio renueva su sesión mientras está abierto (con la sesión todavía vigente): así no pide la clave cada 10 horas
+    ("POST", r"/api/me/renovar", lambda u, m, q, b: {"token": make_token(u["email"])}),
     ("POST", r"/api/me/password", lambda u, m, q, b: services.change_password(u, b.get("current", ""), b.get("new", ""))),
     ("GET", r"/api/health", _health),
     ("POST", r"/api/events/test", lambda u, m, q, b: (require(u, "admin"), events.send_test(u["email"]))[1]),
@@ -97,6 +99,7 @@ ROUTES = [
     ("PATCH", r"/api/users/([^/]+)", lambda u, m, q, b: services.set_role(u, m[0], b.get("role"), b.get("active")) or {"ok": True}),
     # ---------------- Cronos: grupos, proyectos, tareas y tiempos
     ("GET", r"/api/crono/resumen", lambda u, m, q, b: cronos.resumen(u)),
+    ("GET", r"/api/crono/reloj", lambda u, m, q, b: cronos.reloj(u)),
     ("GET", r"/api/crono/opciones", lambda u, m, q, b: cronos.opciones(u)),
     ("GET", r"/api/crono/grupos", lambda u, m, q, b: cronos.listar_grupos(u, q.get("archivados") in ("1", "true"))),
     ("POST", r"/api/crono/grupos", lambda u, m, q, b: cronos.crear_grupo(u, b.get("nombre"), b.get("descripcion", ""), b.get("area"))),

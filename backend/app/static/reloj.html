@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reloj · Cronos</title>
 <style>
-  :root { --rojo: #ff3b2f; --ambar: #ffb020; --apagado: #2a1210; --fondo: #070707; --texto: #e9e6e1; --tenue: #8d8780; }
+  :root { --rojo: #ff3b2f; --ambar: #ff8a1f; --apagado: #2a1210; --fondo: #070707; --texto: #e9e6e1; --tenue: #8d8780; }
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; background: var(--fondo); color: var(--texto); font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
   #app { height: 100%; display: flex; flex-direction: column; padding: 2.2vmin 3vw; gap: 1.2vmin; -webkit-app-region: drag; }
@@ -17,7 +17,7 @@
   .estado.largo { color: #fff; background: var(--rojo); border-color: var(--rojo); animation: parpadeo 1s steps(2) infinite; }
   .digitos { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
   .digitos svg { width: 100%; height: 100%; max-height: 38vmin; filter: drop-shadow(0 0 1.1vmin rgba(255, 59, 47, .55)); }
-  .pausa .digitos svg, .digitos.pausa svg { filter: drop-shadow(0 0 .8vmin rgba(255, 176, 32, .35)); }
+  .pausa .digitos svg, .digitos.pausa svg { filter: drop-shadow(0 0 .8vmin rgba(255, 138, 31, .4)); }
   .digitos.off svg { filter: none; }
   .seg { fill: var(--apagado); } .corre .seg.on { fill: var(--rojo); } .pausa .seg.on { fill: var(--ambar); } .off .seg.on { fill: #4b4743; }
   .dos .on { animation: dospuntos 1s steps(2) infinite; } .quieto .dos .on { animation: none; }
@@ -100,9 +100,9 @@ async function api(method, path, body) {
 async function leer() {
   if (!R.token) return pintar();
   try {
-    const d = await api('GET', '/api/crono/resumen');
+    const d = await api('GET', '/api/crono/reloj');
     R.datos = d; R.leidoEn = Date.now(); R.error = null;
-    if (!R.nombre) { try { const m = await api('GET', '/api/me'); R.nombre = (m.user || m).name || ''; } catch (e) { /* el nombre es solo decorativo */ } }
+    R.nombre = d.nombre || R.nombre;
     if (d.corriendo) localStorage.setItem('rj_ultima', String(d.corriendo.tarea_id));
   } catch (e) {
     if (e.sesion) { R.datos = null; R.error = null; } else R.error = e.message;
@@ -210,13 +210,19 @@ document.addEventListener('keydown', (e) => {
 });
 setInterval(latido, 1000);
 setInterval(leer, SONDEO_MS);
+/* la sesión se renueva sola mientras el reloj esté abierto (si no, a las 10 horas pediría la clave de nuevo); si el portal no responde, se reintenta */
+async function renovar() {
+  if (!R.token) return;
+  try { const r = await api('POST', '/api/me/renovar'); if (r.token) { R.token = r.token; localStorage.setItem('sv_token', r.token); } } catch (e) { /* se reintenta en la próxima vuelta */ }
+}
+setInterval(renovar, 30 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) leer(); });
 if (puente) {
   puente.alCambiarModo(aplicarModo);
   puente.alAccion((a) => { if (a === 'alternar') alternar(); });
   puente.obtenerModo().then(aplicarModo).catch(() => {});
 }
-leer(); pintar();
+renovar(); leer(); pintar();
 </script>
 </body>
 </html>

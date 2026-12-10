@@ -307,6 +307,31 @@ def _puede_corregir(con, u, dueno):
 
 
 # ================================================================== resumen («Mi tablero»)
+def reloj(u):
+    """Lo mínimo que necesita el reloj de escritorio (se consulta cada pocos segundos desde cada PC): el cronómetro en curso, el total de
+    hoy y las tareas que la persona puede iniciar. Solo lee: no arma tareas del mes ni escribe nada, para no competir con el resto del portal."""
+    _req(u)
+    con = connect()
+    try:
+        nombres = _nombres(con)
+        mio = _corriendo_dict(con, _corriendo(con, u["email"]), nombres)
+        hoy = dt.date.today().isoformat()
+        total = sum(_seg(r["inicio"], r["fin"]) for r in con.execute(
+            "SELECT inicio, fin FROM cr_registros WHERE email=? AND eliminado=0 AND inicio>=?", (u["email"], hoy)))
+        tareas = [{"id": t["id"], "titulo": t["titulo"], "proyecto": t["proyecto"], "equipo": t["equipo"], "numero": t["numero"]}
+                  for t in con.execute(
+                      "SELECT t.id, t.titulo, t.numero, p.nombre AS proyecto, e.codigo AS equipo FROM cr_tareas t "
+                      "JOIN cr_proyectos p ON p.id=t.proyecto_id JOIN cr_grupos g ON g.id=p.grupo_id "
+                      "LEFT JOIN cr_equipos e ON e.id=t.equipo_id "
+                      "WHERE t.responsable=? AND t.estado NOT IN ('completada','cancelada') AND g.archivado=0 "
+                      "AND p.estado NOT IN ('completado','cancelado') "
+                      "ORDER BY CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END, "
+                      "COALESCE(t.vence,'9999'), t.id LIMIT 300", (u["email"],))]
+        return {"corriendo": mio, "totales": {"hoy": total}, "tareas": tareas, "aviso_horas": aviso_horas(), "nombre": u.get("name") or ""}
+    finally:
+        con.close()
+
+
 def resumen(u):
     _req(u)
     con = connect()
