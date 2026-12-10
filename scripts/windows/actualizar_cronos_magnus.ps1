@@ -53,13 +53,17 @@ Ok "Respaldo hecho."
 
 Paso "Apagando el portal (tarea '$Tarea' y proceso del puerto $Puerto)"
 $t = Get-ScheduledTask -TaskName $Tarea -ErrorAction SilentlyContinue
-if ($t) { Disable-ScheduledTask -TaskName $Tarea | Out-Null; Ok "Tarea desactivada (se vuelve a activar al final)." } else { Aviso "No existe la tarea '$Tarea'." }
+if ($t) {
+    try { Disable-ScheduledTask -TaskName $Tarea -ErrorAction Stop | Out-Null; Ok "Tarea desactivada (se vuelve a activar al final)." }
+    catch { Aviso "No tengo permiso para desactivar la tarea (corre como administrador). Hacerlo en una ventana de administrador: Disable-ScheduledTask -TaskName '$Tarea'" }
+} else { Aviso "No existe la tarea '$Tarea'." }
 $con = Get-NetTCPConnection -LocalPort $Puerto -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($con) {
     $proc = Get-Process -Id $con.OwningProcess -ErrorAction SilentlyContinue
     Write-Host "    El puerto $Puerto lo usa: $($proc.ProcessName) (id $($con.OwningProcess))"
     if ($proc.ProcessName -notmatch "^python") { throw "Lo que usa el puerto $Puerto no parece el portal. No lo cierro: cerrarlo a mano y volver a correr esto." }
-    Stop-Process -Id $con.OwningProcess -Force
+    try { Stop-Process -Id $con.OwningProcess -Force -ErrorAction Stop }
+    catch { throw "No tengo permiso para cerrar el portal (lo prendió un administrador). En una ventana de administrador: Disable-ScheduledTask -TaskName '$Tarea' ; Stop-Process -Id $($con.OwningProcess) -Force . Después volver a correr este script en la ventana común." }
     Start-Sleep -Seconds 2
     Ok "Portal apagado."
 } else { Ok "El portal ya estaba apagado." }
@@ -108,7 +112,10 @@ else {
 Pop-Location
 
 Paso "Prendiendo el portal"
-if ($t) { Enable-ScheduledTask -TaskName $Tarea | Out-Null; Start-ScheduledTask -TaskName $Tarea }
+if ($t) {
+    try { Enable-ScheduledTask -TaskName $Tarea -ErrorAction Stop | Out-Null; Start-ScheduledTask -TaskName $Tarea -ErrorAction Stop }
+    catch { Aviso "No tengo permiso para prender la tarea. En una ventana de administrador (el script espera hasta 2 minutos): Enable-ScheduledTask -TaskName '$Tarea' ; Start-ScheduledTask -TaskName '$Tarea'" }
+}
 else { Aviso "Sin tarea: prender el portal como siempre (scripts\windows\iniciar_portal.ps1)." }
 $ya = $false
 for ($i = 0; $i -lt 40 -and -not $ya; $i++) { Start-Sleep -Seconds 3; $ya = [bool](Get-NetTCPConnection -LocalPort $Puerto -State Listen -ErrorAction SilentlyContinue) }
