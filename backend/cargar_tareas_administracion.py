@@ -42,11 +42,12 @@ def _usuarios():
         con.close()
 
 
-def _buscar(usuarios, nombre):
-    """(usuario o None, motivo). Solo sirve si hay UNA persona activa con ese nombre."""
+def _buscar(usuarios, nombre, alias=None):
+    """(usuario o None, motivo). Solo sirve si hay UNA persona activa con ese nombre (o con uno de sus alias del catálogo)."""
     if not nombre:
         return None, ""
-    hay = [u for u in usuarios if _n(u["name"]) == _n(nombre)]
+    nombres = {_n(nombre)} | {_n(x) for x in (alias or {}).get(nombre, [])}
+    hay = [u for u in usuarios if _n(u["name"]) in nombres]
     if len(hay) == 1:
         return hay[0], ""
     if not hay:
@@ -160,7 +161,7 @@ def main():
         miembros = _miembros(gid) if gid else {}
         en_grupo = {}
         for nombre, lider in quienes:
-            us, motivo = _buscar(usuarios, nombre)
+            us, motivo = _buscar(usuarios, nombre, cat.get("alias"))
             if not us:
                 sin_usuario.add(f"{nombre} ({motivo})")
                 continue

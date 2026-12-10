@@ -22,7 +22,7 @@ def _base():
     db.init_db()
     con = db.connect()
     for e, n, r in [("sis@x", "Nicolas Lopez", "Sistemas"), ("ger@x", "Priscila Delfino", "Gerencia"),
-                    ("adm@x", "Julia Luna", "Administración"), ("ing@x", "Luca Bazzoli", "Ingeniería")]:
+                    ("adm@x", "Julieta Luna", "Administración"), ("ing@x", "Luca Bazzoli", "Ingeniería")]:
         con.execute("INSERT INTO users(email,name,role,pw_hash) VALUES(?,?,?,?)", (e, n, r, hash_password("clave1234")))
     con.commit(); con.close()
     return db

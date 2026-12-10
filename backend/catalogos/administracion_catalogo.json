@@ -1,5 +1,6 @@
 {
   "_nota": "BORRADOR armado desde la lectura de Z:\\Administracion (solo lectura). Nada de esto está validado por Gerencia. Los días son una traducción de 'semana N' / 'día hábil' (ver campo 'cuando'). No incluye importes, claves ni datos bancarios.",
+  "alias": {"Julia Luna": ["Julieta Luna"]},
   "grupos": [
     {
       "nombre": "Impuestos",
