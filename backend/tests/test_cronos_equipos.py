@@ -647,3 +647,107 @@ def test_el_reloj_renueva_su_sesion_sin_pedir_la_clave(mg):
     assert st == 200 and read_token(d["token"]) == "ing@x"
     assert router.dispatch("POST", "/api/me/renovar", token="vencido")[0] == 401           # sin sesión vigente no se renueva
     assert router.dispatch("POST", "/api/me/renovar")[0] == 401
+
+
+# ------------------------------------------------------------------ Magnus solo se LEE (control riguroso)
+def test_sql_solo_ejecuta_un_select(mg, monkeypatch):
+    """Todo lo que se le manda a la base de Magnus: exactamente una consulta, un SELECT de la vista. Nada más."""
+    u = mg[0]
+    monkeypatch.delenv("MAGNUS_PEDIDOS")
+    monkeypatch.setenv("MAGNUS_SQL_CONN", "DRIVER=falso;UID=solo_lectura;PWD=x")
+    enviadas, abiertas = [], []
+
+    class Cursor:
+        def __init__(self, c):
+            self.c = c.cursor()
+
+        def execute(self, sql, *a):
+            enviadas.append(sql)
+            self.c.execute(sql, *a)
+            return self
+
+        description = property(lambda s: s.c.description)
+        fetchmany = lambda s, n: s.c.fetchmany(n)
+
+    class Con:
+        def __init__(self):
+            self.c = sqlite3.connect(":memory:")
+            self.c.execute("ATTACH DATABASE ':memory:' AS dbo")
+            self.c.execute("CREATE TABLE dbo.vw_Servelec_PedidosVenta_Detalle (" + ",".join(COLS) + ")")
+            for f in BASE:
+                self.c.execute("INSERT INTO dbo.vw_Servelec_PedidosVenta_Detalle VALUES (" + ",".join("?" * len(COLS)) + ")", f)
+
+        cursor = lambda s: Cursor(s.c)
+        commit = lambda s: enviadas.append("COMMIT")
+        rollback = lambda s: enviadas.append("ROLLBACK")
+        close = lambda s: abiertas.append("cerrada")
+
+    monkeypatch.setattr(M, "_conectar", Con)
+    E.sincronizar(u["sis@x"])
+    E.sincronizar(u["sis@x"], simular=True)
+    assert enviadas == ["SELECT * FROM dbo.vw_Servelec_PedidosVenta_Detalle"] * 2
+    assert abiertas == ["cerrada"] * 2                        # no deja conexiones abiertas
+
+
+def test_el_excel_de_magnus_no_se_toca(mg):
+    """El archivo de Magnus queda idéntico (contenido y fecha de modificación) después de leerlo y de sincronizar."""
+    import hashlib
+    u, arch = mg[0], Path(__import__("os").environ["MAGNUS_PEDIDOS"])
+    antes = (hashlib.sha256(arch.read_bytes()).hexdigest(), arch.stat().st_mtime_ns, arch.stat().st_size)
+    carpeta = sorted(p.name for p in arch.parent.iterdir())
+    M.leer_pedidos()
+    E.sincronizar(u["sis@x"], simular=True)
+    E.sincronizar(u["sis@x"])
+    despues = (hashlib.sha256(arch.read_bytes()).hexdigest(), arch.stat().st_mtime_ns, arch.stat().st_size)
+    assert antes == despues
+    assert sorted(p.name for p in arch.parent.iterdir()) == carpeta          # ni archivos nuevos al lado (bloqueos, temporales)
+
+
+# ------------------------------------------------------------------ archivo de Magnus roto, bloqueado o cambiado: mensajes claros
+@pytest.mark.parametrize("contenido", [b"", b"hola", None])
+def test_archivo_roto_da_mensaje_claro(mg, contenido):
+    u, arch = mg[0], Path(__import__("os").environ["MAGNUS_PEDIDOS"])
+    original = arch.read_bytes()
+    arch.write_bytes(original[: len(original) // 2] if contenido is None else contenido)      # a medio guardar / vacío / basura
+    with pytest.raises(ValueError, match="No se pudo abrir|está vacío"):
+        E.sincronizar(u["sis@x"])
+    con = connect()
+    assert con.execute("SELECT COUNT(*) FROM cr_proyectos").fetchone()[0] == 0          # no creó nada
+    con.close()
+
+
+def test_archivo_tomado_por_otro_programa(mg, monkeypatch):
+    import openpyxl
+    u = mg[0]
+
+    def bloqueado(*a, **k):
+        raise PermissionError(13, "usado por otro proceso")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", bloqueado)
+    with pytest.raises(ValueError, match="otro programa lo tiene tomado"):
+        E.sincronizar(u["sis@x"])
+    from app.router import dispatch
+    from app.security import make_token
+    st, r = dispatch("POST", "/api/crono/magnus/sincronizar", {}, {}, make_token("sis@x"))
+    assert st == 400 and "Error interno" not in r["detail"]            # mensaje claro, no «error interno»
+
+
+def test_columna_de_estado_renombrada_avisa(mg, tmp_path):
+    u, arch = mg[0], Path(__import__("os").environ["MAGNUS_PEDIDOS"])
+    cols = [c if c != "Estado_Pedido" else "Situacion" for c in COLS]
+    vista(arch, BASE, cols)
+    with pytest.raises(ValueError, match="Estado_Pedido"):
+        E.sincronizar(u["sis@x"])
+
+
+def test_proyectos_de_magnus_no_cargan_las_tareas_fijas_del_grupo(mg):
+    """Decisión de diseño (documentada en CRONOS.md): las tareas de un pedido de Magnus salen de la plantilla de cada equipo."""
+    from app import cronos_fijas as F
+    u = mg[0]["sis@x"]
+    g = cronos.crear_grupo(u, "Ingeniería de producto", "", "ingenieria")["id"]
+    F.crear_fija(u, g, "proyecto", {"titulo": "Tarea fija del grupo"})
+    E.sincronizar(u)
+    con = connect()
+    assert con.execute("SELECT COUNT(*) FROM cr_tareas WHERE titulo='Tarea fija del grupo' AND proyecto_id IN (SELECT id FROM cr_proyectos WHERE magnus_interno IS NOT NULL)").fetchone()[0] == 0
+    assert con.execute("SELECT COUNT(*) FROM cr_proyectos WHERE magnus_interno IS NOT NULL AND grupo_id=?", (g,)).fetchone()[0] == 2
+    con.close()

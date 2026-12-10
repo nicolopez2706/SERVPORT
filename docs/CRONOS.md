@@ -104,6 +104,8 @@ la familia del comprobante. Con evidencia firme (Línea o prefijo) se aplica y s
 Se puede cambiar el tipo mientras el equipo no tenga tiempo cargado ni avance; las tareas sin tocar se cancelan (no se borran) y se
 reactivan si se vuelve al tipo anterior. «Descartar» oculta un renglón que no es equipo; se puede restaurar. «Agregar equipo» crea uno a mano.
 
+**Tareas fijas del grupo.** Los proyectos que arma Magnus **no** cargan las «tareas fijas de proyecto» del grupo: sus tareas salen de la plantilla del tipo de equipo. Las tareas fijas siguen cargándose solo en los proyectos que se crean a mano.
+
 **Se puede repetir sin miedo.** Leer varias veces no duplica nada. Si en Magnus cambia la entrega, el estado, el código o aparecen renglones
 nuevos, el portal lo sigue y lo deja en la auditoría; lo que se editó a mano (vencimiento, nombre) no se pisa. Un proyecto cerrado no recibe equipos nuevos.
 **Ver qué entraría** simula la lectura sin guardar nada.

@@ -22,7 +22,7 @@ from . import cronos_fijas as F
 from . import magnus_pedidos as M
 from . import plantillas_equipo as PE
 from .db import connect
-from .permissions import PermissionDenied, require
+from .permissions import require
 
 AUTO = F.AUTO
 MAX_NIVEL = 6            # una subtarea puede colgar de otra hasta 6 niveles (3.2.1.1.1.1)

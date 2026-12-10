@@ -99,7 +99,7 @@ if ($Configurar) {
 }
 
 Paso "Prueba previa de la lectura de Magnus (no escribe nada)"
-if (-not (Test-Path "S:\")) { Aviso "S: no está conectada en esta sesión. Conectarla (net use S: \\Cba01-srv-db02\s) y correr: $py magnus_prueba.py" }
+if (-not (Test-Path "S:\")) { Aviso "S: no está conectada en esta sesión. Conectar la unidad S: (la misma que usan las demás PCs de la oficina) y correr: $py magnus_prueba.py" }
 else {
     $ErrorActionPreference = "Continue"
     & $py magnus_prueba.py 2>&1 | ForEach-Object { Write-Host ("    " + $_) }

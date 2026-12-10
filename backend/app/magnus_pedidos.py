@@ -167,7 +167,14 @@ def _agrupar(filas, pos, avisos):
     return pedidos
 
 
+ESENCIALES = {"estado": "Estado_Pedido", "comprobante": "Codigo_Pedido"}
+
+
 def _validar_columnas(pos, de_donde):
+    sin = [n for c, n in ESENCIALES.items() if c not in pos and all(o in pos for o in OBLIGATORIOS)]
+    if sin:        # sin estado o sin comprobante no se puede saber qué pedidos entran: mejor avisar que no traer ninguno en silencio
+        raise PedidosError(f"En {de_donde} no se encuentra la columna {' ni la columna '.join('«' + n + '»' for n in sin)}. "
+                           "Sin ella no se puede saber qué pedidos están confirmados: puede haber cambiado la vista de Magnus.")
     faltan = [c for c in OBLIGATORIOS if c not in pos]
     if faltan:
         raise PedidosError(f"No se reconocen las columnas de {de_donde}: faltan «Numero_Pedido_Interno» y/o «Codigo_Articulo». "
@@ -203,6 +210,25 @@ def _decodificar(raw):
     return raw.decode("latin-1", errors="replace")
 
 
+def _lectura_segura(path, leer):
+    """Ejecuta la lectura de un archivo de Magnus y convierte lo que pueda salir mal (archivo tomado por Excel, guardándose, dañado)
+    en un mensaje que se entienda. Nunca escribe: solo abre para leer."""
+    import zipfile
+    try:
+        return leer(path)
+    except PedidosError:
+        raise
+    except PermissionError:
+        raise PedidosError(f"No se pudo leer {path.name}: otro programa lo tiene tomado (¿alguien lo está guardando o lo abrió de forma "
+                           "exclusiva?) o el usuario del portal no tiene permiso de lectura. Probá de nuevo en un rato.")
+    except (zipfile.BadZipFile, KeyError, EOFError):
+        raise PedidosError(f"No se pudo abrir {path.name}: puede estar guardándose en este momento o estar dañado. Probá de nuevo en un minuto.")
+    except (csv.Error, UnicodeError):
+        raise PedidosError(f"No se pudo interpretar {path.name}: el formato no es el esperado.")
+    except OSError as e:
+        raise PedidosError(f"No se pudo leer {path.name}: {e.strerror or type(e).__name__}. Revisá que la unidad S: esté conectada.")
+
+
 def _filas_csv(path):
     texto = _decodificar(path.read_bytes())
     muestra = texto[:4096]
@@ -227,7 +253,7 @@ def _filas_xlsx(path):
 
 def _leer_archivo(avisos):
     path = _archivo(settings.magnus_pedidos, "MAGNUS_PEDIDOS")
-    filas = _filas_csv(path) if path.suffix.lower() == ".csv" else _filas_xlsx(path)
+    filas = _lectura_segura(path, _filas_csv if path.suffix.lower() == ".csv" else _filas_xlsx)
     if not filas:
         raise PedidosError(f"El archivo {path.name} está vacío.")
     pos = _mapear(filas[0])
@@ -273,7 +299,7 @@ def _leer_sql(avisos):
 # ------------------------------------------------------------------ complemento: listado de artículos pedidos
 def leer_listado(path):
     """{'ped_dev': {interno: número}, 'linea': {(interno, código): (línea, detalle)}, 'linea_codigo': {código: (línea, detalle)}}."""
-    filas = _filas_csv(path) if path.suffix.lower() == ".csv" else _filas_xlsx_listado(path)
+    filas = _lectura_segura(path, _filas_csv if path.suffix.lower() == ".csv" else _filas_xlsx_listado)
     if not filas:
         return {"ped_dev": {}, "linea": {}, "linea_codigo": {}}
     nombres = [_norm(h) for h in filas[0]]

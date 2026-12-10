@@ -359,6 +359,8 @@ def preview(user, params):
 
 def create_order(user, typ, params):
     require(user, "create")
+    if not isinstance(params, dict):
+        raise ValueError("Los datos del pedido tienen que venir como un objeto.")
     if typ == "reemplazos":
         return _create_reemplazos(user, params)
     if typ != "codigo":
@@ -878,6 +880,8 @@ def codif_generar(user, familia, valores):
     """Arma el codigo con la regla de la familia. En transformadores, si no viene el N.º cronologico, lo calcula
     con los codigos que ya existen (planillas + catalogo). Avisa si el codigo ya existe."""
     require(user, "view")
+    if valores is not None and not isinstance(valores, dict):
+        raise ValueError("Los valores del código tienen que venir como un objeto.")
     valores = dict(valores or {})
     conocidos = None
     if str(familia).upper() == "TRAFO" and not valores.get("crono"):
