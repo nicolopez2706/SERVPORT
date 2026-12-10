@@ -194,7 +194,7 @@ def _area_ok(g, tipo):
 
 def _gestiona_fijas(con, u, gid):
     """Las tareas fijas de un grupo las cargan y cambian sus miembros, Gerencia y Sistemas."""
-    if C.es_admin(u) or C._miembro(con, gid, u["email"]):
+    if C.es_admin(u) or C._supervisa(con, u, gid) or C._miembro(con, gid, u["email"]):
         return
     raise PermissionDenied("Solo los miembros del grupo, Gerencia o Sistemas pueden cambiar sus tareas fijas.")
 
@@ -418,8 +418,8 @@ def ver_mes(u, gid, mes=None):
                 "proyecto_id": p["id"] if p else None, "proyecto_estado": p["estado"] if p else None,
                 "tareas": tareas, "segundos": seg, "avance": _avance(con, p["id"]) if p else None, "meses": meses,
                 "fijas": listar_fijas(con, gid, "mensual", nombres), "miembros": miembros, "soy_miembro": es_miembro,
-                "puede_cargar": not g["archivado"] and (es_miembro or C.es_admin(u)) and (mes >= actual or p is not None),
-                "puede_repetir": not g["archivado"] and (es_miembro or C.es_admin(u)) and mes >= actual,
+                "puede_cargar": not g["archivado"] and (es_miembro or C.es_admin(u) or C._supervisa(con, u, gid)) and (mes >= actual or p is not None),
+                "puede_repetir": not g["archivado"] and (es_miembro or C.es_admin(u) or C._supervisa(con, u, gid)) and mes >= actual,
                 "admin": C.es_admin(u)}
     finally:
         con.close()

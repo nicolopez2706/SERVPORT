@@ -194,7 +194,7 @@ def _miembro(con, gid, email):
 
 def _ver_grupo(con, u, gid):
     """Puede ver/usar el grupo: Gerencia/Sistemas, o un miembro del área del grupo."""
-    if es_admin(u):
+    if es_admin(u) or _supervisa(con, u, gid):
         return
     if _miembro(con, gid, u["email"]) and _grupo(con, gid)["area"] == area_usuario(u):
         return
@@ -202,17 +202,17 @@ def _ver_grupo(con, u, gid):
 
 
 def es_supervisor(con, u):
-    """Supervisor de Ingeniería: una persona del área a la que Gerencia/Sistemas le tildó la casilla. Ve todos los grupos y pedidos
-    de Ingeniería para MIRAR (no cronometra, edita ni cambia miembros en los grupos donde no es miembro)."""
+    """Supervisor de Ingeniería: una persona del área a la que Gerencia/Sistemas le tildó la casilla. En los grupos de Ingeniería puede
+    ver y modificar todo (grupo, miembros, pedidos, equipos, tareas), sea o no miembro, igual que Gerencia y Sistemas. No nombra líderes,
+    no corrige tiempos de otros, no carga valores hora ni ve la auditoría general."""
     return (bool(u) and not es_admin(u) and area_de(u["role"]) == "ingenieria"
             and con.execute("SELECT 1 FROM cr_supervisores WHERE email=?", (u["email"],)).fetchone() is not None)
 
 
-def _ver_grupo_lectura(con, u, gid):
-    """Para pantallas de solo lectura (grupo, proyecto, tarea): además de los miembros, deja pasar al supervisor de Ingeniería."""
-    if es_supervisor(con, u) and _grupo(con, gid)["area"] == "ingenieria":
-        return
-    _ver_grupo(con, u, gid)
+def _supervisa(con, u, gid):
+    """¿Es supervisor y el grupo es de Ingeniería?"""
+    g = con.execute("SELECT area FROM cr_grupos WHERE id=?", (gid,)).fetchone()
+    return bool(g and g["area"] == "ingenieria" and es_supervisor(con, u))
 
 
 def _es_lider(con, gid, email):
@@ -222,9 +222,9 @@ def _es_lider(con, gid, email):
 
 def _gestiona_grupo(con, u, gid):
     """Puede sumar o quitar colaboradores: Gerencia/Sistemas o un líder del grupo."""
-    if es_admin(u) or _es_lider(con, gid, u["email"]):
+    if es_admin(u) or _supervisa(con, u, gid) or _es_lider(con, gid, u["email"]):
         return
-    raise PermissionDenied("Solo Gerencia, Sistemas o un líder del grupo pueden cambiar sus miembros.")
+    raise PermissionDenied("Solo Gerencia, Sistemas, un supervisor o un líder del grupo pueden cambiar sus miembros.")
 
 
 def _grupos_de(con, u):
@@ -491,8 +491,8 @@ def editar_grupo(u, gid, datos):
     con = connect()
     try:
         g = _grupo(con, gid)
-        if not (es_admin(u) or _es_lider(con, gid, u["email"])):
-            raise PermissionDenied("Solo Gerencia, Sistemas o un líder del grupo pueden editarlo o archivarlo.")
+        if not (es_admin(u) or _supervisa(con, u, gid) or _es_lider(con, gid, u["email"])):
+            raise PermissionDenied("Solo Gerencia, Sistemas, un supervisor o un líder del grupo pueden editarlo o archivarlo.")
         antes, despues = {}, {}
         if "nombre" in datos:
             n = _txt(datos["nombre"], "el nombre del grupo", 80, True)
@@ -528,7 +528,7 @@ def obtener_grupo(u, gid):
     con = connect()
     try:
         g = _grupo(con, gid)
-        _ver_grupo_lectura(con, u, gid)
+        _ver_grupo(con, u, gid)
         nombres = _nombres(con)
         roles = {r["email"]: r["role"] for r in con.execute("SELECT email, role FROM users")}
         seg_por = {}
@@ -557,9 +557,10 @@ def obtener_grupo(u, gid):
                 "miembros": miembros, "proyectos": proyectos,
                 "fijas_proyecto": [] if adm else F.listar_fijas(con, gid, "proyecto", nombres),
                 "mensuales": len(F.listar_fijas(con, gid, "mensual", nombres)) if adm else 0, "mes": mes[0] if mes else None,
-                "puede_fijas": es_admin(u) or bool(_miembro(con, gid, u["email"])),
-                "puede_gestionar": es_admin(u) or _es_lider(con, gid, u["email"]),
-                "puede_editar": es_admin(u) or _es_lider(con, gid, u["email"]), "admin": es_admin(u)}
+                "puede_fijas": es_admin(u) or _supervisa(con, u, gid) or bool(_miembro(con, gid, u["email"])),
+                "puede_gestionar": es_admin(u) or _supervisa(con, u, gid) or _es_lider(con, gid, u["email"]),
+                "puede_editar": es_admin(u) or _supervisa(con, u, gid) or _es_lider(con, gid, u["email"]), "admin": es_admin(u),
+                "supervisor": _supervisa(con, u, gid)}
     finally:
         con.close()
 
@@ -681,7 +682,7 @@ def obtener_proyecto(u, pid):
     con = connect()
     try:
         p = _proyecto(con, pid)
-        _ver_grupo_lectura(con, u, p["grupo_id"])
+        _ver_grupo(con, u, p["grupo_id"])
         g = _grupo(con, p["grupo_id"])
         nombres = _nombres(con)
         tareas = [_tarea_corta(con, t, nombres, u["email"]) for t in con.execute(
@@ -813,7 +814,7 @@ def obtener_tarea(u, tid):
     con = connect()
     try:
         t = _tarea(con, tid)
-        _ver_grupo_lectura(con, u, t["grupo_id"])
+        _ver_grupo(con, u, t["grupo_id"])
         nombres = _nombres(con)
         d = _tarea_corta(con, t, nombres, u["email"])
         g = _grupo(con, t["grupo_id"])
@@ -851,7 +852,7 @@ def obtener_tarea(u, tid):
 
 
 def _puede_derivar(con, u, t):
-    if es_admin(u) or _es_lider(con, t["grupo_id"], u["email"]):
+    if es_admin(u) or _supervisa(con, u, t["grupo_id"]) or _es_lider(con, t["grupo_id"], u["email"]):
         return True
     if not _miembro(con, t["grupo_id"], u["email"]):
         return False

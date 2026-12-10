@@ -48,6 +48,12 @@ el área al crearlo. Los grupos que ya existían antes de este cambio quedaron c
 
 Las áreas **Administración** y **Colaborador** entran solo a Cronos: no ven el módulo de códigos ni la documentación.
 
+**Supervisor de Ingeniería.** En «Equipo y valores hora», Gerencia o Sistemas tilda la casilla *Supervisor* a una persona de Ingeniería. En los
+grupos de Ingeniería esa persona ve y modifica todo (grupo, miembros, pedidos, equipos, tareas, tareas fijas, derivaciones) sea o no miembro,
+igual que Gerencia y Sistemas. Lo que **no** tiene: nombrar líderes, corregir tiempos de otros, valor hora y tarifas, informes de todos, la auditoría
+general ni tildar supervisores; y para **cronometrar** hay que ser miembro del grupo (también Gerencia y Sistemas). No ve los grupos de Administración.
+Cada tildado queda en la auditoría.
+
 ## Tareas del mes (tareas que se repiten todos los meses)
 
 > Relevamiento de las tareas reales de Administración (grupos propuestos, catálogo por mes, calendario anual y lo que el portal cubre o no): [CRONOS_ADMINISTRACION.md](CRONOS_ADMINISTRACION.md).
@@ -135,6 +141,12 @@ Pantalla `/reloj` del portal (y programa de Windows en la carpeta `reloj/`): una
 que muestra el pedido › equipo › tarea en curso y el tiempo. Pausar/iniciar (barra espaciadora), elegir otra tarea y ver el total de hoy.
 Se puede **achicar** a solo los números en una esquina (sin irse), con ícono de bandeja que cambia de color, atajos Ctrl+Alt+P / Ctrl+Alt+M y avisos de Windows.
 Si el portal no responde pasa a gris «Sin conexión» y deja de contar (no inventa tiempo). Ver `reloj/README.md`.
+
+**Reloj flotante sin instalar nada.** En Chrome o Edge, el botón *Reloj flotante* de la barra del portal abre el mismo display (rojo sobre negro) como ventana
+chica **siempre encima de las demás** (imagen en imagen del navegador). La primera vez se toca el botón (el navegador exige un clic); queda activado y se
+vuelve a abrir solo al iniciar un cronómetro. La X de la ventanita lo desactiva. Se pausa o sigue con el botón de la ventanita. Límite del navegador: tiene que
+seguir abierta una pestaña del portal; si se cierra el navegador, la ventanita se cierra (el cronómetro sigue corriendo en el servidor). Para un reloj que
+sobreviva al navegador y arranque con Windows hace falta el programa de escritorio.
 
 ## Estados
 

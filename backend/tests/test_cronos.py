@@ -277,7 +277,7 @@ def test_n8n_no_aparece_en_cronos(cr):
 
 
 # ------------------------------------------------------------------ supervisor de Ingeniería
-def test_supervisor_ve_todos_los_pedidos_de_ingenieria_solo_para_mirar(cr):
+def test_supervisor_ve_y_modifica_todo_lo_de_ingenieria(cr):
     u, gid, pid, t1, t2 = cr
     ab = u["ab@x"]                                            # Abastecimiento: del área Ingeniería, pero NO es miembro del grupo
     assert cronos.listar_grupos(ab) == []
@@ -293,16 +293,32 @@ def test_supervisor_ve_todos_los_pedidos_de_ingenieria_solo_para_mirar(cr):
     assert cronos.obtener_grupo(ab, gid)["proyectos"][0]["id"] == pid
     assert {t["id"] for t in cronos.obtener_proyecto(ab, pid)["tareas"]} == {t1, t2}
     d = cronos.obtener_tarea(ab, t1)
-    assert d["puede_cronometrar"] is False and d["puede_derivar"] is False
+    assert d["puede_cronometrar"] is False and d["puede_derivar"] is True      # modifica, pero no cronometra donde no es miembro
     assert cronos.resumen(ab)["grupos"] == 1
 
-    # mirar sí; cambiar nada: no es miembro
-    for fn in (lambda: cronos.crear_proyecto(ab, gid, "Otro"), lambda: cronos.crear_tarea(ab, pid, "Nueva"),
-               lambda: cronos.iniciar(ab, t2), lambda: cronos.editar_proyecto(ab, pid, {"nombre": "X"}),
-               lambda: cronos.editar_tarea(ab, t1, {"titulo": "X"}), lambda: cronos.agregar_miembro(ab, gid, "col2@x"),
-               lambda: cronos.derivar(ab, t1, "col2@x"), lambda: cronos.cargar_registro(ab, t1, "2026-12-01T09:00", "2026-12-01T10:00", motivo="prueba de permisos")):
-        with pytest.raises(PermissionDenied):
-            fn()
+    # puede modificar todo lo del grupo aunque no sea miembro, igual que Gerencia y Sistemas
+    p2 = cronos.crear_proyecto(ab, gid, "Pedido nuevo del supervisor")
+    t3 = cronos.crear_tarea(ab, p2["id"], "Tarea nueva", responsable="col@x")
+    cronos.editar_proyecto(ab, pid, {"nombre": "Tablero 400A (revisado)"})
+    cronos.editar_tarea(ab, t1, {"prioridad": "urgente"})
+    cronos.derivar(ab, t1, "col2@x")
+    cronos.editar_grupo(ab, gid, {"descripcion": "Equipo de desarrollo y diseño"})
+    cronos.agregar_miembro(ab, gid, "sis@x")                       # sumar o sacar gente del grupo
+    cronos.quitar_miembro(ab, gid, "sis@x")
+    g = cronos.obtener_grupo(ab, gid)
+    assert g["puede_gestionar"] and g["puede_editar"] and g["supervisor"]
+    assert cronos.obtener_proyecto(ab, pid)["nombre"] == "Tablero 400A (revisado)" and t3["id"]
+    # lo que NO cambia: no nombra líderes, no corrige tiempos, no cronometra donde no es miembro, no toca valores ni la pantalla de equipo
+    with pytest.raises(PermissionDenied):
+        cronos.agregar_miembro(ab, gid, "col2@x", lider=True)
+    with pytest.raises(ValueError):                                # para cronometrar hay que ser miembro, también Gerencia y Sistemas
+        cronos.iniciar(ab, t2)
+    with pytest.raises(PermissionDenied):
+        cronos.cargar_registro(ab, t1, "2026-12-01T09:00", "2026-12-01T10:00", motivo="prueba de permisos")
+    with pytest.raises(PermissionDenied):
+        cronos.dar_supervisor(ab, "col@x")
+    with pytest.raises(PermissionDenied):
+        cronos.equipo(ab)
 
     # lo tilda y destilda solo Gerencia/Sistemas; al sacarlo vuelve a no ver nada
     cronos.dar_supervisor(u["sis@x"], "ab@x", False)
@@ -343,6 +359,8 @@ def test_supervisor_no_ve_grupos_de_administracion_ni_de_otra_area(cr):
     cronos.dar_supervisor(u["sis@x"], "ab@x")
     with pytest.raises(PermissionDenied):
         cronos.obtener_grupo(u["ab@x"], ga["id"])
+    with pytest.raises(PermissionDenied):
+        cronos.editar_grupo(u["ab@x"], ga["id"], {"descripcion": "x"})
     assert ga["id"] not in [g["id"] for g in cronos.listar_grupos(u["ab@x"])]
 
 

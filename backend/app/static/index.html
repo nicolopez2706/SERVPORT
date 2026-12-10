@@ -737,11 +737,94 @@ async function crRefresh() {
   if (!can('crono')) { S.cr = null; return; }
   try { S.cr = await api('GET', '/api/crono/resumen'); S.mon = S.cr.moneda; } catch (e) { S.cr = null; }
 }
-function crPillHtml() {
+/* ---------- Reloj flotante: sin instalar nada. Una ventanita siempre encima de las demás (imagen en imagen del navegador) ---------- */
+/* Es un reloj tipo display (rojo sobre negro) dibujado en un lienzo que el navegador muestra como ventana flotante. Funciona en Chrome y Edge
+   mientras el portal siga abierto en una pestaña (aunque esté tapada). Para un reloj que sobreviva al navegador está el programa de escritorio. */
+const Flot = {
+  v: null, c: null, g: null, datos: null, leidoEn: 0, pinta: null, sondea: null, ocupado: false,
+  W: 480, H: 168,
+  soporta() { return !!(document.pictureInPictureEnabled && window.HTMLCanvasElement && HTMLCanvasElement.prototype.captureStream && 'requestPictureInPicture' in HTMLVideoElement.prototype); },
+  quiere() { try { return localStorage.getItem('sv_flot') === '1'; } catch (e) { return false; } },
+  recordar(v) { try { localStorage.setItem('sv_flot', v ? '1' : '0'); } catch (e) { /* sin almacenamiento: queda solo para esta vez */ } },
+  activo() { return !!(this.v && document.pictureInPictureElement === this.v); },
+  async abrir() {
+    if (this.activo()) return;
+    if (!this.soporta()) throw new Error('Este navegador no permite el reloj flotante. Probá con Chrome o Edge.');
+    if (!this.c) {
+      this.c = document.createElement('canvas'); this.c.width = this.W; this.c.height = this.H; this.g = this.c.getContext('2d');
+      this.v = document.createElement('video'); this.v.muted = true; this.v.playsInline = true; this.v.setAttribute('aria-hidden', 'true');
+      this.v.style.cssText = 'position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:.01;pointer-events:none';
+      document.body.appendChild(this.v);
+      this.v.srcObject = this.c.captureStream(2);
+      this.v.addEventListener('leavepictureinpicture', () => { this.parar(); this.recordar(false); this.marcar(); });
+      this.v.addEventListener('pause', () => { if (this.activo()) this.v.play().catch(() => {}); });      // el video del lienzo no se pausa: lo que se pausa es el cronómetro
+      if (navigator.mediaSession) {
+        const ms = navigator.mediaSession;
+        try { ms.metadata = new MediaMetadata({ title: 'Cronos', artist: 'SERVELEC' }); } catch (e) { /* sin metadatos */ }
+        try { ms.setActionHandler('pause', () => this.accion(false)); ms.setActionHandler('play', () => this.accion(true)); } catch (e) { /* el navegador no los admite */ }
+      }
+    }
+    this.pintar();
+    await this.v.play();
+    await this.v.requestPictureInPicture();
+    this.leer();
+    clearInterval(this.pinta); clearInterval(this.sondea);
+    this.pinta = setInterval(() => this.pintar(), 1000);
+    this.sondea = setInterval(() => this.leer(), 5000);
+    this.recordar(true); this.marcar();
+  },
+  parar() { clearInterval(this.pinta); clearInterval(this.sondea); this.pinta = this.sondea = null; },
+  async cerrar() { this.parar(); this.recordar(false); if (document.pictureInPictureElement) { try { await document.exitPictureInPicture(); } catch (e) { /* ya estaba cerrada */ } } this.marcar(); },
+  marcar() { const el = $('#crpill'); if (el && typeof crPillHtml === 'function') el.innerHTML = crPillHtml(); },
+  async alternar() {
+    if (this.activo()) { await this.cerrar(); return toast('Reloj flotante cerrado'); }
+    await this.abrir();
+    toast('Reloj flotante abierto. Se vuelve a abrir solo cuando iniciás un cronómetro; para dejarlo de usar, cerralo con la X de la ventanita.');
+  },
+  async leer() {
+    if (this.ocupado || !S.token) return; this.ocupado = true;
+    try {
+      const d = await api('GET', '/api/crono/reloj'); this.datos = d; this.leidoEn = Date.now();
+      if (d.corriendo) { try { localStorage.setItem('rj_ultima', String(d.corriendo.tarea_id)); } catch (e) { /* nada */ } }
+    } catch (e) { /* sin conexión: el reloj pasa solo a «Sin conexión» a los 20 segundos */ }
+    this.ocupado = false; this.pintar();
+  },
+  async accion(iniciar) {
+    try {
+      if (!iniciar) await api('POST', '/api/crono/pausar');
+      else { let id = null; try { id = localStorage.getItem('rj_ultima'); } catch (e) { /* nada */ } if (id) await api('POST', `/api/crono/tareas/${id}/iniciar`); }
+    } catch (e) { /* se ve en el portal: el reloj sigue mostrando lo que dice el servidor */ }
+    await this.leer(); if (typeof crRefresh === 'function') { await crRefresh(); this.marcar(); }
+  },
+  corto(t, max) { const g = this.g; if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; },
+  pintar() {
+    const g = this.g; if (!g) return;
+    const W = this.W, H = this.H, d = this.datos, c = d && d.corriendo, sin = !d || Date.now() - this.leidoEn > 20000;
+    g.fillStyle = '#0b0b0d'; g.fillRect(0, 0, W, H);
+    const color = sin ? '#6b7280' : (c ? (c.largo ? '#ff9f0a' : '#ff3b30') : '#f5a524');
+    const seg = c ? c.segundos + (Date.now() - this.leidoEn) / 1000 : (d ? d.totales.hoy : 0);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = color; g.font = 'bold 92px "Courier New", Consolas, monospace';
+    g.fillText(sin ? '--:--:--' : hms(seg), W / 2, 62);
+    g.font = '600 17px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#9ca3af';
+    g.fillText(this.corto(sin ? 'Sin conexión con el portal' : (c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : 'Sin cronómetro · total de hoy'), W - 28), W / 2, 124);
+    g.font = '700 24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#f9fafb';
+    g.fillText(this.corto(sin ? 'Reintentando…' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : 'Pausado'), W - 28), W / 2, 150);
+    g.fillStyle = color; g.beginPath(); g.arc(18, 18, 6, 0, 7); g.fill();
+    if (navigator.mediaSession) { try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* nada */ } }
+  },
+};
+
+function crPillBase() {
   if (!S.cr) return '';
   const r = S.cr.corriendo;
   if (!r) return `<a class="btn sm" href="#/cr-tablero" title="No tenés ningún cronómetro corriendo">${ic('timer', 'sm')}<span class="hide-s"> Sin cronómetro</span></a>`;
   return `<span class="runpill${r.largo ? ' long' : ''}"><span class="dot"></span><a href="#/cr-tarea/${r.tarea_id}" title="${esc(r.proyecto)}${r.equipo ? ' › ' + esc(r.equipo) : ''} › ${esc(r.tarea)}">${r.equipo ? esc(r.equipo) + ' › ' : ''}${esc(r.tarea)}</a>${live(r.segundos)}<button class="btn sm" data-act="crpause" title="Pausar">${ic('pause', 'sm')}</button></span>`;
+}
+function crPillHtml() {
+  if (!S.cr) return '';
+  const fl = Flot.soporta() ? `<button class="btn sm${Flot.activo() ? ' playing' : ''}" data-act="crflot" title="${Flot.activo() ? 'Cerrar el reloj flotante' : 'Un reloj siempre visible, encima de las demás ventanas'}">${ic('clock', 'sm')}<span class="hide-s"> Reloj flotante</span></button>` : '';
+  return crPillBase() + fl;
 }
 function crPlay(t, canRun = true) {
   const run = S.cr && S.cr.corriendo && S.cr.corriendo.tarea_id === t.id;
@@ -1059,8 +1142,8 @@ V['cr-informes'] = async (arg, q) => {
 V['cr-equipo'] = async () => {
   const r = await api('GET', '/api/crono/equipo');
   S.mon = r.moneda;
-  let h = head('cr-equipo', 'Equipo y valores hora', `Todas las personas que pueden registrar tiempos.${r.valores ? ' El valor hora se usa para calcular la remuneración y, si el proyecto no tiene tarifa propia, la facturación. Se guarda la historia: un aumento rige desde la fecha que elijas y no cambia lo ya trabajado.' : ''} Desde acá también das o sacás el permiso para que alguien corrija sus propios tiempos, y tildás «Supervisor» a quien de Ingeniería tenga que ver todos los pedidos (solo para mirar).`);
-  h += `<div class="panel" style="overflow:auto"><table><thead><tr><th>Persona</th><th>Grupos</th>${r.valores ? '<th>Valor hora</th>' : ''}<th>Corregir sus tiempos</th><th>Supervisor</th><th>Ahora</th><th></th></tr></thead><tbody>${r.personas.map((p) => `<tr><td><div class="tcell">${avatar(p.nombre, 'sm')}<div><b>${esc(p.nombre)}</b><div class="muted small">${esc(p.area)}</div></div></div></td><td class="small">${p.grupos.length ? esc(p.grupos.join(', ')) : '<span class="muted">Sin grupo</span>'}</td>${r.valores ? `<td class="small">${p.valor_hora != null ? `<b>${fmoney(p.valor_hora)}</b>` : '<span class="muted">Sin cargar</span>'}${p.proximo_valor ? `<div class="muted">${fmoney(p.proximo_valor.valor)} desde ${fday(p.proximo_valor.desde)}</div>` : ''}</td>` : ''}<td class="small">${p.permiso ? `<span class="pill p-ok">Sí${p.permiso.hasta ? ' hasta ' + fday(p.permiso.hasta) : ''}</span>` : '<span class="muted">No</span>'}</td><td class="small">${p.puede_ser_supervisor ? `<label class="small" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-act="crsup" data-email="${esc(p.email)}" aria-label="Supervisor: ${esc(p.nombre)}" ${p.supervisor ? 'checked' : ''}> ${p.supervisor ? 'Ve todos los pedidos' : ''}</label>` : '<span class="muted" title="Gerencia y Sistemas ya ven todo; Administración tiene sus propios grupos">—</span>'}</td><td class="small">${p.corriendo ? `<span style="color:var(--green)"><span class="dot" style="display:inline-block;margin-right:5px"></span>${esc(p.corriendo.tarea)}</span> ${live(p.corriendo.segundos)}` : '<span class="muted">—</span>'}</td>
+  let h = head('cr-equipo', 'Equipo y valores hora', `Todas las personas que pueden registrar tiempos.${r.valores ? ' El valor hora se usa para calcular la remuneración y, si el proyecto no tiene tarifa propia, la facturación. Se guarda la historia: un aumento rige desde la fecha que elijas y no cambia lo ya trabajado.' : ''} Desde acá también das o sacás el permiso para que alguien corrija sus propios tiempos, y tildás «Supervisor» a quien de Ingeniería tenga que ver y modificar todos los pedidos y grupos del área, aunque no sea miembro (como Gerencia y Sistemas, pero sin corregir tiempos ni cargar valores hora).`);
+  h += `<div class="panel" style="overflow:auto"><table><thead><tr><th>Persona</th><th>Grupos</th>${r.valores ? '<th>Valor hora</th>' : ''}<th>Corregir sus tiempos</th><th>Supervisor</th><th>Ahora</th><th></th></tr></thead><tbody>${r.personas.map((p) => `<tr><td><div class="tcell">${avatar(p.nombre, 'sm')}<div><b>${esc(p.nombre)}</b><div class="muted small">${esc(p.area)}</div></div></div></td><td class="small">${p.grupos.length ? esc(p.grupos.join(', ')) : '<span class="muted">Sin grupo</span>'}</td>${r.valores ? `<td class="small">${p.valor_hora != null ? `<b>${fmoney(p.valor_hora)}</b>` : '<span class="muted">Sin cargar</span>'}${p.proximo_valor ? `<div class="muted">${fmoney(p.proximo_valor.valor)} desde ${fday(p.proximo_valor.desde)}</div>` : ''}</td>` : ''}<td class="small">${p.permiso ? `<span class="pill p-ok">Sí${p.permiso.hasta ? ' hasta ' + fday(p.permiso.hasta) : ''}</span>` : '<span class="muted">No</span>'}</td><td class="small">${p.puede_ser_supervisor ? `<label class="small" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-act="crsup" data-email="${esc(p.email)}" aria-label="Supervisor: ${esc(p.nombre)}" ${p.supervisor ? 'checked' : ''}> ${p.supervisor ? 'Ve y modifica todo' : ''}</label>` : '<span class="muted" title="Gerencia y Sistemas ya ven todo; Administración tiene sus propios grupos">—</span>'}</td><td class="small">${p.corriendo ? `<span style="color:var(--green)"><span class="dot" style="display:inline-block;margin-right:5px"></span>${esc(p.corriendo.tarea)}</span> ${live(p.corriendo.segundos)}` : '<span class="muted">—</span>'}</td>
   <td class="tbtn">${r.valores ? `<button class="btn sm" data-act="crvalue" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}">${ic('dollar', 'sm')} Valor hora</button> ` : ''}<button class="btn sm" data-act="crperm" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}" data-has="${p.permiso ? 1 : 0}">${ic('key', 'sm')} Permiso</button>${p.corriendo && p.email !== S.user.email ? ` <button class="btn sm" data-act="crstop" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}">${ic('pause', 'sm')} Pausar</button>` : ''}</td></tr>`).join('')}</tbody></table>${r.personas.length ? '' : '<p class="empty">No hay personas.</p>'}</div>
   <p class="muted small">Para sumar personas, Sistemas las da de alta en <a href="#/usuarios">Usuarios</a> (las áreas «Administración» y «Colaborador» entran solo a Cronos) y después se las suma a un grupo.</p>`;
   return h;
@@ -1147,7 +1230,8 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act^="cr"]'); if (!t || t.disabled) return;
   const a = t.dataset.act, id = t.dataset.id;
   guard(async () => {
-    if (a === 'crstart') { t.disabled = true; const r = await api('POST', `/api/crono/tareas/${id}/iniciar`); return crReload(r.pausada ? `Cronómetro iniciado. Se pausó «${r.pausada.tarea}».` : r.ya_corria ? 'Ya estaba corriendo' : 'Cronómetro iniciado'); }
+    if (a === 'crflot') return Flot.alternar();
+    if (a === 'crstart') { t.disabled = true; const r = await api('POST', `/api/crono/tareas/${id}/iniciar`); if (Flot.quiere() && Flot.soporta() && !Flot.activo()) Flot.abrir().catch(() => {}); return crReload(r.pausada ? `Cronómetro iniciado. Se pausó «${r.pausada.tarea}».` : r.ya_corria ? 'Ya estaba corriendo' : 'Cronómetro iniciado'); }
     if (a === 'crpause') { t.disabled = true; const r = await api('POST', '/api/crono/pausar'); return crReload(`Pausado: ${fdur(r.segundos)} en esta sesión`); }
     if (a === 'crnewgroup') { const mia = crAreaMia(); const areaF = mia ? `<p class="muted small" style="margin-top:0">Va a ser un grupo de <b>${esc(CR_AREA[mia])}</b>${mia === 'administracion' ? ': con tareas del mes (las que se repiten todos los meses y las eventuales)' : ': con proyectos, y tareas fijas que se cargan solas en cada proyecto nuevo'}. Quedás como líder.</p>` : `<div class="f"><label>Área del grupo</label>${[['ingenieria', 'Ingeniería', 'Proyectos; cada proyecto nuevo trae las tareas fijas del grupo.'], ['administracion', 'Administración', 'Tareas del mes: las que se repiten todos los meses y las eventuales.']].map(([k, n, d], i) => `<label class="small" style="display:flex;gap:10px;align-items:flex-start;margin:6px 0;font-weight:400"><input type="radio" name="area" value="${k}" ${i ? '' : 'checked'} style="margin:3px 0 0"><span><b>${n}</b> · ${d}</span></label>`).join('')}<div class="hint">Cada persona ve solo los grupos de su área.</div></div>`;
       return modal(`${h2i('users', 'Nuevo grupo de trabajo')}<form data-form="crgrupo">${areaF}${fld('gn', 'Nombre', `<input id="gn" name="nombre" required maxlength="80" placeholder="${mia === 'administracion' ? 'Ej.: Cobranzas' : 'Ej.: Ingeniería de producto'}">`)}${fld('gd', 'Descripción (opcional)', '<textarea id="gd" name="descripcion" maxlength="500"></textarea>')}${mActs('Crear grupo')}</form>`); }
