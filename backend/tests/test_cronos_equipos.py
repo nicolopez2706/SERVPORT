@@ -610,4 +610,7 @@ def test_pantalla_del_reloj_de_escritorio_existe_y_usa_las_rutas_del_cronometro(
     patrones = {m for _, m, _ in router.ROUTES} if hasattr(router, "ROUTES") else set()
     if patrones:
         assert r"/api/crono/resumen" in patrones and r"/api/crono/pausar" in patrones
+    for clave in ("pintarMini", "relojEscritorio", "ponerModo", "alternar"):          # modo chico y puente con el programa de escritorio
+        assert clave in html
+    assert "contextBridge" in (Path(__file__).resolve().parent.parent.parent / "reloj" / "preload.js").read_text(encoding="utf-8")
     assert '@app.get("/reloj")' in (Path(__file__).resolve().parent.parent / "app" / "main.py").read_text(encoding="utf-8")

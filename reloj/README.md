@@ -1,8 +1,16 @@
 # Reloj de Cronos (escritorio)
 
 Ventana chica, sin marco, **siempre encima** de las demás, con dígitos tipo display (rojo sobre negro) que muestra el pedido › equipo › tarea
-que se está cronometrando y el tiempo corrido. Pausar/iniciar con el botón o con la barra espaciadora. Ícono junto al reloj de Windows
-(clic derecho: siempre encima, abrir el portal, empezar con Windows, salir). Arranca con la PC. Una sola copia por usuario.
+que se está cronometrando y el tiempo corrido. Pausar/iniciar con el botón o con la barra espaciadora. Arranca con la PC. Una sola copia por usuario.
+
+**Achicar (▁ o Ctrl+Alt+M):** no se va: queda solo con los números, chicos, en la misma esquina de la pantalla (se arrastra a otra y recuerda el lugar).
+⤢ o Ctrl+Alt+M la vuelve a agrandar. Al pasar el mouse por encima dice la tarea.
+
+**Integración con Windows**
+- Ícono junto al reloj de Windows: cambia de color (rojo corriendo, ámbar pausado, gris sin conexión) y al pasar el mouse dice el tiempo y la tarea. Clic: trae el reloj; clic derecho: menú.
+- Atajos que andan con cualquier otra ventana al frente: **Ctrl+Alt+P** pausa o sigue con la última tarea; **Ctrl+Alt+M** achica o agranda.
+- Avisos de Windows: «¿Se olvidó el cronómetro?» (pasa el límite de horas del portal) y «Tu cronómetro sigue corriendo» al desbloquear la PC o volver de suspensión. Nunca pausa solo.
+- Siempre encima (se puede apagar), empezar con Windows, abrir el portal en el navegador, y recuerda tamaño, lugar y modo.
 
 La pantalla es `GET /reloj` del portal (`backend/app/static/reloj.html`); este programa solo la muestra. No guarda nada propio:
 usa el mismo correo y clave del portal. Si el portal no contesta no inventa tiempo: pasa a gris «Sin conexión».

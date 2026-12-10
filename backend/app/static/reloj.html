@@ -35,6 +35,17 @@
   .centro h1 { font-size: clamp(16px, 6vmin, 22px); letter-spacing: .1em; } .centro p { color: var(--tenue); font-size: clamp(11px, 3.6vmin, 14px); }
   .centro input { width: min(100%, 300px); font: inherit; padding: .55em .7em; border-radius: 6px; border: 1px solid #3a3531; background: #121010; color: var(--texto); }
   .error { color: #ff8a80; min-height: 1.2em; }
+  .top .der { display: flex; align-items: center; gap: 2vw; }
+  button.ic { padding: .1em .55em; line-height: 1.3; font-size: clamp(11px, 4vmin, 16px); background: transparent; border-color: #3a3531; color: var(--tenue); letter-spacing: 0; }
+  button.ic:hover { color: var(--texto); background: #17140f; }
+  /* modo mini: solo los números, chicos, en una esquina de la pantalla */
+  body.mini #app { padding: 0; gap: 0; box-shadow: inset 0 0 0 1px #2e2926; }
+  .mi { height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 9px; }
+  .mi .digitos { flex: 1; min-width: 0; height: 100%; padding: 8px 0; }
+  .mi .digitos svg { max-height: none; height: 100%; filter: drop-shadow(0 0 3px rgba(255, 59, 47, .5)); }
+  .mi .pausa svg, .mi .digitos.pausa svg { filter: none; }
+  .mi button { padding: 0 .4em; line-height: 1.5; font-size: 13px; background: transparent; color: var(--tenue); border-color: transparent; }
+  .mi button:hover { color: var(--texto); border-color: #3a3531; }
   @keyframes dospuntos { 50% { opacity: .15; } } @keyframes parpadeo { 50% { opacity: .55; } }
 </style>
 </head>
@@ -44,7 +55,8 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const R = { token: localStorage.getItem('sv_token'), datos: null, leidoEn: 0, error: null, nombre: '', ocupado: false };
+const puente = window.relojEscritorio || null;   // lo agrega el programa de escritorio; en un navegador común no existe
+const R = { mini: false, token: localStorage.getItem('sv_token'), datos: null, leidoEn: 0, error: null, nombre: '', ocupado: false };
 const SONDEO_MS = 10000;            // cada cuánto le pregunta al portal
 const MAX_SIN_RESPUESTA_MS = 45000; // si el portal no contesta en este tiempo, deja de contar: no se inventa tiempo
 
@@ -124,10 +136,11 @@ function segundosCorriendo() {
   return c.segundos + (Date.now() - R.leidoEn) / 1000;
 }
 function pintar() {
-  if (!R.token) return pantallaIngreso();
+  if (!R.token) { if (R.mini) ponerModo(false); return pantallaIngreso(); }
   if (!R.datos) { $('#app').innerHTML = `<div class="centro"><h1>SERVELEC · RELOJ</h1><p>${esc(R.error || 'Conectando con el portal…')}</p></div>`; return; }
   const d = R.datos, c = d.corriendo;
   const sinRespuesta = Date.now() - R.leidoEn > MAX_SIN_RESPUESTA_MS;
+  if (R.mini) return pintarMini(d, c, sinRespuesta);
   let modo = c ? 'corre' : 'pausa', etiqueta = c ? 'En curso' : 'Pausado', seg = c ? segundosCorriendo() : d.totales.hoy;
   if (sinRespuesta) { modo = 'off'; etiqueta = 'Sin conexión'; seg = NaN; }
   else if (c && c.largo) etiqueta = `¿Se olvidó? +${d.aviso_horas} h`;
@@ -137,9 +150,10 @@ function pintar() {
   const ruta = c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : (sinRespuesta ? 'Reintentando…' : 'Sin tarea en curso · mostrando el total de hoy');
   const nombre = c ? c.tarea : (d.tareas.length ? 'Elegí una tarea y tocá Iniciar' : 'No tenés tareas asignadas');
   document.title = c && !sinRespuesta ? `${hms(seg)} · ${c.tarea}` : 'Reloj · Cronos';
+  avisar();
   const prev = $('#sel') ? $('#sel').value : null;
   $('#app').innerHTML = `
-    <div class="top"><span><b>${esc((R.nombre || '').split(' ')[0] || 'Cronos')}</b> · Cronos</span><span class="estado ${modo === 'off' ? 'off' : (c && c.largo ? 'largo' : (c ? 'corre' : 'pausa'))}">${esc(etiqueta)}</span></div>
+    <div class="top"><span><b>${esc((R.nombre || '').split(' ')[0] || 'Cronos')}</b> · Cronos</span><span class="der"><span class="estado ${modo === 'off' ? 'off' : (c && c.largo ? 'largo' : (c ? 'corre' : 'pausa'))}">${esc(etiqueta)}</span><button class="ic" id="achicar" title="Achicar: solo los números, en una esquina (Ctrl+Alt+M)">▁</button></span></div>
     <div class="digitos ${modo}${c ? '' : ' quieto'}" id="dig">${reloj(seg)}</div>
     <div class="tarea"><div class="ruta" title="${esc(ruta)}">${esc(ruta)}</div><div class="nombre" title="${esc(nombre)}">${esc(nombre)}</div></div>
     <div class="pie"><span>Hoy <b id="hoy">${hms(hoy)}</b>${c && !sinRespuesta && c.acumulado_previo != null ? ` · Tarea <b id="acu">${hms(c.acumulado_previo + seg)}</b>` : ''}</span>
@@ -147,9 +161,35 @@ function pintar() {
         ${c && d.tareas.length > 1 ? `<select id="cambiar" title="Pasar a otra tarea"><option value="">Cambiar…</option>${opciones.replace(' selected', '')}</select>` : ''}</div></div>
     ${R.error ? `<div class="error" style="text-align:center">${esc(R.error)}</div>` : ''}`;
   if (prev && $('#sel')) $('#sel').value = prev;
+  const a = $('#achicar'); if (a) a.onclick = () => ponerModo(true);
   const p = $('#pausar'); if (p) p.onclick = () => accion(() => api('POST', '/api/crono/pausar'));
   const i = $('#iniciar'); if (i) i.onclick = () => accion(() => { localStorage.setItem('rj_ultima', $('#sel').value); return api('POST', `/api/crono/tareas/${$('#sel').value}/iniciar`); });
   const ch = $('#cambiar'); if (ch) ch.onchange = () => ch.value && accion(() => api('POST', `/api/crono/tareas/${ch.value}/iniciar`));
+}
+function pintarMini(d, c, sinRespuesta) {
+  const modo = sinRespuesta ? 'off' : (c ? 'corre' : 'pausa');
+  const seg = sinRespuesta ? NaN : (c ? segundosCorriendo() : d.totales.hoy);
+  const tip = sinRespuesta ? 'Sin conexión con el portal' : (c ? `${[c.proyecto, c.equipo, c.tarea].filter(Boolean).join(' › ')}${c.largo ? ' — ¿se olvidó?' : ''}` : `Pausado · hoy ${hms(d.totales.hoy)}`);
+  document.title = c && !sinRespuesta ? `${hms(seg)} · ${c.tarea}` : 'Reloj · Cronos';
+  $('#app').innerHTML = `<div class="mi" title="${esc(tip)}"><div class="digitos ${modo}${c ? '' : ' quieto'}" id="dig">${reloj(seg)}</div><button id="agrandar" title="Agrandar (Ctrl+Alt+M)">⤢</button></div>`;
+  $('#agrandar').onclick = () => ponerModo(false);
+  avisar();
+}
+function ponerModo(mini) {                    // con el programa de escritorio, quien achica la ventana es él; acá solo se cambia el dibujo
+  if (puente) puente.modo(mini ? 'mini' : 'normal'); else aplicarModo(mini ? 'mini' : 'normal');
+}
+function aplicarModo(m) { R.mini = m === 'mini'; document.body.classList.toggle('mini', R.mini); pintar(); }
+function avisar() {                           // le cuenta al programa de escritorio cómo está el reloj (ícono de bandeja, avisos)
+  if (!puente || !R.datos) return;
+  const c = R.datos.corriendo, off = Date.now() - R.leidoEn > MAX_SIN_RESPUESTA_MS;
+  puente.estado({ corre: !!c && !off, off, texto: c && !off ? `${hms(segundosCorriendo())} · ${c.tarea}` : (off ? 'Sin conexión' : `Pausado · hoy ${hms(R.datos.totales.hoy)}`),
+    largo: !!(c && c.largo && !off), horas: R.datos.aviso_horas || 0, tarea: c ? c.tarea : '' });
+}
+function alternar() {                         // pausar si está corriendo; si no, seguir con la última tarea (o la primera)
+  const d = R.datos; if (!d) return;
+  if (d.corriendo) return accion(() => api('POST', '/api/crono/pausar'));
+  const id = (d.tareas.find((t) => String(t.id) === localStorage.getItem('rj_ultima')) || d.tareas[0] || {}).id;
+  if (id) accion(() => api('POST', `/api/crono/tareas/${id}/iniciar`));
 }
 /* cada segundo solo se redibujan los números, para no pisar lo que la persona está tocando */
 function latido() {
@@ -162,6 +202,7 @@ function latido() {
   if ($('#hoy')) $('#hoy').textContent = hms(R.datos.totales.hoy + (Date.now() - R.leidoEn) / 1000);
   if ($('#acu')) $('#acu').textContent = hms(c.acumulado_previo + seg);
   document.title = `${hms(seg)} · ${c.tarea}`;
+  avisar();
 }
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || /INPUT|SELECT|TEXTAREA|BUTTON/.test((e.target || {}).tagName || '')) return;
@@ -170,6 +211,11 @@ document.addEventListener('keydown', (e) => {
 setInterval(latido, 1000);
 setInterval(leer, SONDEO_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) leer(); });
+if (puente) {
+  puente.alCambiarModo(aplicarModo);
+  puente.alAccion((a) => { if (a === 'alternar') alternar(); });
+  puente.obtenerModo().then(aplicarModo).catch(() => {});
+}
 leer(); pintar();
 </script>
 </body>

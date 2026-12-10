@@ -129,6 +129,7 @@ lectura automática con `MAGNUS_REFRESH` (minutos), o un flujo de n8n que llame 
 
 Pantalla `/reloj` del portal (y programa de Windows en la carpeta `reloj/`): una ventana chica siempre encima, con dígitos tipo display de gimnasio,
 que muestra el pedido › equipo › tarea en curso y el tiempo. Pausar/iniciar (barra espaciadora), elegir otra tarea y ver el total de hoy.
+Se puede **achicar** a solo los números en una esquina (sin irse), con ícono de bandeja que cambia de color, atajos Ctrl+Alt+P / Ctrl+Alt+M y avisos de Windows.
 Si el portal no responde pasa a gris «Sin conexión» y deja de contar (no inventa tiempo). Ver `reloj/README.md`.
 
 ## Estados
