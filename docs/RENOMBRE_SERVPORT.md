@@ -14,7 +14,7 @@ SERVPORT es el portal interno de todo SERVELEC (no solo Ingeniería). Qué cambi
 | Regla del firewall (`abrir_puerto.ps1`) | `Portal SERVELEC` | `SERVPORT` |
 | Flujos de n8n | `Portal SERVELEC - …` | `SERVPORT - …` (solo cambia el nombre) |
 
-**No cambia:** la base de datos (`data\portal.db`), los usuarios, el `.env`, las claves, el puerto, las direcciones (`http://servelecfin01:8000`) ni los nombres de las ramas (por ejemplo `ingenia-cronos-magnus`). Los scripts nuevos reemplazan solos las tareas y la regla con el nombre viejo.
+**No cambia:** la base de datos (`data\portal.db`), los usuarios, el `.env`, las claves, el puerto, las direcciones (`http://servelecfin01:8000`) ni la base de código; las ramas sí se reordenaron (ver `docs/RAMAS.md`). Los scripts nuevos reemplazan solos las tareas y la regla con el nombre viejo.
 
 GitHub redirige la dirección vieja a la nueva: un `git pull` con la dirección anterior sigue funcionando, pero conviene actualizarla.
 

@@ -8,14 +8,14 @@
    .\scripts\windows\actualizar_cronos_magnus.ps1                 (hace todo, pidiendo confirmación)
    .\scripts\windows\actualizar_cronos_magnus.ps1 -Configurar     (además agrega al .env las líneas de Magnus que falten)
 
-   -Rama        rama a instalar (por defecto ingenia-cronos-magnus)
+   -Rama        rama a instalar (por defecto cronos/magnus-reloj-administracion)
    -Respaldos   carpeta donde dejar el respaldo (otro disco o carpeta de red; por defecto J:\respaldos_portal)
    -Configurar  agrega MAGNUS_PEDIDOS y MAGNUS_GRUPO al .env si no están (no pisa nada que ya esté)
    -Puerto      puerto del portal (8000)
  Si algo falla se frena y dice qué pasó; el portal sigue apagado hasta el último paso para no dejar algo a medias:
  para volver atrás ver «Volver atrás» en la guía (git checkout de la rama anterior y restaurar el respaldo).
 #>
-param([string]$Rama = "ingenia-cronos-magnus", [string]$Respaldos = "J:\respaldos_portal", [switch]$Configurar, [int]$Puerto = 8000,
+param([string]$Rama = "cronos/magnus-reloj-administracion", [string]$Respaldos = "J:\respaldos_portal", [switch]$Configurar, [int]$Puerto = 8000,
       [string]$Pedidos = "S:\Softech\Vista Pedidos\Vista Pedidos.xlsx", [string]$Tarea = "")
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
