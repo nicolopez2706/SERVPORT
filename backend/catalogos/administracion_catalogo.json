@@ -1,0 +1,131 @@
+{
+  "_nota": "BORRADOR armado desde la lectura de Z:\\Administracion (solo lectura). Nada de esto está validado por Gerencia. Los días son una traducción de 'semana N' / 'día hábil' (ver campo 'cuando'). No incluye importes, claves ni datos bancarios.",
+  "grupos": [
+    {
+      "nombre": "Impuestos",
+      "descripcion": "Cruces ARCA vs Magnus, libros de IVA, declaraciones juradas, retenciones y vencimientos impositivos.",
+      "lider": "Nicolás Rossi",
+      "miembros": ["Nicolás López", "Adriana Ortíz"],
+      "tareas": [
+        {"titulo": "Cruce de ventas ARCA vs Magnus", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual, sin día fijo"},
+        {"titulo": "Cruce de compras ARCA vs Magnus", "responsable": "Nicolás López", "dia": 14, "cuando": "2.ª semana del mes"},
+        {"titulo": "Punteo de compras (controlar impuestos)", "responsable": "Nicolás López", "dia": 14, "cuando": "2.ª semana del mes, después del cruce de compras"},
+        {"titulo": "Cierre del libro IVA compras", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual, después del punteo"},
+        {"titulo": "Libro IVA + DJ IVA (ARCA)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual; vence según la terminación de CUIT"},
+        {"titulo": "DJ agente de retención y percepción Misiones", "responsable": "Nicolás Rossi", "dia": 10, "cuando": "Hasta el día 10"},
+        {"titulo": "SICORE 2.ª quincena (cerrar la DJ del mes anterior con retenciones a proveedores y socios-gerentes)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "SICORE 1.ª quincena (pago a cuenta con retenciones practicadas)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "SIJP 2.ª y 1.ª quincena", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Comercio e Industria (DJ en la Municipalidad)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "CM03 SIFERE (convenio multilateral)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Liquidación y devengamiento de IIBB", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Legajo impositivo (actualizar certificados y subir a la web)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Monotributos (cuota)", "responsable": "Nicolás López", "dia": 20, "cuando": "Día 20"},
+        {"titulo": "Promoción industrial (subir información para el subsidio de electricidad y mano de obra)", "responsable": "Nicolás López", "dia": 21, "cuando": "3.ª semana del mes"},
+        {"titulo": "Combustibles líquidos (régimen de información en Rentas)", "responsable": "Nicolás López", "dia": 21, "cuando": "3.ª semana del mes"},
+        {"titulo": "Pago de impuestos y servicios de la empresa", "responsable": "Adriana Ortíz", "dia": 10, "cuando": "Día 10"}
+      ]
+    },
+    {
+      "nombre": "Sueldos y cargas sociales",
+      "descripcion": "Liquidación de sueldos quincenales, cargas sociales, UOM y comisiones de vendedores.",
+      "lider": "Nicolás Rossi",
+      "miembros": ["Julia Luna", "Nicolás López"],
+      "tareas": [
+        {"titulo": "GPA y armado de la planilla de sueldos (1.ª quincena)", "responsable": "Julia Luna", "dia": 14, "cuando": "Día 14"},
+        {"titulo": "GPA y armado de la planilla de sueldos (2.ª quincena)", "responsable": "Julia Luna", "dia": 30, "cuando": "Día 30"},
+        {"titulo": "Control de horas en Naaloo", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Antes de liquidar"},
+        {"titulo": "Liquidación 1.ª quincena (planilla + recibo + envío por Naaloo)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Quincenal"},
+        {"titulo": "Liquidación 2.ª quincena (planilla + recibo + envío por Naaloo)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Quincenal"},
+        {"titulo": "Autónomos (sumar a la hoja de la 2.ª quincena)", "responsable": "Julia Luna", "dia": null, "cuando": "Con la 2.ª quincena"},
+        {"titulo": "Libros de sueldos ARCA + 931 + DJ de no remunerativos", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Boletas UOM", "responsable": "Julia Luna", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Cálculo y pago de comisiones de vendedores", "responsable": "Nicolás Rossi", "dia": 9, "cuando": "Antes del día 10"},
+        {"titulo": "Facturar comisiones de vendedores", "responsable": "Nicolás López", "dia": null, "cuando": "Cuando se pagan las comisiones"},
+        {"titulo": "GPA – Maxant y Sancor (cargar vales)", "responsable": "Nicolás López", "dia": 21, "cuando": "3.ª semana del mes"},
+        {"titulo": "Previsiones de SAC y de despidos", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual", "nota": "A VALIDAR: figura en la matriz de polivalencia, falta confirmar que se haga todos los meses."}
+      ]
+    },
+    {
+      "nombre": "RRHH",
+      "descripcion": "Presentaciones laborales mensuales y rutinas de recursos humanos.",
+      "lider": "Julia Luna",
+      "miembros": ["Nicolás Rossi"],
+      "tareas": [
+        {"titulo": "Presentación de libros de sueldos en la Secretaría de Trabajo de Córdoba", "responsable": "Julia Luna", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Regalos de cumpleaños del mes", "responsable": "Julia Luna", "dia": null, "cuando": "Mensual"}
+      ]
+    },
+    {
+      "nombre": "Contabilidad e informes",
+      "descripcion": "Cierre contable mensual, devengamientos, costos e informes de gestión.",
+      "lider": "Nicolás Rossi",
+      "miembros": ["Nicolás López", "Julia Luna"],
+      "tareas": [
+        {"titulo": "Checklist de contabilidad", "responsable": "Nicolás Rossi", "dia": 14, "cuando": "Vence el día 10 hábil (≈ día 14)"},
+        {"titulo": "Conciliaciones contables del resto de las cuentas patrimoniales", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Devengamientos (sueldos y no remunerativos, comisiones, IIBB, Comercio e Industria, retenciones de Ganancias de empleados)", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "CMV directo e indirecto; producto en proceso, terminados y materias primas", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Informe mensual de resultados", "responsable": "Nicolás Rossi", "dia": 9, "cuando": "Primeros días del mes (en la agenda de marzo, el día 9)"},
+        {"titulo": "Control presupuestario mensual", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Notas de débito por diferencia de cambio", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Horas por área para los informes de producción", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Avisos de provisión de fondos para los pagos de impuestos", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"}
+      ]
+    },
+    {
+      "nombre": "Tesorería y finanzas",
+      "descripcion": "Conciliaciones bancarias, FIFO, tarjetas, inversiones y planilla de servicios. Líder a definir.",
+      "lider": null,
+      "miembros": ["Priscila Delfino", "Nicolás López", "Julia Luna", "Adriana Ortíz", "Nicolás Rossi", "Diana Lépori"],
+      "tareas": [
+        {"titulo": "Conciliación de bancos en gestión", "responsable": "Nicolás López", "dia": 1, "cuando": "1.º del mes"},
+        {"titulo": "Conciliación de bancos en contabilidad", "responsable": "Nicolás López", "dia": null, "cuando": "Cuando llegan los resúmenes"},
+        {"titulo": "FIFO (conciliaciones financiero-bancarias)", "responsable": "Nicolás López", "dia": 21, "cuando": "3.ª semana del mes"},
+        {"titulo": "Valores girados", "responsable": "Nicolás López", "dia": null, "cuando": "Después de conciliar bancos"},
+        {"titulo": "Impuesto a los débitos y créditos", "responsable": "Nicolás López", "dia": null, "cuando": "Cuando llegan los resúmenes"},
+        {"titulo": "Tarjetas de crédito: cargar resúmenes en Magnus y conciliar", "responsable": "Julia Luna", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Conciliación de inversiones y FCI", "responsable": null, "involucrados": "Priscila Delfino / Nicolás López", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Planilla de servicios", "responsable": "Nicolás López", "dia": 21, "cuando": "3.ª semana del mes"}
+      ]
+    },
+    {
+      "nombre": "Facturación y cobranzas",
+      "descripcion": "Facturación periódica e informes de cuentas a cobrar y a pagar.",
+      "lider": "Adriana Ortíz",
+      "miembros": ["Nicolás López", "Julia Luna", "Diana Lépori"],
+      "tareas": [
+        {"titulo": "Informe de cuentas a cobrar y a pagar", "responsable": "Julia Luna", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Facturación de alquileres", "responsable": "Julia Luna", "dia": null, "cuando": "Mensual"},
+        {"titulo": "Facturación a monotributistas", "responsable": "Nicolás López", "dia": null, "cuando": "Mensual"}
+      ]
+    },
+    {
+      "nombre": "Comercio exterior",
+      "descripcion": "Seguimientos mensuales de comercio exterior y de la filial de Chile.",
+      "lider": "Priscila Delfino",
+      "miembros": ["Adriana Ortíz", "Nicolás Rossi"],
+      "tareas": [
+        {"titulo": "Cobro de reintegros de exportación (seguimiento)", "responsable": "Priscila Delfino", "dia": null, "cuando": "Seguimiento mensual"},
+        {"titulo": "Conciliación de Servelec Chile y balance de la filial", "responsable": "Nicolás Rossi", "dia": null, "cuando": "Mensual"}
+      ]
+    },
+    {
+      "nombre": "Gestión documental, viajes y recepción",
+      "descripcion": "Archivo, Salesforce, viajes y atención de recepción.",
+      "lider": "Adriana Ortíz",
+      "miembros": ["Nicolás López"],
+      "tareas": [
+        {"titulo": "Archivar", "responsable": "Nicolás López", "dia": 7, "cuando": "1.ª semana del mes"},
+        {"titulo": "Salesforce (reuniones y configuraciones)", "responsable": "Nicolás López", "dia": null, "cuando": "Todo el mes"}
+      ]
+    }
+  ],
+  "omitidas": [
+    "Semanales o diarias (no son tareas del mes): control de retenciones (jueves), carga de retenciones por mail, planilla de cobranzas (martes y viernes), archivos de pago, pago a proveedores, caja chica, tipos de cambio, flujo de fondos, balance de cuentas de comex",
+    "Anuales o solo algunos meses: anticipos de Ganancias y Bienes Personales, calificaciones bancarias, aguinaldo, activos y pasivos externos (trimestral)",
+    "Eventuales o continuas: altas y bajas, legajos, vacaciones, capacitaciones, importaciones y exportaciones, notas de crédito y débito, viajes, recepción de quejas",
+    "Sin frecuencia definida: auditoría de percepciones y retenciones por provincia",
+    "Dudosas: control de materiales y avance de obra (es de Abastecimiento, falta validar con qué Nicolás), reunión con la empresa de cobranza (quincenal, Gerencia)"
+  ]
+}

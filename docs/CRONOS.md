@@ -186,3 +186,14 @@ remuneración y facturación. Desde un proyecto, el botón Excel lo baja agrupad
 ## Respaldo
 
 Todo Cronos vive en la misma base del portal (`DATA_DIR\portal.db`), así que `python respaldo.py DESTINO` ya lo incluye.
+
+## Cargar las tareas del mes de Administración (borrador)
+
+`backend\cargar_tareas_administracion.py` crea los 8 grupos de Administración y sus tareas del mes («se repite todos los meses») desde `backend\catalogos\administracion_catalogo.json`, armado con el relevamiento de la carpeta de Administración (solo lectura). Es un **borrador**: falta que Gerencia valide grupos, líderes, responsables y días (las referencias como «2.ª semana» se tradujeron a un día fijo; las tareas semanales, diarias, anuales o eventuales no se cargan y el script las lista al final).
+
+    cd C:\proyecto-servelec\backend
+    .\.venv\Scripts\python.exe cargar_tareas_administracion.py --simular     (muestra qué haría, sin guardar)
+    .\.venv\Scripts\python.exe cargar_tareas_administracion.py               (carga)
+
+Suma como miembros solo a quienes ya tienen usuario (busca por nombre); las tareas de quien no lo tiene quedan sin responsable, con el nombre previsto en la descripción. Se puede repetir sin duplicar nada. No crea usuarios ni claves.
+
