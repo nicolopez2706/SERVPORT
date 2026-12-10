@@ -293,13 +293,15 @@ def _corriendo_dict(con, r, nombres=None):
     total = con.execute("SELECT inicio, fin FROM cr_registros WHERE tarea_id=? AND email=? AND eliminado=0",
                         (r["tarea_id"], r["email"])).fetchall()
     previo = sum(_seg(x["inicio"], x["fin"]) for x in total if x["fin"])
+    hoy = dt.date.today().isoformat()
+    previo_hoy = sum(_seg(x["inicio"], x["fin"]) for x in total if x["fin"] and x["inicio"] >= hoy)     # lo de hoy en esta tarea, sin la sesión en curso
     seg = _seg(r["inicio"], None)
     eq = con.execute("SELECT e.codigo, t.numero FROM cr_tareas t LEFT JOIN cr_equipos e ON e.id=t.equipo_id WHERE t.id=?", (r["tarea_id"],)).fetchone()
     return {"registro": r["id"], "tarea_id": r["tarea_id"], "tarea": r["titulo"], "equipo": eq["codigo"] if eq else None,
             "numero": eq["numero"] if eq else None, "proyecto_id": r["proyecto_id"],
             "proyecto": r["proyecto"], "grupo_id": r["grupo_id"], "grupo": r["grupo"], "email": r["email"],
             "nombre": (nombres or {}).get(r["email"], r["email"]), "desde": r["inicio"], "segundos": seg,
-            "acumulado_previo": previo, "largo": seg >= aviso_horas() * 3600}
+            "acumulado_previo": previo, "hoy_previo": previo_hoy, "largo": seg >= aviso_horas() * 3600}
 
 
 # ------------------------------------------------------------------ permisos de edición de tiempos
@@ -343,7 +345,18 @@ def reloj(u):
                       "AND p.estado NOT IN ('completado','cancelado') "
                       "ORDER BY CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END, "
                       "COALESCE(t.vence,'9999'), t.id LIMIT 300", (u["email"],))]
-        return {"corriendo": mio, "totales": {"hoy": total}, "tareas": tareas, "aviso_horas": aviso_horas(), "nombre": u.get("name") or ""}
+        ultima = None
+        if not mio:      # sin cronómetro en curso: la última tarea que trabajó (el reloj la muestra congelada y «Seguir» la retoma)
+            r = con.execute(
+                "SELECT r.tarea_id, t.titulo, p.nombre AS proyecto, e.codigo AS equipo FROM cr_registros r JOIN cr_tareas t ON t.id=r.tarea_id "
+                "JOIN cr_proyectos p ON p.id=t.proyecto_id LEFT JOIN cr_equipos e ON e.id=t.equipo_id "
+                "WHERE r.email=? AND r.eliminado=0 AND r.fin IS NOT NULL ORDER BY r.fin DESC, r.id DESC LIMIT 1", (u["email"],)).fetchone()
+            if r:
+                en_tarea = sum(_seg(x["inicio"], x["fin"]) for x in con.execute(
+                    "SELECT inicio, fin FROM cr_registros WHERE tarea_id=? AND email=? AND eliminado=0 AND fin IS NOT NULL AND inicio>=?",
+                    (r["tarea_id"], u["email"], hoy)))
+                ultima = {"tarea_id": r["tarea_id"], "tarea": r["titulo"], "proyecto": r["proyecto"], "equipo": r["equipo"], "hoy": en_tarea}
+        return {"corriendo": mio, "ultima": ultima, "totales": {"hoy": total}, "tareas": tareas, "aviso_horas": aviso_horas(), "nombre": u.get("name") or ""}
     finally:
         con.close()
 

@@ -152,6 +152,8 @@ El navegador solo ofrece esta ventana en páginas «seguras»: con `http://serve
 `OverrideSecurityRestrictionsOnInsecureOrigin`). Límite: tiene que seguir abierta una pestaña del portal; si se cierra el navegador, la ventanita se cierra (el cronómetro
 sigue corriendo en el servidor). Para un reloj que sobreviva al navegador y arranque con Windows hace falta el programa de escritorio.
 
+**El cronómetro es uno solo y el número no se reinicia.** El número grande del reloj es **«hoy en esta tarea»**: al pausar queda quieto y al seguir continúa sumando (no vuelve a cero), y es el mismo en el encabezado del portal, el panel verde, la página de la tarea, la ventanita flotante, el reloj de escritorio y el título de la pestaña del navegador. El total de la tarea (todos los días) se sigue viendo aparte. Con el cronómetro pausado, el reloj muestra congelada la **última tarea trabajada** y *Seguir* la retoma (no la primera de la lista). Lo que se haga desde la ventanita, el reloj de escritorio, otra PC o el portal se refleja en todos los demás: el portal compara el número de registro del cronómetro (el servidor da uno nuevo en cada «iniciar») cada pocos segundos y, si cambió, vuelve a leer y a dibujar la pantalla; si la persona está escribiendo o tiene una ventana abierta, solo actualiza el encabezado y deja la pantalla para cuando termine.
+
 ## Estados
 
 **Tarea:** Pendiente · En proceso · En espera (frenada por algo externo) · En revisión (hecha, falta control) · Completada · Cancelada.

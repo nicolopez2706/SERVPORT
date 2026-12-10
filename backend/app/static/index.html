@@ -735,8 +735,34 @@ setInterval(() => { const n = Date.now(); document.querySelectorAll('.live').for
 
 async function crRefresh() {
   if (!can('crono')) { S.cr = null; return; }
-  try { S.cr = await api('GET', '/api/crono/resumen'); S.mon = S.cr.moneda; } catch (e) { S.cr = null; }
+  try { S.cr = await api('GET', '/api/crono/resumen'); S.crT = Date.now(); S.mon = S.cr.moneda; } catch (e) { S.cr = null; }
 }
+/* ---------- El cronómetro es uno solo: lo que se haga desde la ventanita, el reloj de escritorio, otra PC o el portal se refleja en todo ---------- */
+/* El número del reloj es «hoy en esta tarea»: no se reinicia al pausar y seguir (sigue sumando) y es el mismo en el encabezado, el panel verde, la página de la tarea,
+   la ventanita y el reloj de escritorio. Se compara el número de registro del cronómetro: si cambió (alguien pausó, siguió o cambió de tarea), se vuelve a leer y a dibujar la pantalla. */
+const CrSync = {
+  ocupado: false, pendiente: false,
+  escribiendo() { const a = document.activeElement; return !!((a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) || ($('#modalbox') && $('#modalbox').firstChild)); },
+  async aplicar(d) {
+    if (!S.token || !S.user || !S.cr || !d) return;
+    const nuevo = d.corriendo ? d.corriendo.registro : 0, viejo = S.cr.corriendo ? S.cr.corriendo.registro : 0;
+    if (nuevo === viejo && !this.pendiente) return;
+    if (this.ocupado) return;
+    this.ocupado = true;
+    try {
+      await crRefresh(); Flot.marcar();                   // el encabezado se actualiza siempre
+      if (this.escribiendo()) { this.pendiente = true; return; }   // la pantalla no se redibuja mientras la persona escribe o tiene una ventana abierta: se hace en cuanto termine
+      this.pendiente = false; await render();
+    } finally { this.ocupado = false; }
+  },
+  async sondear() { try { await this.aplicar(await api('GET', '/api/crono/reloj')); } catch (e) { /* sin conexión: se reintenta */ } }
+};
+setInterval(() => { if (S.token && S.user && S.cr && !document.hidden && !Flot.activo()) CrSync.sondear(); }, 7000);   // con la ventanita abierta ella misma lee cada pocos segundos
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && S.user && S.cr) CrSync.sondear(); });
+setInterval(() => {
+  const c = S.cr && S.cr.corriendo;
+  document.title = c ? `${hms((c.hoy_previo || 0) + c.segundos + (Date.now() - (S.crT || Date.now())) / 1000)} · ${c.tarea}` : 'Portal SERVELEC';
+}, 1000);
 /* ---------- Reloj flotante: sin instalar nada. Ventana chica siempre encima de las demás (Picture-in-Picture de documento del navegador) ---------- */
 /* Es una ventana de verdad (tamaño real, se arrastra de una esquina) con el display rojo sobre negro, el nombre de la tarea y botones de pausa/seguir y de tamaño.
    Chrome y Edge (116 o más) solo la ofrecen en páginas «seguras» (https o localhost): con http://servelecfin01:8000 hay que activar una vez un ajuste del navegador
@@ -825,6 +851,7 @@ button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;o
       if (mi !== this.seq) return;
       this.datos = d; this.leidoEn = Date.now();
       if (d.corriendo) { try { localStorage.setItem('rj_ultima', String(d.corriendo.tarea_id)); } catch (e) { /* nada */ } }
+      CrSync.aplicar(d).catch(() => {});                   // si cambió algo desde afuera (o desde acá), el portal se actualiza ya
     } catch (e) { /* sin conexión: el reloj pasa solo a «Sin conexión» a los 20 segundos */ }
     this.pintar();
   },
@@ -833,28 +860,36 @@ button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;o
     if (this.ocupado) return;
     this.ocupado = true; this.seq++; this.pintar();
     try {
-      if (!iniciar) await api('POST', '/api/crono/pausar');
-      else {
-        const ts = (this.datos || {}).tareas || [];
-        let ult = null; try { ult = localStorage.getItem('rj_ultima'); } catch (e) { /* nada */ }
-        const t = ts.find((x) => String(x.id) === ult) || ts[0];
-        if (t) await api('POST', `/api/crono/tareas/${t.id}/iniciar`);
+      if (!iniciar) {
+        const c0 = this.datos && this.datos.corriendo, trans = (Date.now() - this.leidoEn) / 1000;
+        await api('POST', '/api/crono/pausar');
+        if (c0) {                                          // se ve pausado al instante, con el mismo número que tenía (no espera a la lectura)
+          this.datos = { ...this.datos, corriendo: null, ultima: { tarea_id: c0.tarea_id, tarea: c0.tarea, proyecto: c0.proyecto, equipo: c0.equipo, hoy: (c0.hoy_previo || 0) + c0.segundos + trans } };
+          this.leidoEn = Date.now(); this.pintar();
+        }
+      } else {
+        const d0 = this.datos || {}, ts = d0.tareas || [];
+        let id = d0.ultima ? d0.ultima.tarea_id : null;    // «Seguir» retoma la última tarea que se pausó, esté donde esté pausada
+        if (!id) { let ult = null; try { ult = localStorage.getItem('rj_ultima'); } catch (e) { /* nada */ } const t = ts.find((x) => String(x.id) === ult) || ts[0]; id = t && t.id; }
+        if (id) await api('POST', `/api/crono/tareas/${id}/iniciar`);
         else this.decir('No tenés tareas asignadas para iniciar');
       }
     } catch (e) { this.decir(e.message); }
-    try { await this.leer(); if (typeof crRefresh === 'function') { await crRefresh(); this.marcar(); } } finally { this.ocupado = false; this.pintar(); }
+    try { await this.leer(); this.marcar(); } finally { this.ocupado = false; this.pintar(); }
   },
   decir(txt) { this.aviso = { txt, hasta: Date.now() + 5000 }; this.pintar(); },
   pintar() {
     if (!this.activo()) return;
     const doc = this.w.document, r = doc.getElementById('r'); if (!r) return;
-    const d = this.datos, c = d && d.corriendo, sin = !d || Date.now() - this.leidoEn > 20000;
-    const seg = c ? c.segundos + (Date.now() - this.leidoEn) / 1000 : (d ? d.totales.hoy : 0);
+    const d = this.datos, c = d && d.corriendo, u = d && d.ultima, sin = !d || Date.now() - this.leidoEn > 20000;
+    const trans = (Date.now() - this.leidoEn) / 1000;
+    const seg = c ? (c.hoy_previo || 0) + c.segundos + trans : (u ? u.hoy : 0);     // «hoy en esta tarea»: al pausar queda quieto y al seguir continúa
     r.className = (sin ? 'off' : (c ? (c.largo ? 'largo' : 'corre') : 'pausa')) + ' ' + this.tam();
     doc.getElementById('d').textContent = sin ? '--:--:--' : hms(seg);
     const av = this.aviso && Date.now() < this.aviso.hasta ? this.aviso.txt : null;
-    doc.getElementById('t').textContent = av || (sin ? 'Sin conexión con el portal' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : 'Pausado · total de hoy'));
-    doc.getElementById('p').textContent = c && !sin ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : '';
+    doc.getElementById('t').textContent = av || (sin ? 'Sin conexión con el portal' : (c ? (c.largo ? '¿Se olvidó? ' : '') + c.tarea : (u ? 'Pausado · ' + u.tarea : 'Sin cronómetro · tocá Seguir')));
+    const ruta = c ? [c.proyecto, c.equipo] : (u ? [u.proyecto, u.equipo] : []);
+    doc.getElementById('p').textContent = sin ? '' : [ruta.filter(Boolean).join('  ›  '), d ? 'Hoy ' + hms(d.totales.hoy + (c ? trans : 0)) : ''].filter(Boolean).join('  ·  ');
     const pp = doc.getElementById('pp');
     pp.disabled = this.ocupado; pp.style.opacity = this.ocupado ? '.6' : '';
     pp.querySelector('.ic').textContent = c ? '⏸' : '▶'; pp.querySelector('.tx').textContent = c ? ' Pausar' : ' Seguir';
@@ -869,7 +904,7 @@ function crPillBase() {
   if (!S.cr) return '';
   const r = S.cr.corriendo;
   if (!r) return `<a class="btn sm" href="#/cr-tablero" title="No tenés ningún cronómetro corriendo">${ic('timer', 'sm')}<span class="hide-s"> Sin cronómetro</span></a>`;
-  return `<span class="runpill${r.largo ? ' long' : ''}"><span class="dot"></span><a href="#/cr-tarea/${r.tarea_id}" title="${esc(r.proyecto)}${r.equipo ? ' › ' + esc(r.equipo) : ''} › ${esc(r.tarea)}">${r.equipo ? esc(r.equipo) + ' › ' : ''}${esc(r.tarea)}</a>${live(r.segundos)}<button class="btn sm" data-act="crpause" title="Pausar">${ic('pause', 'sm')}</button></span>`;
+  return `<span class="runpill${r.largo ? ' long' : ''}"><span class="dot"></span><a href="#/cr-tarea/${r.tarea_id}" title="${esc(r.proyecto)}${r.equipo ? ' › ' + esc(r.equipo) : ''} › ${esc(r.tarea)}">${r.equipo ? esc(r.equipo) + ' › ' : ''}${esc(r.tarea)}</a>${live(r.segundos, r.hoy_previo)}<button class="btn sm" data-act="crpause" title="Pausar">${ic('pause', 'sm')}</button></span>`;
 }
 function crPillHtml() {
   if (!S.cr) return '';
@@ -885,7 +920,7 @@ function crPlay(t, canRun = true) {
 }
 function crRunningPanel(c) {
   const largo = c.largo ? `<div class="notice" style="margin-top:14px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);color:#fff">Este cronómetro lleva más de ${S.cr.aviso_horas} horas corriendo. Si te lo olvidaste, pausalo y pedí que corrijan el tiempo${S.cr.puede_corregir ? ' (o corregilo vos desde la tarea)' : ''}.</div>` : '';
-  return `<div class="hero crhero${c.largo ? ' long' : ''}"><div class="hmain"><div class="eyebrow"><span class="dot"></span>Trabajando ahora</div><h1>${esc(c.tarea)}</h1><p>${esc(c.proyecto)}${c.equipo ? ' › ' + esc(c.equipo) : ''} · ${esc(c.grupo)}</p><div class="acts"><button class="btn primary" data-act="crpause">${ic('pause')} Pausar</button><a class="btn" href="#/cr-tarea/${c.tarea_id}">Ver la tarea</a></div>${largo}</div><div class="bigclock">${live(c.segundos)}<span class="sub">en esta sesión · total en la tarea ${live(c.segundos, c.acumulado_previo)}</span></div></div>`;
+  return `<div class="hero crhero${c.largo ? ' long' : ''}"><div class="hmain"><div class="eyebrow"><span class="dot"></span>Trabajando ahora</div><h1>${esc(c.tarea)}</h1><p>${esc(c.proyecto)}${c.equipo ? ' › ' + esc(c.equipo) : ''} · ${esc(c.grupo)}</p><div class="acts"><button class="btn primary" data-act="crpause">${ic('pause')} Pausar</button><a class="btn" href="#/cr-tarea/${c.tarea_id}">Ver la tarea</a></div>${largo}</div><div class="bigclock">${live(c.segundos, c.hoy_previo)}<span class="sub">hoy en esta tarea · total en la tarea ${live(c.segundos, c.acumulado_previo)}</span></div></div>`;
 }
 /* tabla de tareas: opts.grupo (mostrar proyecto y grupo), opts.estado (select editable), opts.miembro (puede cronometrar) */
 function crTaskTable(list, opts = {}) {
@@ -1132,7 +1167,7 @@ V['cr-tarea'] = async (id) => {
   if (t.puede_cargar) acts.push(`<button class="btn" data-act="crmanual">${ic('plus', 'sm')} Cargar tiempo a mano</button>`);
   let h = `<a class="back" href="${t.mes ? `#/cr-mes/${t.grupo_id}?mes=${t.mes}` : `#/cr-proyecto/${t.proyecto_id}`}">${ic('arrow-left', 'sm')} ${t.mes ? 'Tareas de ' : ''}${esc(t.proyecto)}</a>` + head('cr-tarea', esc(t.titulo), `${esc(t.proyecto)} · ${esc(t.grupo)}`, `<div class="row2">${acts.join('')}</div>`);
   const otros = t.corriendo.filter((c) => c.email !== S.user.email);
-  h += `<div class="panel"><div class="row2" style="gap:18px">${mine ? `<span class="runpill" style="font-size:16px;padding:6px 8px 6px 16px"><span class="dot"></span><b style="color:var(--green)">Corriendo</b>${live(S.cr.corriendo.segundos)}</span><button class="btn playing" data-act="crpause">${ic('pause')} Pausar</button>` : (t.puede_cronometrar ? `<button class="btn ok" data-act="crstart" data-id="${t.id}" style="font-size:16px;padding:10px 18px">${ic('play')} Iniciar el cronómetro</button>` : `<span class="muted">${['completada', 'cancelada'].includes(t.estado) ? 'La tarea está cerrada: para seguir trabajándola, cambiale el estado.' : 'Para cronometrar tenés que ser miembro del grupo.'}</span>`)}
+  h += `<div class="panel"><div class="row2" style="gap:18px">${mine ? `<span class="runpill" style="font-size:16px;padding:6px 8px 6px 16px"><span class="dot"></span><b style="color:var(--green)">Corriendo</b>${live(S.cr.corriendo.segundos, S.cr.corriendo.hoy_previo)}</span><button class="btn playing" data-act="crpause">${ic('pause')} Pausar</button>` : (t.puede_cronometrar ? `<button class="btn ok" data-act="crstart" data-id="${t.id}" style="font-size:16px;padding:10px 18px">${ic('play')} Iniciar el cronómetro</button>` : `<span class="muted">${['completada', 'cancelada'].includes(t.estado) ? 'La tarea está cerrada: para seguir trabajándola, cambiale el estado.' : 'Para cronometrar tenés que ser miembro del grupo.'}</span>`)}
   <span class="right"><b style="font:700 24px var(--display)">${fdur(t.segundos)}</b> <span class="muted small">en total</span>${t.mios ? ` · <b>${fdur(t.mios)}</b> <span class="muted small">tuyas</span>` : ''}${'importe' in t ? ` · <b>${fmoney(t.importe)}</b>` : ''}</span></div>
   ${otros.length ? `<p class="small" style="margin:10px 0 0;color:var(--green)"><span class="dot" style="display:inline-block;margin-right:6px"></span>También ${otros.length === 1 ? 'está' : 'están'} trabajando: ${esc(otros.map((c) => c.nombre).join(', '))}</p>` : ''}
   ${t.estimado_h ? `<div style="margin-top:14px"><div class="bar"><i class="${t.segundos / 3600 > t.estimado_h ? 'over' : ''}" style="width:${Math.min(100, Math.round(t.segundos / 36 / t.estimado_h))}%"></i></div><div class="muted small" style="margin-top:4px">${fh(t.segundos)} h de ${t.estimado_h} h estimadas${t.segundos / 3600 > t.estimado_h ? ' — <b class="late">se pasó de la estimación</b>' : ''}</div></div>` : ''}</div>`;

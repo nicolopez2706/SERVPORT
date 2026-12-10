@@ -379,3 +379,35 @@ def test_supervisor_por_las_rutas(cr):
     assert per["ing@x"]["supervisor"] is False and per["ger@x"]["puede_ser_supervisor"] is False
     assert dispatch("POST", "/api/crono/supervisores", body={"email": "ab@x", "activo": False}, token=sis)[0] == 200
     assert dispatch("GET", f"/api/crono/proyectos/{pid}", token=ab)[0] == 403
+
+
+def test_el_reloj_no_se_reinicia_al_pausar_y_seguir(cr):
+    """El número del reloj es «hoy en esta tarea»: lo corrido hoy en la tarea antes de seguir viene en hoy_previo (lo de ayer no),
+    y con el cronómetro pausado el reloj trae la última tarea trabajada (con lo de hoy) para mostrarla quieta y poder retomarla."""
+    u, gid, pid, t1, t2 = cr
+    hoy = dt.date.today().isoformat()
+    ayer = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    r = cronos.reloj(u["col@x"])
+    assert r["corriendo"] is None and r["ultima"] is None                     # nunca trabajó nada
+    _reg("col@x", t1, f"{ayer}T09:00:00", f"{ayer}T10:00:00")                 # ayer: 1 h (cuenta en el total de la tarea, no en «hoy»)
+    r = cronos.reloj(u["col@x"])
+    assert r["ultima"]["tarea_id"] == t1 and r["ultima"]["hoy"] == 0 and r["ultima"]["tarea"] == "Planos eléctricos"
+    _reg("col@x", t1, f"{hoy}T00:00:10", f"{hoy}T00:10:10")                   # hoy: 10 min
+    _reg("col@x", t1, f"{hoy}T00:20:00", f"{hoy}T00:25:00")                   # hoy: 5 min más (pausó y siguió)
+    r = cronos.reloj(u["col@x"])
+    assert r["corriendo"] is None and r["ultima"]["tarea_id"] == t1 and r["ultima"]["hoy"] == 15 * 60 and r["totales"]["hoy"] == 15 * 60
+    cronos.iniciar(u["col@x"], t1)                                             # sigue en la misma tarea
+    r = cronos.reloj(u["col@x"])
+    c = r["corriendo"]
+    assert r["ultima"] is None and c["hoy_previo"] == 15 * 60 and c["acumulado_previo"] == 15 * 60 + 3600 and c["segundos"] < 60
+    assert cronos.resumen(u["col@x"])["corriendo"]["hoy_previo"] == 15 * 60   # el encabezado del portal usa el mismo número
+    # otra tarea: arranca de lo suyo (0) y la anterior queda como última al pausar
+    cronos.iniciar(u["col@x"], t2)
+    assert cronos.reloj(u["col@x"])["corriendo"]["hoy_previo"] == 0
+    cronos.pausar(u["col@x"])
+    r = cronos.reloj(u["col@x"])
+    assert r["corriendo"] is None and r["ultima"]["tarea_id"] == t2
+    cronos.iniciar(u["col@x"], t1)                                             # el id de registro cambia en cada sesión: así el portal nota los cambios
+    a = cronos.reloj(u["col@x"])["corriendo"]["registro"]
+    cronos.pausar(u["col@x"]); cronos.iniciar(u["col@x"], t1)
+    assert cronos.reloj(u["col@x"])["corriendo"]["registro"] != a

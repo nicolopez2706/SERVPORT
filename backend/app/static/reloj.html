@@ -138,24 +138,30 @@ function pantallaIngreso(msg) {
     } catch (e) { $('#err').textContent = e.message; }
   };
 }
-function segundosCorriendo() {
+function sesionCorriendo() {                  // segundos de la sesión en curso (desde el último «iniciar»)
   const c = R.datos && R.datos.corriendo; if (!c) return null;
   return c.segundos + (Date.now() - R.leidoEn) / 1000;
 }
+/* el número grande es «hoy en esta tarea»: no se reinicia al pausar y seguir (igual que el portal y la ventanita flotante) */
+function segundosCorriendo() {
+  const c = R.datos && R.datos.corriendo; if (!c) return null;
+  return (c.hoy_previo || 0) + sesionCorriendo();
+}
+function segundosPausado(d) { return d.ultima ? d.ultima.hoy : 0; }
 function pintar() {
   if (!R.token) { if (R.mini) ponerModo(false); return pantallaIngreso(); }
   if (!R.datos) { $('#app').innerHTML = `<div class="centro"><h1>SERVELEC · RELOJ</h1><p>${esc(R.error || 'Conectando con el portal…')}</p></div>`; return; }
   const d = R.datos, c = d.corriendo;
   const sinRespuesta = Date.now() - R.leidoEn > MAX_SIN_RESPUESTA_MS;
   if (R.mini) return pintarMini(d, c, sinRespuesta);
-  let modo = c ? 'corre' : 'pausa', etiqueta = c ? 'En curso' : 'Pausado', seg = c ? segundosCorriendo() : d.totales.hoy;
+  let modo = c ? 'corre' : 'pausa', etiqueta = c ? 'En curso' : 'Pausado', seg = c ? segundosCorriendo() : segundosPausado(d);
   if (sinRespuesta) { modo = 'off'; etiqueta = 'Sin conexión'; seg = NaN; }
   else if (c && c.largo) etiqueta = `¿Se olvidó? +${d.aviso_horas} h`;
   const hoy = d.totales.hoy + (c && !sinRespuesta ? (Date.now() - R.leidoEn) / 1000 : 0);   // el total de hoy ya trae lo corrido hasta la lectura
-  const ultima = localStorage.getItem('rj_ultima');
-  const opciones = d.tareas.map((t) => `<option value="${t.id}"${String(t.id) === ultima ? ' selected' : ''}>${esc((t.proyecto ? t.proyecto + ' › ' : '') + (t.equipo ? t.equipo + ' › ' : '') + t.titulo)}</option>`).join('');
-  const ruta = c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : (sinRespuesta ? 'Reintentando…' : 'Sin tarea en curso · mostrando el total de hoy');
-  const nombre = c ? c.tarea : (d.tareas.length ? 'Elegí una tarea y tocá Iniciar' : 'No tenés tareas asignadas');
+  const pre = d.ultima ? String(d.ultima.tarea_id) : localStorage.getItem('rj_ultima');
+  const opciones = d.tareas.map((t) => `<option value="${t.id}"${String(t.id) === pre ? ' selected' : ''}>${esc((t.proyecto ? t.proyecto + ' › ' : '') + (t.equipo ? t.equipo + ' › ' : '') + t.titulo)}</option>`).join('');
+  const ruta = c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : (sinRespuesta ? 'Reintentando…' : (d.ultima ? [d.ultima.proyecto, d.ultima.equipo].filter(Boolean).join('  ›  ') : 'Sin tarea en curso'));
+  const nombre = c ? c.tarea : (d.ultima ? 'Pausado · ' + d.ultima.tarea : (d.tareas.length ? 'Elegí una tarea y tocá Iniciar' : 'No tenés tareas asignadas'));
   document.title = c && !sinRespuesta ? `${hms(seg)} · ${c.tarea}` : 'Reloj · Cronos';
   avisar();
   const prev = $('#sel') ? $('#sel').value : null;
@@ -163,7 +169,7 @@ function pintar() {
     <div class="top"><span><b>${esc((R.nombre || '').split(' ')[0] || 'Cronos')}</b> · Cronos</span><span class="der"><span class="estado ${modo === 'off' ? 'off' : (c && c.largo ? 'largo' : (c ? 'corre' : 'pausa'))}">${esc(etiqueta)}</span><button class="ic" id="achicar" title="Achicar: solo los números, en una esquina (Ctrl+Alt+M)">▁</button></span></div>
     <div class="digitos ${modo}${c ? '' : ' quieto'}" id="dig">${reloj(seg)}</div>
     <div class="tarea"><div class="ruta" title="${esc(ruta)}">${esc(ruta)}</div><div class="nombre" title="${esc(nombre)}">${esc(nombre)}</div></div>
-    <div class="pie"><span>Hoy <b id="hoy">${hms(hoy)}</b>${c && !sinRespuesta && c.acumulado_previo != null ? ` · Tarea <b id="acu">${hms(c.acumulado_previo + seg)}</b>` : ''}</span>
+    <div class="pie"><span>Hoy <b id="hoy">${hms(hoy)}</b>${c && !sinRespuesta && c.acumulado_previo != null ? ` · Tarea <b id="acu">${hms(c.acumulado_previo + sesionCorriendo())}</b>` : ''}</span>
       <div class="acc">${c ? '<button class="principal" id="pausar">⏸ Pausar</button>' : (d.tareas.length ? `<select id="sel" title="Tarea a iniciar">${opciones}</select><button class="verde" id="iniciar">▶ Iniciar</button>` : '')}
         ${c && d.tareas.length > 1 ? `<select id="cambiar" title="Pasar a otra tarea"><option value="">Cambiar…</option>${opciones.replace(' selected', '')}</select>` : ''}</div></div>
     ${R.error ? `<div class="error" style="text-align:center">${esc(R.error)}</div>` : ''}`;
@@ -175,7 +181,7 @@ function pintar() {
 }
 function pintarMini(d, c, sinRespuesta) {
   const modo = sinRespuesta ? 'off' : (c ? 'corre' : 'pausa');
-  const seg = sinRespuesta ? NaN : (c ? segundosCorriendo() : d.totales.hoy);
+  const seg = sinRespuesta ? NaN : (c ? segundosCorriendo() : segundosPausado(d));
   const tip = sinRespuesta ? 'Sin conexión con el portal' : (c ? `${[c.proyecto, c.equipo, c.tarea].filter(Boolean).join(' › ')}${c.largo ? ' — ¿se olvidó?' : ''}` : `Pausado · hoy ${hms(d.totales.hoy)}`);
   document.title = c && !sinRespuesta ? `${hms(seg)} · ${c.tarea}` : 'Reloj · Cronos';
   $('#app').innerHTML = `<div class="mi" title="${esc(tip)}"><div class="digitos ${modo}${c ? '' : ' quieto'}" id="dig">${reloj(seg)}</div><button id="agrandar" title="Agrandar (Ctrl+Alt+M)">⤢</button></div>`;
@@ -199,7 +205,7 @@ function avisar() {                           // le cuenta al programa de escrit
 function alternar() {                         // pausar si está corriendo; si no, seguir con la última tarea (o la primera)
   const d = R.datos; if (!d) return;
   if (d.corriendo) return accion(() => api('POST', '/api/crono/pausar'));
-  const id = (d.tareas.find((t) => String(t.id) === localStorage.getItem('rj_ultima')) || d.tareas[0] || {}).id;
+  const id = d.ultima ? d.ultima.tarea_id : (d.tareas.find((t) => String(t.id) === localStorage.getItem('rj_ultima')) || d.tareas[0] || {}).id;
   if (id) accion(() => api('POST', `/api/crono/tareas/${id}/iniciar`));
 }
 /* cada segundo solo se redibujan los números, para no pisar lo que la persona está tocando */
@@ -211,7 +217,7 @@ function latido() {
   const seg = segundosCorriendo();
   $('#dig').innerHTML = reloj(seg);
   if ($('#hoy')) $('#hoy').textContent = hms(R.datos.totales.hoy + (Date.now() - R.leidoEn) / 1000);
-  if ($('#acu')) $('#acu').textContent = hms(c.acumulado_previo + seg);
+  if ($('#acu')) $('#acu').textContent = hms(c.acumulado_previo + sesionCorriendo());
   document.title = `${hms(seg)} · ${c.tarea}`;
   avisar();
 }
