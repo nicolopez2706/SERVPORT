@@ -599,3 +599,15 @@ def test_script_de_prueba_previa_no_escribe_nada(mg, tmp_path):
     sin = subprocess.run([sys.executable, "-I", str(base / "magnus_prueba.py")], capture_output=True, text=True, cwd=base,
                          env={k: v for k, v in os.environ.items() if k != "MAGNUS_PEDIDOS"})
     assert sin.returncode == 1 and "NO SE PUDO LEER" in sin.stdout
+
+
+def test_pantalla_del_reloj_de_escritorio_existe_y_usa_las_rutas_del_cronometro():
+    """El reloj (reloj.html) usa solo rutas que existen: resumen, iniciar y pausar; y el portal la sirve en /reloj."""
+    from app import router
+    html = (Path(__file__).resolve().parent.parent / "app" / "static" / "reloj.html").read_text(encoding="utf-8")
+    for ruta in ("/api/crono/resumen", "/api/crono/pausar", "/api/crono/tareas/${", "/iniciar", "/api/login"):
+        assert ruta in html
+    patrones = {m for _, m, _ in router.ROUTES} if hasattr(router, "ROUTES") else set()
+    if patrones:
+        assert r"/api/crono/resumen" in patrones and r"/api/crono/pausar" in patrones
+    assert '@app.get("/reloj")' in (Path(__file__).resolve().parent.parent / "app" / "main.py").read_text(encoding="utf-8")

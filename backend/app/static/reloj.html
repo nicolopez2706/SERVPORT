@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reloj · Cronos</title>
+<style>
+  :root { --rojo: #ff3b2f; --ambar: #ffb020; --apagado: #2a1210; --fondo: #070707; --texto: #e9e6e1; --tenue: #8d8780; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--fondo); color: var(--texto); font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #app { height: 100%; display: flex; flex-direction: column; padding: 2.2vmin 3vw; gap: 1.2vmin; -webkit-app-region: drag; }
+  button, select, input, .nodrag { -webkit-app-region: no-drag; }
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: clamp(9px, 3.2vmin, 13px); letter-spacing: .14em; color: var(--tenue); text-transform: uppercase; }
+  .top b { color: var(--texto); font-weight: 600; letter-spacing: .08em; }
+  .estado { padding: .2em .8em; border-radius: 2em; border: 1px solid currentColor; font-size: .95em; }
+  .estado.corre { color: var(--rojo); } .estado.pausa { color: var(--ambar); } .estado.off { color: var(--tenue); }
+  .estado.largo { color: #fff; background: var(--rojo); border-color: var(--rojo); animation: parpadeo 1s steps(2) infinite; }
+  .digitos { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .digitos svg { width: 100%; height: 100%; max-height: 38vmin; filter: drop-shadow(0 0 1.1vmin rgba(255, 59, 47, .55)); }
+  .pausa .digitos svg, .digitos.pausa svg { filter: drop-shadow(0 0 .8vmin rgba(255, 176, 32, .35)); }
+  .digitos.off svg { filter: none; }
+  .seg { fill: var(--apagado); } .corre .seg.on { fill: var(--rojo); } .pausa .seg.on { fill: var(--ambar); } .off .seg.on { fill: #4b4743; }
+  .dos .on { animation: dospuntos 1s steps(2) infinite; } .quieto .dos .on { animation: none; }
+  .tarea { text-align: center; line-height: 1.25; min-height: 0; }
+  .ruta { font-size: clamp(9px, 3.4vmin, 14px); color: var(--ambar); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nombre { font-size: clamp(14px, 6.4vmin, 26px); font-weight: 600; margin-top: .4vmin; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pie { display: flex; justify-content: space-between; align-items: center; gap: 2vw; font-size: clamp(10px, 3.4vmin, 14px); color: var(--tenue); }
+  .pie b { color: var(--texto); font-variant-numeric: tabular-nums; }
+  .acc { display: flex; gap: 1.4vw; align-items: center; min-width: 0; }
+  button { font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; border: 1px solid #3a3531; background: #17140f; color: var(--texto); padding: .45em 1em; }
+  button:hover { background: #221d17; } button.principal { background: var(--rojo); border-color: var(--rojo); color: #fff; } button.principal:hover { background: #ff5a4f; }
+  button.verde { background: #1f8f4e; border-color: #1f8f4e; color: #fff; } button.verde:hover { background: #26a95c; }
+  select { font: inherit; max-width: 34vw; background: #17140f; color: var(--texto); border: 1px solid #3a3531; border-radius: 6px; padding: .4em .5em; }
+  .centro { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.6vmin; padding: 6vmin; text-align: center; -webkit-app-region: drag; }
+  .centro h1 { font-size: clamp(16px, 6vmin, 22px); letter-spacing: .1em; } .centro p { color: var(--tenue); font-size: clamp(11px, 3.6vmin, 14px); }
+  .centro input { width: min(100%, 300px); font: inherit; padding: .55em .7em; border-radius: 6px; border: 1px solid #3a3531; background: #121010; color: var(--texto); }
+  .error { color: #ff8a80; min-height: 1.2em; }
+  @keyframes dospuntos { 50% { opacity: .15; } } @keyframes parpadeo { 50% { opacity: .55; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const R = { token: localStorage.getItem('sv_token'), datos: null, leidoEn: 0, error: null, nombre: '', ocupado: false };
+const SONDEO_MS = 10000;            // cada cuánto le pregunta al portal
+const MAX_SIN_RESPUESTA_MS = 45000; // si el portal no contesta en este tiempo, deja de contar: no se inventa tiempo
+
+/* ---- dígitos de 7 segmentos dibujados (no necesita ninguna fuente) ---- */
+const SEGS = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+const W = 60, H = 104, T = 11, G = 2;        // ancho/alto de un dígito, grosor de segmento, separación
+function poligono(s) {
+  const h = (y) => `${T / 2 + G},${y} ${T + G},${y - T / 2} ${W - T - G},${y - T / 2} ${W - T / 2 - G},${y} ${W - T - G},${y + T / 2} ${T + G},${y + T / 2}`;
+  const v = (x, y0, y1) => `${x},${y0 + T / 2 + G} ${x + T / 2},${y0 + T + G} ${x + T / 2},${y1 - T - G} ${x},${y1 - T / 2 - G} ${x - T / 2},${y1 - T - G} ${x - T / 2},${y0 + T + G}`;
+  const m = H / 2;
+  return { a: h(T / 2), g: h(m), d: h(H - T / 2), f: v(T / 2, 0, m), b: v(W - T / 2, 0, m), e: v(T / 2, m, H), c: v(W - T / 2, m, H) }[s];
+}
+function digito(n, x) {
+  const on = n === null ? '' : SEGS[n];
+  return `<g transform="translate(${x},0)">${'abcdefg'.split('').map((s) => `<polygon class="seg${on.includes(s) ? ' on' : ''}" points="${poligono(s)}"/>`).join('')}</g>`;
+}
+function dosPuntos(x) { return `<g class="dos" transform="translate(${x},0)"><circle class="seg on" cx="6" cy="${H * .32}" r="5.5"/><circle class="seg on" cx="6" cy="${H * .68}" r="5.5"/></g>`; }
+function reloj(seg) {
+  const ok = Number.isFinite(seg);
+  const s = ok ? Math.max(0, Math.floor(seg)) : 0, hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = s % 60;
+  const d = ok ? [Math.floor(hh / 10) % 10, hh % 10, Math.floor(mm / 10), mm % 10, Math.floor(ss / 10), ss % 10] : [null, null, null, null, null, null];
+  const sep = 14, paso = W + 10;               // dos dígitos, separador, dos dígitos, separador, dos dígitos
+  let x = 0, out = '';
+  [0, 1].forEach((i) => { out += digito(d[i], x); x += paso; }); out += dosPuntos(x - 2); x += sep + 6;
+  [2, 3].forEach((i) => { out += digito(d[i], x); x += paso; }); out += dosPuntos(x - 2); x += sep + 6;
+  [4, 5].forEach((i) => { out += digito(d[i], x); x += paso; });
+  return `<svg viewBox="0 0 ${x - 10} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${ok ? `${hh} horas ${mm} minutos ${ss} segundos` : 'sin dato'}">${out}</svg>`;
+}
+const hms = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+
+/* ---- portal ---- */
+async function api(method, path, body) {
+  let r;
+  try { r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(R.token ? { Authorization: 'Bearer ' + R.token } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+  catch (e) { throw new Error('No se pudo hablar con el portal.'); }
+  let d = {}; try { d = await r.json(); } catch (e) { /* sin cuerpo */ }
+  if (r.status === 401) { R.token = null; localStorage.removeItem('sv_token'); const e = new Error('Tu sesión venció.'); e.sesion = true; throw e; }
+  if (!r.ok) throw new Error(d.detail || 'Algo salió mal (' + r.status + ')');
+  return d;
+}
+async function leer() {
+  if (!R.token) return pintar();
+  try {
+    const d = await api('GET', '/api/crono/resumen');
+    R.datos = d; R.leidoEn = Date.now(); R.error = null;
+    if (!R.nombre) { try { const m = await api('GET', '/api/me'); R.nombre = (m.user || m).name || ''; } catch (e) { /* el nombre es solo decorativo */ } }
+    if (d.corriendo) localStorage.setItem('rj_ultima', String(d.corriendo.tarea_id));
+  } catch (e) {
+    if (e.sesion) { R.datos = null; R.error = null; } else R.error = e.message;
+  }
+  pintar();
+}
+async function accion(fn) {
+  if (R.ocupado) return; R.ocupado = true;
+  try { await fn(); await leer(); } catch (e) { R.error = e.message; pintar(); setTimeout(() => { R.error = null; pintar(); }, 6000); }
+  R.ocupado = false;
+}
+
+/* ---- pantallas ---- */
+function pantallaIngreso(msg) {
+  $('#app').innerHTML = `<div class="centro"><h1>SERVELEC · RELOJ</h1><p>Ingresá con tu correo y clave del portal.</p>
+    <form id="f" class="nodrag" style="display:flex;flex-direction:column;gap:1.2vmin;align-items:center;width:100%">
+      <input name="email" type="email" placeholder="Correo" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Clave" autocomplete="current-password" required>
+      <button class="principal" type="submit">Entrar</button></form><div class="error" id="err">${esc(msg || '')}</div></div>`;
+  $('#f').onsubmit = async (ev) => {
+    ev.preventDefault(); const f = new FormData(ev.target);
+    try {
+      const r = await api('POST', '/api/login', { email: f.get('email'), password: f.get('password') });
+      if (r.user && r.user.must_change) { $('#err').textContent = 'Tenés una clave temporal: entrá primero al portal y elegí tu clave.'; return; }
+      R.token = r.token; localStorage.setItem('sv_token', r.token); leer();
+    } catch (e) { $('#err').textContent = e.message; }
+  };
+}
+function segundosCorriendo() {
+  const c = R.datos && R.datos.corriendo; if (!c) return null;
+  return c.segundos + (Date.now() - R.leidoEn) / 1000;
+}
+function pintar() {
+  if (!R.token) return pantallaIngreso();
+  if (!R.datos) { $('#app').innerHTML = `<div class="centro"><h1>SERVELEC · RELOJ</h1><p>${esc(R.error || 'Conectando con el portal…')}</p></div>`; return; }
+  const d = R.datos, c = d.corriendo;
+  const sinRespuesta = Date.now() - R.leidoEn > MAX_SIN_RESPUESTA_MS;
+  let modo = c ? 'corre' : 'pausa', etiqueta = c ? 'En curso' : 'Pausado', seg = c ? segundosCorriendo() : d.totales.hoy;
+  if (sinRespuesta) { modo = 'off'; etiqueta = 'Sin conexión'; seg = NaN; }
+  else if (c && c.largo) etiqueta = `¿Se olvidó? +${d.aviso_horas} h`;
+  const hoy = d.totales.hoy + (c && !sinRespuesta ? (Date.now() - R.leidoEn) / 1000 : 0);   // el total de hoy ya trae lo corrido hasta la lectura
+  const ultima = localStorage.getItem('rj_ultima');
+  const opciones = d.tareas.map((t) => `<option value="${t.id}"${String(t.id) === ultima ? ' selected' : ''}>${esc((t.proyecto ? t.proyecto + ' › ' : '') + (t.equipo ? t.equipo + ' › ' : '') + t.titulo)}</option>`).join('');
+  const ruta = c ? [c.proyecto, c.equipo].filter(Boolean).join('  ›  ') : (sinRespuesta ? 'Reintentando…' : 'Sin tarea en curso · mostrando el total de hoy');
+  const nombre = c ? c.tarea : (d.tareas.length ? 'Elegí una tarea y tocá Iniciar' : 'No tenés tareas asignadas');
+  document.title = c && !sinRespuesta ? `${hms(seg)} · ${c.tarea}` : 'Reloj · Cronos';
+  const prev = $('#sel') ? $('#sel').value : null;
+  $('#app').innerHTML = `
+    <div class="top"><span><b>${esc((R.nombre || '').split(' ')[0] || 'Cronos')}</b> · Cronos</span><span class="estado ${modo === 'off' ? 'off' : (c && c.largo ? 'largo' : (c ? 'corre' : 'pausa'))}">${esc(etiqueta)}</span></div>
+    <div class="digitos ${modo}${c ? '' : ' quieto'}" id="dig">${reloj(seg)}</div>
+    <div class="tarea"><div class="ruta" title="${esc(ruta)}">${esc(ruta)}</div><div class="nombre" title="${esc(nombre)}">${esc(nombre)}</div></div>
+    <div class="pie"><span>Hoy <b id="hoy">${hms(hoy)}</b>${c && !sinRespuesta && c.acumulado_previo != null ? ` · Tarea <b id="acu">${hms(c.acumulado_previo + seg)}</b>` : ''}</span>
+      <div class="acc">${c ? '<button class="principal" id="pausar">⏸ Pausar</button>' : (d.tareas.length ? `<select id="sel" title="Tarea a iniciar">${opciones}</select><button class="verde" id="iniciar">▶ Iniciar</button>` : '')}
+        ${c && d.tareas.length > 1 ? `<select id="cambiar" title="Pasar a otra tarea"><option value="">Cambiar…</option>${opciones.replace(' selected', '')}</select>` : ''}</div></div>
+    ${R.error ? `<div class="error" style="text-align:center">${esc(R.error)}</div>` : ''}`;
+  if (prev && $('#sel')) $('#sel').value = prev;
+  const p = $('#pausar'); if (p) p.onclick = () => accion(() => api('POST', '/api/crono/pausar'));
+  const i = $('#iniciar'); if (i) i.onclick = () => accion(() => { localStorage.setItem('rj_ultima', $('#sel').value); return api('POST', `/api/crono/tareas/${$('#sel').value}/iniciar`); });
+  const ch = $('#cambiar'); if (ch) ch.onchange = () => ch.value && accion(() => api('POST', `/api/crono/tareas/${ch.value}/iniciar`));
+}
+/* cada segundo solo se redibujan los números, para no pisar lo que la persona está tocando */
+function latido() {
+  const c = R.datos && R.datos.corriendo;
+  if (!R.datos) return;
+  if (Date.now() - R.leidoEn > MAX_SIN_RESPUESTA_MS) { if ($('#dig') && !$('#dig').classList.contains('off')) pintar(); return; }
+  if (!c || !$('#dig')) return;
+  const seg = segundosCorriendo();
+  $('#dig').innerHTML = reloj(seg);
+  if ($('#hoy')) $('#hoy').textContent = hms(R.datos.totales.hoy + (Date.now() - R.leidoEn) / 1000);
+  if ($('#acu')) $('#acu').textContent = hms(c.acumulado_previo + seg);
+  document.title = `${hms(seg)} · ${c.tarea}`;
+}
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || /INPUT|SELECT|TEXTAREA|BUTTON/.test((e.target || {}).tagName || '')) return;
+  e.preventDefault(); const b = $('#pausar') || $('#iniciar'); if (b) b.click();
+});
+setInterval(latido, 1000);
+setInterval(leer, SONDEO_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) leer(); });
+leer(); pintar();
+</script>
+</body>
+</html>

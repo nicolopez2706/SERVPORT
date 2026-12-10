@@ -116,6 +116,12 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/reloj")
+def reloj():
+    """Reloj de escritorio de Cronos (pantalla chica, estilo display): la abre el programa de escritorio o cualquier navegador."""
+    return FileResponse(STATIC / "reloj.html")
+
+
 @app.get("/static/{name}")
 def static_file(name: str):
     f = STATIC / Path(name).name

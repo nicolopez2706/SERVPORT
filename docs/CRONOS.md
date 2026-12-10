@@ -125,6 +125,12 @@ lectura automática con `MAGNUS_REFRESH` (minutos), o un flujo de n8n que llame 
 - Al pasar una tarea a *En espera*, *En revisión*, *Completada* o *Cancelada*, o un proyecto a *Completado*/*Cancelado*, se pausan sus cronómetros.
 - Un cronómetro que lleva más de `CRONO_AVISO_HORAS` (9 por defecto) se marca como «¿Se lo olvidó?»; Gerencia y Sistemas lo ven en *Mi tablero* y lo pueden pausar.
 
+## Reloj de escritorio
+
+Pantalla `/reloj` del portal (y programa de Windows en la carpeta `reloj/`): una ventana chica siempre encima, con dígitos tipo display de gimnasio,
+que muestra el pedido › equipo › tarea en curso y el tiempo. Pausar/iniciar (barra espaciadora), elegir otra tarea y ver el total de hoy.
+Si el portal no responde pasa a gris «Sin conexión» y deja de contar (no inventa tiempo). Ver `reloj/README.md`.
+
 ## Estados
 
 **Tarea:** Pendiente · En proceso · En espera (frenada por algo externo) · En revisión (hecha, falta control) · Completada · Cancelada.
