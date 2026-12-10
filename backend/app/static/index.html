@@ -761,8 +761,13 @@ button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;o
   recordar(v) { try { localStorage.setItem('sv_flot', v ? '1' : '0'); } catch (e) { /* sin almacenamiento: queda solo para esta vez */ } },
   tam() { let t = null; try { t = localStorage.getItem('sv_flot_t'); } catch (e) { /* nada */ } return this.TAM[t] ? t : 'chico'; },
   activo() { return !!(this.w && !this.w.closed); },
-  async abrir() {
-    if (this.activo()) return;
+  abrir() {
+    if (this.activo()) return Promise.resolve();
+    if (this.abriendo) return this.abriendo;                  // un solo pedido a la vez: dos clics seguidos no abren dos ventanas
+    this.abriendo = this._abrir().finally(() => { this.abriendo = null; });
+    return this.abriendo;
+  },
+  async _abrir() {
     if (!this.soporta()) throw new Error('Este navegador solo permite la ventana flotante en páginas seguras.');
     const t = this.TAM[this.tam()];
     const w = await window.documentPictureInPicture.requestWindow({ width: t.w, height: t.h });
@@ -858,7 +863,7 @@ button:hover{background:#2c2d33}button:focus-visible{outline:2px solid #f5a524;o
 };
 window.addEventListener('pagehide', () => { Flot.saliendo = true; });
 /* si se recargó el portal con un cronómetro corriendo y el reloj flotante activado, vuelve a abrirse con el primer clic (el navegador exige un clic) */
-document.addEventListener('click', () => { if (Flot.quiere() && Flot.soporta() && !Flot.activo() && S.cr && S.cr.corriendo) Flot.abrir().catch(() => {}); }, true);
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-act="crflot"],[data-act="crflotpop"]')) return; if (Flot.quiere() && Flot.soporta() && !Flot.activo() && S.cr && S.cr.corriendo) Flot.abrir().catch(() => {}); }, true);
 
 function crPillBase() {
   if (!S.cr) return '';
