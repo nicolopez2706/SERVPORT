@@ -156,6 +156,11 @@ CREATE TABLE IF NOT EXISTS cr_permisos (
   otorgado_por TEXT NOT NULL,
   otorgado_en TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cr_supervisores (
+  email TEXT PRIMARY KEY,
+  otorgado_por TEXT NOT NULL,
+  otorgado_en TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cr_auditoria (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   en TEXT NOT NULL,

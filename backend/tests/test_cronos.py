@@ -274,3 +274,90 @@ def test_n8n_no_aparece_en_cronos(cr):
     assert "n8n@x" not in [p["email"] for p in cronos.equipo(u["ger@x"])["personas"]]
     with pytest.raises(ValueError):
         cronos.agregar_miembro(u["ger@x"], gid, "n8n@x")
+
+
+# ------------------------------------------------------------------ supervisor de Ingeniería
+def test_supervisor_ve_todos_los_pedidos_de_ingenieria_solo_para_mirar(cr):
+    u, gid, pid, t1, t2 = cr
+    ab = u["ab@x"]                                            # Abastecimiento: del área Ingeniería, pero NO es miembro del grupo
+    assert cronos.listar_grupos(ab) == []
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_grupo(ab, gid)
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_proyecto(ab, pid)
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_tarea(ab, t1)
+
+    cronos.dar_supervisor(u["sis@x"], "ab@x")
+    assert [g["id"] for g in cronos.listar_grupos(ab)] == [gid]
+    assert cronos.obtener_grupo(ab, gid)["proyectos"][0]["id"] == pid
+    assert {t["id"] for t in cronos.obtener_proyecto(ab, pid)["tareas"]} == {t1, t2}
+    d = cronos.obtener_tarea(ab, t1)
+    assert d["puede_cronometrar"] is False and d["puede_derivar"] is False
+    assert cronos.resumen(ab)["grupos"] == 1
+
+    # mirar sí; cambiar nada: no es miembro
+    for fn in (lambda: cronos.crear_proyecto(ab, gid, "Otro"), lambda: cronos.crear_tarea(ab, pid, "Nueva"),
+               lambda: cronos.iniciar(ab, t2), lambda: cronos.editar_proyecto(ab, pid, {"nombre": "X"}),
+               lambda: cronos.editar_tarea(ab, t1, {"titulo": "X"}), lambda: cronos.agregar_miembro(ab, gid, "col2@x"),
+               lambda: cronos.derivar(ab, t1, "col2@x"), lambda: cronos.cargar_registro(ab, t1, "2026-12-01T09:00", "2026-12-01T10:00", motivo="prueba de permisos")):
+        with pytest.raises(PermissionDenied):
+            fn()
+
+    # lo tilda y destilda solo Gerencia/Sistemas; al sacarlo vuelve a no ver nada
+    cronos.dar_supervisor(u["sis@x"], "ab@x", False)
+    assert cronos.listar_grupos(ab) == []
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_proyecto(ab, pid)
+
+
+def test_supervisor_reglas(cr):
+    u, gid, pid, t1, t2 = cr
+    for quien in ("ing@x", "col@x", "ab@x"):                  # ni un líder ni el propio interesado se lo pueden dar
+        with pytest.raises(PermissionDenied):
+            cronos.dar_supervisor(u[quien], "ab@x")
+    with pytest.raises(ValueError):
+        cronos.dar_supervisor(u["sis@x"], "ger@x")            # Gerencia ya ve todo
+    with pytest.raises(ValueError):
+        cronos.dar_supervisor(u["sis@x"], "nadie@x")
+    with pytest.raises(ValueError):
+        cronos.dar_supervisor(u["sis@x"], "ab@x", False)      # no lo era
+    cronos.dar_supervisor(u["sis@x"], "ab@x")
+    with pytest.raises(ValueError):
+        cronos.dar_supervisor(u["sis@x"], "ab@x")             # ya lo era
+    # queda en la auditoría
+    acc = [a["accion"] for a in cronos.auditoria(u["sis@x"], {"categoria": "todo"})["filas"]]
+    assert "Nombró supervisor de Ingeniería" in acc
+
+
+def test_supervisor_no_ve_grupos_de_administracion_ni_de_otra_area(cr):
+    u, gid, pid, t1, t2 = cr
+    from app import db
+    from app.security import hash_password
+    con = db.connect()
+    con.execute("INSERT INTO users(email,name,role,pw_hash) VALUES(?,?,?,?)", ("adm@x", "Ana", "Administración", hash_password("clave1234")))
+    con.commit(); con.close()
+    with pytest.raises(ValueError):
+        cronos.dar_supervisor(u["sis@x"], "adm@x")            # la casilla es solo para Ingeniería
+    ga = cronos.crear_grupo(u["ger@x"], "Tesorería", "", "administracion")
+    cronos.dar_supervisor(u["sis@x"], "ab@x")
+    with pytest.raises(PermissionDenied):
+        cronos.obtener_grupo(u["ab@x"], ga["id"])
+    assert ga["id"] not in [g["id"] for g in cronos.listar_grupos(u["ab@x"])]
+
+
+def test_supervisor_por_las_rutas(cr):
+    u, gid, pid, t1, t2 = cr
+    from app.router import dispatch
+    from app.security import make_token
+    sis, ing, ab = make_token("sis@x"), make_token("ing@x"), make_token("ab@x")
+    assert dispatch("POST", "/api/crono/supervisores", body={"email": "ab@x"}, token=ing)[0] == 403
+    assert dispatch("GET", f"/api/crono/proyectos/{pid}", token=ab)[0] == 403
+    assert dispatch("POST", "/api/crono/supervisores", body={"email": "ab@x"}, token=sis)[0] == 200
+    assert dispatch("GET", f"/api/crono/proyectos/{pid}", token=ab)[0] == 200
+    st, eq = dispatch("GET", "/api/crono/equipo", token=sis)
+    per = {p["email"]: p for p in eq["personas"]}
+    assert per["ab@x"]["supervisor"] is True and per["ab@x"]["puede_ser_supervisor"] is True
+    assert per["ing@x"]["supervisor"] is False and per["ger@x"]["puede_ser_supervisor"] is False
+    assert dispatch("POST", "/api/crono/supervisores", body={"email": "ab@x", "activo": False}, token=sis)[0] == 200
+    assert dispatch("GET", f"/api/crono/proyectos/{pid}", token=ab)[0] == 403

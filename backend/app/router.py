@@ -141,6 +141,7 @@ ROUTES = [
     ("GET", r"/api/crono/equipo", lambda u, m, q, b: cronos.equipo(u)),
     ("POST", r"/api/crono/valores", lambda u, m, q, b: cronos.cargar_valor(u, b.get("email"), b.get("valor"), b.get("desde"))),
     ("GET", r"/api/crono/valores/([^/]+)", lambda u, m, q, b: cronos.historial_valores(u, m[0])),
+    ("POST", r"/api/crono/supervisores", lambda u, m, q, b: cronos.dar_supervisor(u, b.get("email"), b.get("activo", True) is not False)),
     ("POST", r"/api/crono/permisos", lambda u, m, q, b: cronos.dar_permiso(u, b.get("email"), b.get("activo", True) is not False, b.get("hasta"))),
     ("GET", r"/api/crono/informe", lambda u, m, q, b: cronos.informe(u, q)),
     ("GET", r"/api/crono/exportar", lambda u, m, q, b: cronos.exportar(u, q)),

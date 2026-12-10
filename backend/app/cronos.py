@@ -201,6 +201,20 @@ def _ver_grupo(con, u, gid):
     raise PermissionDenied("No sos miembro de ese grupo de trabajo.")
 
 
+def es_supervisor(con, u):
+    """Supervisor de Ingeniería: una persona del área a la que Gerencia/Sistemas le tildó la casilla. Ve todos los grupos y pedidos
+    de Ingeniería para MIRAR (no cronometra, edita ni cambia miembros en los grupos donde no es miembro)."""
+    return (bool(u) and not es_admin(u) and area_de(u["role"]) == "ingenieria"
+            and con.execute("SELECT 1 FROM cr_supervisores WHERE email=?", (u["email"],)).fetchone() is not None)
+
+
+def _ver_grupo_lectura(con, u, gid):
+    """Para pantallas de solo lectura (grupo, proyecto, tarea): además de los miembros, deja pasar al supervisor de Ingeniería."""
+    if es_supervisor(con, u) and _grupo(con, gid)["area"] == "ingenieria":
+        return
+    _ver_grupo(con, u, gid)
+
+
 def _es_lider(con, gid, email):
     m = _miembro(con, gid, email)
     return bool(m and m["lider"])
@@ -216,6 +230,8 @@ def _gestiona_grupo(con, u, gid):
 def _grupos_de(con, u):
     if es_admin(u):
         return [r["id"] for r in con.execute("SELECT id FROM cr_grupos")]
+    if es_supervisor(con, u):
+        return [r["id"] for r in con.execute("SELECT id FROM cr_grupos WHERE area='ingenieria'")]
     return [r["grupo_id"] for r in con.execute("SELECT m.grupo_id FROM cr_miembros m JOIN cr_grupos g ON g.id=m.grupo_id "
                                                "WHERE m.email=? AND g.area=?", (u["email"], area_usuario(u)))]
 
@@ -431,6 +447,7 @@ def listar_grupos(u, incluir_archivados=False):
                         "miembros": len(miembros), "lideres": [nombres.get(m["email"], m["email"]) for m in miembros if m["lider"]],
                         "proyectos_abiertos": abiertos, "proyectos": sum(r["n"] for r in pr), "segundos": seg,
                         "soy_lider": any(m["email"] == u["email"] and m["lider"] for m in miembros),
+                        "soy_miembro": any(m["email"] == u["email"] for m in miembros),
                         "mensuales": con.execute("SELECT COUNT(*) FROM cr_plantillas WHERE grupo_id=? AND tipo='mensual' AND activa=1",
                                                  (g["id"],)).fetchone()[0]})
         return out
@@ -511,7 +528,7 @@ def obtener_grupo(u, gid):
     con = connect()
     try:
         g = _grupo(con, gid)
-        _ver_grupo(con, u, gid)
+        _ver_grupo_lectura(con, u, gid)
         nombres = _nombres(con)
         roles = {r["email"]: r["role"] for r in con.execute("SELECT email, role FROM users")}
         seg_por = {}
@@ -664,7 +681,7 @@ def obtener_proyecto(u, pid):
     con = connect()
     try:
         p = _proyecto(con, pid)
-        _ver_grupo(con, u, p["grupo_id"])
+        _ver_grupo_lectura(con, u, p["grupo_id"])
         g = _grupo(con, p["grupo_id"])
         nombres = _nombres(con)
         tareas = [_tarea_corta(con, t, nombres, u["email"]) for t in con.execute(
@@ -796,7 +813,7 @@ def obtener_tarea(u, tid):
     con = connect()
     try:
         t = _tarea(con, tid)
-        _ver_grupo(con, u, t["grupo_id"])
+        _ver_grupo_lectura(con, u, t["grupo_id"])
         nombres = _nombres(con)
         d = _tarea_corta(con, t, nombres, u["email"])
         g = _grupo(con, t["grupo_id"])
@@ -1178,7 +1195,9 @@ def equipo(u):
                 continue
             c = _corriendo(con, r["email"])
             d = {"email": r["email"], "nombre": r["name"], "area": r["role"], "grupos": grupos.get(r["email"], []),
-                 "permiso": _permiso_vigente(con, r["email"]), "corriendo": _corriendo_dict(con, c, nombres)}
+                 "permiso": _permiso_vigente(con, r["email"]), "corriendo": _corriendo_dict(con, c, nombres),
+                 "puede_ser_supervisor": area_de(r["role"]) == "ingenieria",
+                 "supervisor": con.execute("SELECT 1 FROM cr_supervisores WHERE email=?", (r["email"],)).fetchone() is not None}
             if ve_valores(u):
                 d["valor_hora"] = valores.actual(r["email"])
                 prox = [x for x in valores.h.get(r["email"], []) if x[0] > dt.date.today().isoformat()]
@@ -1239,6 +1258,32 @@ def dar_permiso(u, email, activo=True, hasta=None):
                 raise ValueError("Esa persona no tenía permiso.")
             con.execute("DELETE FROM cr_permisos WHERE email=?", (r["email"],))
             _aud(con, u, "Quitó el permiso para corregir tiempos", "permiso", None, r["email"], {"hasta": previo["hasta"]}, None)
+        con.commit()
+        return {"ok": True}
+    finally:
+        con.close()
+
+
+def dar_supervisor(u, email, activo=True):
+    """Tilda o destilda «Supervisor» a una persona de Ingeniería: ve todos los grupos y pedidos del área (solo para mirar)."""
+    require(u, "crono_admin")
+    con = connect()
+    try:
+        r = _usuario_crono(con, email)
+        if area_de(r["role"]) != "ingenieria":
+            raise ValueError("Solo las personas de Ingeniería pueden ser supervisoras (Gerencia y Sistemas ya ven todo)." if area_de(r["role"]) is None
+                             else "Solo las personas de Ingeniería pueden ser supervisoras.")
+        previo = con.execute("SELECT 1 FROM cr_supervisores WHERE email=?", (r["email"],)).fetchone()
+        if activo:
+            if previo:
+                raise ValueError("Esa persona ya es supervisora.")
+            con.execute("INSERT INTO cr_supervisores(email,otorgado_por,otorgado_en) VALUES(?,?,?)", (r["email"], u["email"], _iso(ahora())))
+            _aud(con, u, "Nombró supervisor de Ingeniería", "permiso", None, r["email"], {"supervisor": False}, {"supervisor": True})
+        else:
+            if not previo:
+                raise ValueError("Esa persona no era supervisora.")
+            con.execute("DELETE FROM cr_supervisores WHERE email=?", (r["email"],))
+            _aud(con, u, "Sacó el rol de supervisor de Ingeniería", "permiso", None, r["email"], {"supervisor": True}, {"supervisor": False})
         con.commit()
         return {"ok": True}
     finally:
