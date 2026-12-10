@@ -50,7 +50,9 @@ Las áreas **Administración** y **Colaborador** entran solo a Cronos: no ven el
 
 ## Tareas del mes (tareas que se repiten todos los meses)
 
-Pensadas para Administración (liquidaciones, cierres, pagos, conciliaciones…), pero cualquier grupo las puede usar.
+> Relevamiento de las tareas reales de Administración (grupos propuestos, catálogo por mes, calendario anual y lo que el portal cubre o no): [CRONOS_ADMINISTRACION.md](CRONOS_ADMINISTRACION.md).
+
+Son de los grupos de Administración (liquidaciones, cierres, pagos, conciliaciones…); los grupos de Ingeniería trabajan por proyectos y no las tienen.
 Menú **Tareas del mes**, o el botón del mismo nombre dentro de un grupo.
 
 - Cada grupo tiene una lista de **tareas que se repiten todos los meses**, cada una con su responsable, prioridad,
