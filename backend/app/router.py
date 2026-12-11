@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, services
+from . import assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, pase_azul, services
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -98,6 +98,11 @@ ROUTES = [
     ("DELETE", r"/api/users/([^/]+)", lambda u, m, q, b: services.delete_user(u, m[0])),
     ("PATCH", r"/api/users/([^/]+)", lambda u, m, q, b: services.set_role(u, m[0], b.get("role"), b.get("active")) or {"ok": True}),
     # ---------------- Cronos: grupos, proyectos, tareas y tiempos
+    ("GET", r"/api/pase-azul", lambda u, m, q, b: pase_azul.listar(u, q.get("estado") or None)),
+    ("POST", r"/api/pase-azul/evaluar", lambda u, m, q, b: pase_azul.evaluar(u, b.get("simular") in (True, "1", "si", "true"), b.get("origen") or None)),
+    ("GET", r"/api/pase-azul/(\d+)", lambda u, m, q, b: pase_azul.ver(u, int(m[0]))),
+    ("POST", r"/api/pase-azul/(\d+)/autorizar", lambda u, m, q, b: pase_azul.autorizar(u, int(m[0]), b.get("nota", ""))),
+    ("POST", r"/api/pase-azul/(\d+)/rechazar", lambda u, m, q, b: pase_azul.rechazar(u, int(m[0]), b.get("motivo", ""))),
     ("GET", r"/api/crono/resumen", lambda u, m, q, b: cronos.resumen(u)),
     ("GET", r"/api/crono/reloj", lambda u, m, q, b: cronos.reloj(u)),
     ("GET", r"/api/crono/opciones", lambda u, m, q, b: cronos.opciones(u)),

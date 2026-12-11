@@ -45,6 +45,10 @@ PERMS = {
     "audit": ["Gerencia", "Sistemas"],
     "links": ["Ingeniería", "Gerencia", "Sistemas"],    # ver el estado de los accesos directos
     "links_fix": ["Sistemas"],                           # repararlos
+    # ---- pase de verde a azul (pedidos con documentación completa): proponer lo hace el portal; autorizar, una persona
+    "pase_ver": DOC_ROLES + [SERVICE_ROLE],
+    "pase_evaluar": ["Ingeniería", "Sistemas", SERVICE_ROLE],        # n8n lo ejecuta periódicamente
+    "pase_autorizar": ["Ingeniería", "Gerencia", "Sistemas"],        # nunca el usuario de servicio
     # ---- módulo Cronos (tiempos y proyectos)
     "crono": list(ROLES),                                # usar el cronómetro en los grupos donde es miembro
     "crono_admin": ["Gerencia", "Sistemas"],             # ver todos los grupos, nombrar líderes, corregir tiempos de todos, auditoría

@@ -239,6 +239,22 @@ CREATE TABLE IF NOT EXISTS cr_sync (
   ok INTEGER NOT NULL DEFAULT 1,
   resumen TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS pase_azul (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  interno INTEGER NOT NULL,
+  numero TEXT NOT NULL DEFAULT '',
+  cliente TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL,
+  pase TEXT NOT NULL DEFAULT '',
+  firma TEXT NOT NULL DEFAULT '',
+  propuesta TEXT NOT NULL DEFAULT '{}',
+  creado TEXT NOT NULL,
+  creado_por TEXT NOT NULL DEFAULT '',
+  decidido TEXT,
+  decidido_por TEXT,
+  nota TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS pase_azul_interno ON pase_azul(interno, id);
 """
 
 

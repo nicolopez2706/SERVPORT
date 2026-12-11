@@ -64,6 +64,7 @@ def clasificar_filas(filas):
     if ini is None:
         ini, aviso = -1, "no se reconoció el encabezado de columnas: se cuentan todas las filas con 3 celdas o más"
     cuenta, colores, datos = Counter(), Counter(), 0
+    muestra = {"amarillo": [], "naranja": [], "otro": []}
     for f in filas[ini + 1:]:
         celdas = [(t, c) for t, c in f if t not in (None, "")]
         minimo = 2 if ini >= 0 else 3
@@ -78,9 +79,12 @@ def clasificar_filas(filas):
             cl = hex_a_clase(c)
             clases.append(cl)
             colores[(c or "sin relleno", cl)] += 1
-        cuenta[max(clases, key=lambda x: SEVERIDAD[x])] += 1
+        peor = max(clases, key=lambda x: SEVERIDAD[x])
+        cuenta[peor] += 1
+        if peor in muestra and len(muestra[peor]) < 25:                 # qué filas son (para avisar con detalle)
+            muestra[peor].append(" | ".join(str(t).strip()[:40] for t, _ in celdas[:4]))
     return {"filas": datos, "blanco": cuenta["blanco"], "amarillo": cuenta["amarillo"], "naranja": cuenta["naranja"],
-            "otro": cuenta["otro"], "colores": {f"{c} → {cl}": n for (c, cl), n in colores.most_common()}, "aviso": aviso}
+            "otro": cuenta["otro"], "muestra": muestra, "colores": {f"{c} → {cl}": n for (c, cl), n in colores.most_common()}, "aviso": aviso}
 
 
 # ------------------------------------------------------------------ .xlsx

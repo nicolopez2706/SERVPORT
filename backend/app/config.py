@@ -309,6 +309,14 @@ class Settings:
         return os.getenv("PORTAL_URL", "http://127.0.0.1:8000").strip().rstrip("/")
 
     @property
+    def pase_plazo_dias(self):
+        """PASE_AZUL_PLAZO_DIAS: plazo (en días) que se propone a Abastecimiento para codificar en Magnus lo que está en amarillo."""
+        try:
+            return max(1, int(os.getenv("PASE_AZUL_PLAZO_DIAS", "7")))
+        except ValueError:
+            return 7
+
+    @property
     def db_path(self):
         return self.data_dir / "portal.db"
 

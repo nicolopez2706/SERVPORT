@@ -28,6 +28,11 @@ KINDS = {
     "Rechazó solicitud de código": "solicitud_rechazada",
     "Limpieza de obsoletos": "limpieza_obsoletos",
     "Control contra Magnus": "magnus_control",
+    "Propuso pase a azul": "pase_azul_pendiente",
+    "Pase a azul bloqueado": "pase_azul_bloqueado",
+    "Pase a azul requiere revisión": "pase_azul_revisar",
+    "Autorizó pase a azul": "pase_azul_autorizado",
+    "Rechazó pase a azul": "pase_azul_rechazado",
 }
 
 _Q = queue.Queue(maxsize=500)
@@ -68,6 +73,29 @@ def _order_summary(target):
         con.close()
 
 
+def _pase_summary(target):
+    """Resumen de una propuesta de pase de verde a azul ('pase#7'), con el detalle para decidir y el enlace a la pantalla del portal."""
+    if not (isinstance(target, str) and target.startswith("pase#") and target[5:].isdigit()):
+        return None
+    from .db import connect
+    con = connect()
+    try:
+        r = con.execute("SELECT * FROM pase_azul WHERE id=?", (int(target[5:]),)).fetchone()
+        if not r:
+            return None
+        prop = json.loads(r["propuesta"] or "{}")
+        equipos = [{"codigo": e["codigo"], "descripcion": e.get("descripcion", ""), "cantidad": e.get("cantidad"), "pase": e["pase"],
+                    "filas": e["filas"], "blanco": e["blanco"], "amarillo": e["amarillo"], "naranja": e["naranja"], "motivo": e.get("motivo", ""),
+                    "detalle_amarillo": e.get("detalle_amarillo", [])[:10], "detalle_naranja": e.get("detalle_naranja", [])[:10]}
+                   for e in prop.get("equipos", [])]
+        return {"id": r["id"], "pedido": r["numero"], "interno": r["interno"], "cliente": r["cliente"], "entrega": prop.get("entrega"),
+                "estado": r["estado"], "pase": r["pase"], "motivo": prop.get("motivo", ""), "equipos": equipos,
+                "tareas_abastecimiento": prop.get("tareas_abastecimiento", []), "decidido_por": r["decidido_por"], "nota": r["nota"],
+                "url": f"{settings.portal_url}/#/pase-azul/{r['id']}"}
+    finally:
+        con.close()
+
+
 def _payload(item):
     p = {"event": item["kind"], "action": item["action"], "target": item["target"], "detail": item["detail"],
          "by": item["by"], "at": item["at"], "portal_url": settings.portal_url}
@@ -77,6 +105,12 @@ def _payload(item):
         o = None
     if o:
         p["order"] = o
+    try:
+        pz = _pase_summary(item["target"])
+    except Exception:
+        pz = None
+    if pz:
+        p["pase_azul"] = pz
     return p
 
 
