@@ -57,35 +57,54 @@ def _recorrer(carpeta):
     return out
 
 
-def _productos(raiz, filtro_familia=""):
-    """[(familia, nombre_producto, carpeta)]. Producto = carpeta dentro de Productos_Catalogo / Productos_Especiales; si la
-    raiz no tiene ese esquema, se usa familia/producto (dos niveles)."""
-    raiz = Path(raiz)
-    res, con_marca = [], False
+SALTEAR_CARPETAS = {"placas", "instructivos", "protocolos_procedimientos", "1_comercial", "documentación_en_proceso", "documentacion_en_proceso",
+                    "thumbs.db", "varios"}          # no tienen productos con lista de materiales (placas electrónicas, instructivos, comercial…)
+MAX_NIVEL = 5
+
+
+def _es_producto(nombre):
+    """Una carpeta de producto empieza con un código (tiene algún número): «RIT4H2MA 110 50 CD L». «Topograficos genericos» no."""
+    return any(ch.isdigit() for ch in _codigo_de_carpeta(nombre))
+
+
+def _hijos_dir(p):
     try:
-        familias = sorted((p for p in raiz.iterdir() if p.is_dir() and not _es_obsoleto(p.name)), key=lambda p: p.name.lower())
-    except OSError as e:
-        raise SystemExit(f"No se puede leer {raiz}: {e}")
-    for fam in familias:
+        return sorted((c for c in p.iterdir() if c.is_dir() and not _es_obsoleto(c.name)), key=lambda c: c.name.lower())
+    except OSError:
+        return []
+
+
+def _productos(raiz, filtro_familia=""):
+    """[(familia, nombre_producto, carpeta)], con_marca. Producto = carpeta dentro de Productos_Catalogo / Productos_Especiales, que
+    puede estar a cualquier profundidad (SISTEMAS_CC\\RC\\RIT\\Productos_Catalogo\\<producto>). La familia es la ruta hasta ahí
+    («SISTEMAS_CC/RC/RIT»). Si la raiz no tiene ese esquema, se usa familia/producto (dos niveles)."""
+    raiz = Path(raiz)
+    if not raiz.is_dir():
+        raise SystemExit(f"No se puede leer {raiz}")
+    res = []
+
+    def visitar(d, nivel, ruta):
+        for h in _hijos_dir(d):
+            if h.name.lower() in SALTEAR_CARPETAS:
+                continue
+            if h.name.lower() in MARCAS_PRODUCTO:
+                fam = "/".join(ruta) or d.name
+                if filtro_familia and filtro_familia.lower() not in fam.lower():
+                    continue
+                for prod in _hijos_dir(h):
+                    if _es_producto(prod.name):
+                        res.append((fam, prod.name, prod))
+            elif nivel < MAX_NIVEL:
+                visitar(h, nivel + 1, ruta + [h.name])
+    visitar(raiz, 1, [])
+    if res:
+        return res, True
+    for fam in _hijos_dir(raiz):                                    # sin carpetas de catálogo: familia/producto
         if filtro_familia and filtro_familia.lower() not in fam.name.lower():
             continue
-        try:
-            hijos = sorted((p for p in fam.iterdir() if p.is_dir() and not _es_obsoleto(p.name)), key=lambda p: p.name.lower())
-        except OSError:
-            continue
-        marcados = [h for h in hijos if h.name.lower() in MARCAS_PRODUCTO]
-        if marcados:
-            con_marca = True
-            for m in marcados:
-                try:
-                    for prod in sorted((p for p in m.iterdir() if p.is_dir() and not _es_obsoleto(p.name)), key=lambda p: p.name.lower()):
-                        res.append((fam.name, prod.name, prod))
-                except OSError:
-                    continue
-        else:
-            for h in hijos:
-                res.append((fam.name, h.name, h))
-    return res, con_marca
+        for prod in _hijos_dir(fam):
+            res.append((fam.name, prod.name, prod))
+    return res, False
 
 
 def _codigo_de_carpeta(nombre):
@@ -132,10 +151,15 @@ def _leer_con_copia(path):
 
 def _resolver_acceso(p):
     """('google', url) | ('archivo', Path) | ('roto', motivo)."""
+    nombre = Path(p).name.lower()
+    if ".gsheet" in nombre or ".gdoc" in nombre:                    # «X.gsheet - Acceso directo.lnk»: la lista vive en Google Drive
+        return "google", nombre
     try:
         info = linkmod.read_link(p)
     except Exception as e:
         return "roto", f"no se pudo leer el acceso directo ({type(e).__name__})"
+    if any(str(r).lower().endswith(engine.GOOGLE_EXTS) for r in info.get("raws", [])):
+        return "google", next(str(r) for r in info["raws"] if str(r).lower().endswith(engine.GOOGLE_EXTS))
     if info.get("url"):
         return ("google", info["url"]) if "google.com" in info["url"] else ("roto", "enlace web que no es de Google")
     for raw in info.get("raws", []):
@@ -152,24 +176,35 @@ def escanear_producto(fam, nombre, carpeta):
     archivos = _recorrer(carpeta)
     planillas, accesos = _candidatas(archivos)
     fila["otras_listas"] = max(0, len(planillas) - 1)
-    objetivo, via = (planillas[0], "") if planillas else (None, "")
-    google = []
+    cands, google, roto = [], [], ""            # cands: (clave de versión, local?, ruta, vía)
+    for pth in planillas:
+        i = engine.file_info(pth.name)
+        cands.append(((i["v"], i["r"]) if i else (0, 0), 1, pth, ""))
     for a in accesos:
         tipo, dato = _resolver_acceso(a)
-        if tipo == "archivo" and objetivo is None:
-            objetivo, via = dato, str(a)
+        i = engine.file_info(a.name)
+        clave = (i["v"], i["r"], i["tag"]) if i else (0, 0, "")
+        if tipo == "archivo":
+            cands.append((clave[:2], 1, dato, str(a)))
         elif tipo == "google":
-            google.append((a, dato))
-        elif tipo == "roto" and objetivo is None:
-            fila["detalle"] = f"{a.name}: {dato}"
-    if objetivo is None:
-        if google:
-            fila["estado"] = "solo_google_sheets"
-            fila["detalle"] = f"la lista está en Google Sheets ({google[0][0].name}): hace falta la cuenta de servicio de Google para leerla"
-        else:
-            fila["estado"] = "acceso_roto" if fila["detalle"] else "sin_lista"
-            fila["detalle"] = fila["detalle"] or "no se encontró ninguna lista de materiales fuera de OBSOLETO"
+            google.append((clave[:2], clave[2], a))
+        elif not roto:
+            roto = f"{a.name}: {dato}"
+    mejor_local = max(cands, key=lambda c: (c[0], c[1]), default=None)
+    mejor_google = max(google, key=lambda g: g[0], default=None)
+    objetivo, via = (mejor_local[2], mejor_local[3]) if mejor_local else (None, "")
+    if mejor_google and (mejor_local is None or mejor_google[0] > mejor_local[0]):
+        # la versión vigente está en Google Sheets: la copia local (si hay) quedó vieja y NO sirve para decidir
+        fila["estado"] = "solo_google_sheets"
+        fila["archivo"] = str(objetivo or "")
+        fila["detalle"] = (f"la versión vigente ({mejor_google[1] or mejor_google[2].name}) está en Google Sheets; hace falta la cuenta de servicio de Google para leerla"
+                           + (f". La última copia local ({Path(str(objetivo)).name}) está desactualizada" if objetivo else ""))
         return fila
+    if objetivo is None:
+        fila["estado"] = "acceso_roto" if roto else "sin_lista"
+        fila["detalle"] = roto or "no se encontró ninguna lista de materiales fuera de OBSOLETO"
+        return fila
+    fila["otras_listas"] = max(0, len(cands) - 1)
     fila["archivo"], fila["via_acceso"] = str(objetivo), via
     try:
         r = _leer_con_copia(objetivo)

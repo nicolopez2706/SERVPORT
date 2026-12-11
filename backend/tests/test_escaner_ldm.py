@@ -100,3 +100,33 @@ def test_lee_ods_y_xls(tmp_path):
                        capture_output=True, timeout=120)
         r = bom_colores.analizar(tmp_path / ext / f"X_L1V1R0_x.{ext}")
         assert (r["blanco"], r["amarillo"], r["naranja"]) == (1, 1, 1), ext
+
+
+def test_estructura_real_anidada_y_google_mas_nuevo(tmp_path):
+    """Como en Z:: SISTEMAS_CC/RC/RIT/Productos_Catalogo/<producto>; la lista vigente es un acceso directo a Google Sheets (más nuevo
+    que la copia local); carpetas que no son productos («Topograficos genericos») y placas se saltean."""
+    z = tmp_path / "Doc_Productos"
+    base = z / "SISTEMAS_CC" / "RC" / "RIT" / "Productos_Catalogo"
+    lista = base / "RIT4H2MA 110 50 CD L" / "02 - Listado de Materiales"
+    _ldm(lista / "RIT4H2MA_L1V1R3_24-04-2025.xlsx", [None, None])
+    (lista / "RIT4H2MA_L2V2R1_07-07-2026.gsheet - Acceso directo.lnk").write_bytes(b"x")
+    _ldm(base / "RIT3F1MA 48 30 CS L" / "RIT3F1MA_L1V1R0_x.xlsx", [None, "FFFFC000"])
+    (base / "Topograficos genericos").mkdir()
+    (z / "PLACAS" / "Productos_Catalogo" / "PCB100").mkdir(parents=True)
+    prods, con_marca = esc._productos(z)
+    assert con_marca and sorted(n for _, n, _ in prods) == ["RIT3F1MA 48 30 CS L", "RIT4H2MA 110 50 CD L"]
+    assert all(f == "SISTEMAS_CC/RC/RIT" for f, _, _ in prods)
+    r = {n: esc.escanear_producto(f, n, c) for f, n, c in prods}
+    g = r["RIT4H2MA 110 50 CD L"]
+    assert g["estado"] == "solo_google_sheets" and "L2V2R1" in g["detalle"] and "desactualizada" in g["detalle"] and g["pase"] == ""
+    assert r["RIT3F1MA 48 30 CS L"]["pase"] == "bloquea"
+
+
+def test_google_mas_viejo_que_la_local_no_pisa(tmp_path):
+    z = tmp_path / "Doc"
+    p = z / "RC" / P / "A1"
+    _ldm(p / "A1_L1V1R5_x.xlsx", [None])
+    (p / "A1_L1V1R2_x.gsheet - Acceso directo.lnk").write_bytes(b"x")
+    prods, _ = esc._productos(z)
+    r = esc.escanear_producto(*prods[0])
+    assert r["estado"] == "leida" and r["pase"] == "pasa"
