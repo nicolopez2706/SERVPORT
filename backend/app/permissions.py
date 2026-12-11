@@ -49,6 +49,10 @@ PERMS = {
     "pase_ver": DOC_ROLES + [SERVICE_ROLE],
     "pase_evaluar": ["Ingeniería", "Sistemas", SERVICE_ROLE],        # n8n lo ejecuta periódicamente
     "pase_autorizar": ["Ingeniería", "Gerencia", "Sistemas"],        # nunca el usuario de servicio
+    # ---- envío a Producción de los pedidos que ya están en azul (n8n arma y manda el mail; el portal decide qué falta enviar)
+    "produccion_ver": DOC_ROLES + [SERVICE_ROLE],
+    "produccion_enviar": ["Ingeniería", "Gerencia", "Sistemas", SERVICE_ROLE],    # marcar enviados (n8n, después de mandar el mail)
+    "produccion_admin": ["Ingeniería", "Gerencia", "Sistemas"],                    # inicializar la línea de base y reenviar: solo personas
     # ---- agentes de n8n: ven y proponen (con permisos mínimos por agente); una persona aprueba siempre
     "agente_ver": DOC_ROLES,
     "agente_aprobar": ["Ingeniería", "Gerencia", "Sistemas"],

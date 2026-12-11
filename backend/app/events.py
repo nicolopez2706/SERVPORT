@@ -33,6 +33,12 @@ KINDS = {
     "Pase a azul requiere revisión": "pase_azul_revisar",
     "Autorizó pase a azul": "pase_azul_autorizado",
     "Rechazó pase a azul": "pase_azul_rechazado",
+    "Un agente dejó una propuesta": "agente_propuesta",
+    "Aprobó propuesta de agente": "agente_propuesta_aprobada",
+    "Rechazó propuesta de agente": "agente_propuesta_rechazada",
+    "Editó lista en Google Sheets": "google_lista_editada",
+    "Avisó pedidos en azul a Producción": "produccion_avisada",
+    "Inicializó el envío a Producción": "produccion_inicializada",
 }
 
 _Q = queue.Queue(maxsize=500)
@@ -96,6 +102,27 @@ def _pase_summary(target):
         con.close()
 
 
+def _agprop_summary(target):
+    """Resumen de una propuesta de agente ('agprop#7') para el aviso."""
+    if not (isinstance(target, str) and target.startswith("agprop#") and target[7:].isdigit()):
+        return None
+    from .db import connect
+    con = connect()
+    try:
+        r = con.execute("SELECT * FROM agente_propuestas WHERE id=?", (int(target[7:]),)).fetchone()
+        if not r:
+            return None
+        d = json.loads(r["datos"] or "{}")
+        if r["tipo"] == "alta_magnus":
+            resumen = f"Alta en Magnus: {d.get('codigo', '')} — {d.get('descripcion', '')}"
+        else:
+            resumen = f"Corregir {len(d.get('cambios', []))} código(s) en la lista de {d.get('codigo_producto', '')}"
+        return {"id": r["id"], "agente": r["agente"], "tipo": r["tipo"], "estado": r["estado"], "resumen": resumen,
+                "resultado": r["resultado"] or "", "url": f"{settings.portal_url}/#/propuestas-agentes"}
+    finally:
+        con.close()
+
+
 def _payload(item):
     p = {"event": item["kind"], "action": item["action"], "target": item["target"], "detail": item["detail"],
          "by": item["by"], "at": item["at"], "portal_url": settings.portal_url}
@@ -111,6 +138,12 @@ def _payload(item):
         pz = None
     if pz:
         p["pase_azul"] = pz
+    try:
+        ap = _agprop_summary(item["target"])
+    except Exception:
+        ap = None
+    if ap:
+        p["agente_propuesta"] = ap
     return p
 
 

@@ -1,0 +1,13 @@
+{
+  "estado": "sin_definir",
+  "nota": "Los campos del alta de un artículo en Magnus se van a descubrir al usar la API de Softech (y con Abastecimiento). Mientras 'estado' sea 'sin_definir', los agentes NO inventan campos: dejan la propuesta con lo verificado y avisan que falta completar el resto a mano en Magnus. Cuando se conozcan, cambiar 'estado' a 'definido' y cargar cada campo en 'campos'.",
+  "campos": [],
+  "ejemplo_de_campo_para_cuando_se_conozcan": {
+    "clave": "unidad_medida",
+    "nombre": "Unidad de medida",
+    "obligatorio": true,
+    "opciones": [],
+    "origen": "documentación de la API de Softech / Abastecimiento"
+  },
+  "convencion_descripcion": "Sin regla escrita: se imita el estilo de las descripciones que ya existen en Magnus para la misma familia (se buscan 3 a 5 ejemplos con la herramienta de búsqueda)."
+}

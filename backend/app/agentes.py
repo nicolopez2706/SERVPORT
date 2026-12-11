@@ -13,6 +13,7 @@ No depende de FastAPI: se prueba solo (tests/test_agentes.py)."""
 import difflib
 import json
 import re
+from pathlib import Path
 import threading
 import time
 
@@ -45,6 +46,12 @@ _cache = {"idx": None, "t": 0, "root": None, "magnus": None, "magnus_key": None}
 
 def _ahora():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def es_agente(user):
+    """¿Es el usuario de servicio de un agente? (agente.<nombre>@servelec.local con rol de automatización)."""
+    e = str((user or {}).get("email", ""))
+    return e.startswith("agente.") and e.endswith("@servelec.local") and (user or {}).get("role") == SERVICE_ROLE
 
 
 def correo(nombre):
@@ -134,8 +141,10 @@ def producto(u, codigo):
     _agente(u, "producto_leer", "producto")
     (fam, nombre, carpeta), aviso = _producto_unico(codigo)
     f = ldm.escanear_producto(fam, nombre, carpeta)
+    versiones, avisos = ldm.versiones_producto(carpeta)
     return {"familia": fam, "carpeta": nombre, "aviso": aviso, "estado_lista": f["estado"], "archivo": f["archivo"].split("\\")[-1].split("/")[-1],
-            "filas": f["filas"], "blanco": f["blanco"], "amarillo": f["amarillo"], "naranja": f["naranja"], "detalle": f["detalle"]}
+            "filas": f["filas"], "blanco": f["blanco"], "amarillo": f["amarillo"], "naranja": f["naranja"], "detalle": f["detalle"],
+            "versiones_de_la_lista": versiones, "avisos_de_versiones": avisos}
 
 
 def lista(u, codigo):
@@ -151,8 +160,17 @@ def lista(u, codigo):
 
 
 def _parecidos(codigo, desc, art, n=3):
+    out = {}
+    try:                                                 # regla de Ingeniería: entre revisiones se elige siempre la última
+        rv = codificacion.revisiones_existentes(codigo, art) if codificacion.leer(codigo)["valido"] else None
+    except Exception:
+        rv = None
+    if rv and rv["ultima"]:
+        c = rv["codigo_ultimo"]
+        out[c] = {"codigo": c, "descripcion": art[c], "motivo": f"última revisión existente en Magnus (revisión {rv['ultima']}); regla: se usa siempre la última"}
     cods = difflib.get_close_matches(codigo.upper(), list(art), n=n, cutoff=0.75)
-    out = {c: {"codigo": c, "descripcion": art[c], "motivo": "código parecido"} for c in cods}
+    for c in cods:
+        out.setdefault(c, {"codigo": c, "descripcion": art[c], "motivo": "código parecido"})
     td = _tokens(desc)
     if td:
         punt = []
@@ -175,7 +193,7 @@ def comparar_lista(u, codigo):
     if l["estado_lista"] != "leida":
         return l
     art = _articulos()
-    sin_codigo, no_existe, distinta, ok = [], [], [], 0
+    sin_codigo, no_existe, distinta, ok, mas_nueva = [], [], [], 0, []
     for r in l["filas"]:
         c = re.sub(r"\s+", "", r["codigo"]).upper()
         if not c or c in ("-", "N/A", "S/C"):
@@ -186,8 +204,14 @@ def comparar_lista(u, codigo):
             distinta.append({"fila": r["fila"], "codigo": c, "detalle_lista": r["detalle"], "descripcion_magnus": art[c]})
         else:
             ok += 1
+        if c in art and r["color"] == "blanco":           # existe, pero ¿hay una revisión más nueva del mismo artículo?
+            rv = codificacion.revisiones_existentes(c, art)
+            if rv and rv["ultima"] and rv["ultima"] != rv["revision_actual"] and rv["ultima"] > rv["revision_actual"]:
+                mas_nueva.append({"fila": r["fila"], "codigo": c, "ultima_revision": rv["ultima"], "codigo_ultimo": rv["codigo_ultimo"],
+                                  "descripcion_magnus": art[rv["codigo_ultimo"]], "detalle_lista": r["detalle"]})
     return {"carpeta": l["carpeta"], "archivo": l["archivo"], "filas_leidas": len(l["filas"]), "ok": ok, "sin_codigo": sin_codigo,
-            "no_existe_en_magnus": no_existe, "descripcion_distinta": distinta, "recortado": l.get("recortado", False)}
+            "no_existe_en_magnus": no_existe, "descripcion_distinta": distinta, "revision_mas_nueva_en_magnus": mas_nueva,
+            "recortado": l.get("recortado", False)}
 
 
 def lista_interna(codigo):
@@ -210,6 +234,19 @@ def magnus_buscar(u, texto="", codigo=""):
         raise ValueError("Indicá un texto o un código para buscar.")
     punt = sorted(((len(tt & _tokens(d)) / len(tt), c) for c, d in art.items() if tt & _tokens(d)), reverse=True)[:15]
     return {"resultados": [{"codigo": c, "descripcion": art[c], "coincidencia": round(p * 100)} for p, c in punt]}
+
+
+def campos_alta(u):
+    """Qué datos exige el alta de un artículo en Magnus. Hoy 'sin_definir' (se descubren con la API de Softech): los agentes no inventan campos."""
+    _agente(u, "magnus_leer", "campos_alta")
+    return _campos_alta()
+
+
+def _campos_alta():
+    ruta = Path(__file__).resolve().parent.parent / "catalogos" / "alta_magnus.json"
+    d = json.loads(ruta.read_text(encoding="utf-8"))
+    return {"estado": d.get("estado", "sin_definir"), "campos": d.get("campos", []), "convencion_descripcion": d.get("convencion_descripcion", ""),
+            "completo": d.get("estado") == "definido" and bool(d.get("campos")), "nota": d.get("nota", "")}
 
 
 def codigo_familias(u):
@@ -260,6 +297,10 @@ def doc_escanear(u, familia="", limite=200):
         planillas, accesos = ldm._candidatas(archivos)
         if not planillas and not accesos:
             hallazgos.append({"tipo": "sin_lista", "producto": nombre, "familia": fam, "detalle": "no hay lista de materiales fuera de OBSOLETO"})
+        else:
+            _, avisos = ldm.versiones_producto(carpeta)
+            for av in avisos[:3]:
+                hallazgos.append({"tipo": "version_de_lista", "producto": nombre, "familia": fam, "detalle": av})
     for k, lst in vistos.items():
         if len(lst) > 1:
             hallazgos.append({"tipo": "duplicado", "producto": lst[0][1], "familia": lst[0][0], "detalle": "mismo código en: " + "; ".join(f"{f}/{n}" for f, n in lst[:4])})
@@ -309,9 +350,20 @@ def _validar_alta(datos):
         raise ValueError("El código no cumple el instructivo: " + "; ".join(chk["errores"][:3]) + ". Si es un caso fuera de instructivo, indicalo con «fuera_de_instructivo».")
     if codigo in _articulos():
         raise ValueError(f"El código {codigo} ya existe en Magnus: no hace falta dar de alta.")
+    cat = _campos_alta()
+    campos = datos.get("campos") if isinstance(datos.get("campos"), dict) else {}
+    campos = {str(k)[:40]: str(v)[:120] for k, v in list(campos.items())[:30]}
+    if cat["completo"]:
+        faltan = [c["nombre"] for c in cat["campos"] if c.get("obligatorio") and not campos.get(c["clave"])]
+        if faltan:
+            raise ValueError("Faltan datos obligatorios del alta en Magnus: " + ", ".join(faltan))
+        for c in cat["campos"]:
+            if c.get("opciones") and campos.get(c["clave"]) and campos[c["clave"]] not in c["opciones"]:
+                raise ValueError(f"«{c['nombre']}»: valor no válido ({campos[c['clave']]}). Opciones: {', '.join(c['opciones'][:10])}")
     return {"codigo": codigo, "descripcion": desc[:200], "familia": chk.get("familia") or str(datos.get("familia") or ""),
             "fuera_de_instructivo": fuera, "fuentes": [str(x)[:200] for x in (datos.get("fuentes") or [])][:10],
-            "confianza": str(datos.get("confianza") or "")[:20], "notas": str(datos.get("notas") or "")[:500]}
+            "confianza": str(datos.get("confianza") or "")[:20], "notas": str(datos.get("notas") or "")[:500],
+            "campos": campos, "campos_pendientes": not cat["completo"]}
 
 
 def crear_propuesta(u, tipo, datos, clave):
@@ -339,8 +391,7 @@ def crear_propuesta(u, tipo, datos, clave):
             raise ValueError(f"Ya hay una propuesta pendiente de alta para {limpios['codigo']}.")
         cur = con.execute("INSERT INTO agente_propuestas(agente,tipo,clave,datos,creado) VALUES(?,?,?,?,?)",
                           (nombre, tipo, clave, json.dumps(limpios, ensure_ascii=False), _ahora()))
-        con.execute("INSERT INTO audit(at,by,action,target,detail) VALUES(?,?,?,?,?)",
-                    (_ahora(), u["email"], f"Agente {nombre} dejó una propuesta", f"agprop#{cur.lastrowid}", tipo))
+        services.audit(con, u["email"], "Un agente dejó una propuesta", f"agprop#{cur.lastrowid}", f"{nombre}: {tipo}")
         con.commit()
         return _prop(con.execute("SELECT * FROM agente_propuestas WHERE id=?", (cur.lastrowid,)).fetchone())
     finally:

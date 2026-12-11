@@ -1,0 +1,234 @@
+{
+  "name": "SERVPORT · Avisos (Slack y correo)",
+  "nodes": [
+    {
+      "id": "7cbbaebb-89b1-5641-a86a-c74382993a78",
+      "name": "Aviso del portal",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "servport-eventos",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SERVPORT entrada eventos"
+        }
+      },
+      "webhookId": "9dcfd0b6-3175-53fa-87c8-2f23833b2e66"
+    },
+    {
+      "id": "79e3c337-95ac-5850-a80b-9387bc771c64",
+      "name": "Probar a mano",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b383b807-6d76-510e-ade3-05f52727d6f3",
+      "name": "Evento de ejemplo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        420
+      ],
+      "parameters": {
+        "jsCode": "// Evento de ejemplo para probar los envíos sin esperar al portal (botón «Probar a mano»).\nreturn [{ json: { body: { event: 'pase_azul_pendiente', action: 'Propuso pase a azul', target: 'pase#0', detail: 'Prueba de SERVPORT', by: 'Prueba', at: new Date().toISOString(),\n  portal_url: 'http://localhost:8000', pase_azul: { id: 0, pedido: 'P-0000', cliente: 'CLIENTE DE PRUEBA SA', entrega: '2027-01-15', pase: 'pasa_con_tarea',\n  motivo: 'Se puede pasar; hay insumos en amarillo que Abastecimiento tiene que codificar en Magnus.', equipos: [{ codigo: 'RIT4H2MA', pase: 'pasa_con_tarea', blanco: 26, amarillo: 2, naranja: 0 }],\n  tareas_abastecimiento: [{ codigo: 'RIT4H2MA', filas_amarillas: 2, plazo_dias: 7 }], decidido_por: '', nota: '', url: 'http://localhost:8000/#/pase-azul/0' } } } }];\n"
+      }
+    },
+    {
+      "id": "f0bcc27e-d4ae-5589-aacd-f320dfc91ea7",
+      "name": "Armar avisos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// ===================== CONFIGURACIÓN (es lo único que hace falta editar) =====================\nconst CANALES = { pedidos: '#servport-pedidos', pase: '#servport-pase-azul', agentes: '#servport-agentes', control: '#servport-control' };\nconst CORREO_PARA = 'cobranzas@servelec.com.ar';          // quién recibe los correos de aviso (separar con comas)\nconst POR_CORREO = ['pedido_creado', 'pase_azul_pendiente', 'pase_azul_revisar', 'pase_azul_bloqueado', 'codigo_faltante', 'magnus_control', 'agente_propuesta'];\n// ===============================================================================================\nconst entrada = $input.first().json;\nconst b = entrada.body ?? entrada;\nif (!b || typeof b.event !== 'string') throw new Error('El aviso no tiene el formato del portal.');\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mk = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');   // Slack mrkdwn\nconst o = b.order || {}, pz = b.pase_azul || null, ap = b.agente_propuesta || null;\nlet titulo = b.action || b.event, emoji = ':information_source:', canal = 'control', lineas = [], url = b.portal_url || '';\nconst L = (k, v) => { if (v !== undefined && v !== null && String(v) !== '') lineas.push([k, v]); };\nif (b.event.startsWith('pedido') && o.id) {\n  canal = 'pedidos'; emoji = ':clipboard:'; url = o.url || url;\n  const cambio = o.type === 'codigo' ? `${o.from} → ${o.to}` : `Reemplazos de ${o.code}`;\n  L('Pedido', `#${o.id}`); L('Cambio', cambio); L('Estado', o.status); L('Lo pidió', o.requested_by); L('Decidió', o.decided_by); L('Motivo', o.reason);\n  if (o.planned) L('Alcance', `${o.planned.cells} celdas en ${o.planned.files} archivos`);\n  if (o.result) L('Resultado', `${o.result.changes} cambios en ${o.result.files} archivos` + (o.result.failed ? ` · ${o.result.failed} con error` : ''));\n} else if (b.event.startsWith('pase_azul') && pz) {\n  canal = 'pase'; url = pz.url || url;\n  emoji = { pase_azul_pendiente: ':large_blue_circle:', pase_azul_bloqueado: ':no_entry:', pase_azul_revisar: ':warning:', pase_azul_autorizado: ':white_check_mark:', pase_azul_rechazado: ':x:' }[b.event] || ':large_blue_circle:';\n  L('Pedido', pz.pedido || pz.interno); L('Cliente', pz.cliente); L('Entrega', pz.entrega); L('Resultado', pz.motivo);\n  (pz.equipos || []).slice(0, 8).forEach((e) => L(e.codigo, `${e.pase} · blanco ${e.blanco} / amarillo ${e.amarillo} / naranja ${e.naranja}`));\n  if ((pz.tareas_abastecimiento || []).length) L('Para Abastecimiento', pz.tareas_abastecimiento.map((t) => `${t.codigo} (${t.filas_amarillas} filas, plazo ${t.plazo_dias} días)`).join('; '));\n  L('Decidió', pz.decidido_por); L('Nota', pz.nota);\n} else if (b.event.startsWith('agente_propuesta') && ap) {\n  canal = 'agentes'; emoji = ':robot_face:'; url = ap.url || url;\n  L('Agente', ap.agente); L('Propuesta', ap.resumen); L('Estado', ap.estado); L('Resultado', ap.resultado);\n} else {\n  if (b.event.startsWith('produccion') || b.event.startsWith('google')) emoji = ':factory:';\n  L('Qué pasó', b.action); L('Detalle', b.detail); L('Quién', b.by);\n}\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: `${emoji} ${titulo}`.slice(0, 150), emoji: true } },\n  { type: 'section', text: { type: 'mrkdwn', text: (lineas.map(([k, v]) => `*${mk(k)}:* ${mk(v)}`).join('\\n') || mk(b.detail || ' ')).slice(0, 2900) } },\n];\nif (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Abrir en SERVPORT' }, url, style: 'primary' }] });\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `SERVPORT · ${mk(b.at || '')} · ${mk(b.by || 'sistema')}` }] });\nconst filas = lineas.map(([k, v]) => `<tr><td style=\"padding:6px 0;color:#6b7280;font-size:13px;width:140px;vertical-align:top\">${esc(k)}</td><td style=\"padding:6px 0;font-size:14px\">${esc(v)}</td></tr>`).join('');\nconst html = `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;color:#111827\">\n<div style=\"background:#1e3a5f;color:#fff;padding:16px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;opacity:.8;letter-spacing:.04em\">SERVPORT · SERVELEC</div><div style=\"font-size:19px;font-weight:600;margin-top:4px\">${esc(titulo)}</div></div>\n<div style=\"border:1px solid #e5e7eb;border-top:0;padding:16px 22px 20px;border-radius:0 0 10px 10px\"><table style=\"border-collapse:collapse;width:100%\">${filas}</table>\n${url ? `<p style=\"margin:18px 0 0\"><a href=\"${esc(url)}\" style=\"background:#1e3a5f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px;display:inline-block\">Abrir en SERVPORT</a></p>` : ''}</div></div>`;\nconst texto = `${titulo}` + lineas.map(([k, v]) => ` · ${k}: ${v}`).join('') + (url ? ` ${url}` : '');\nreturn [{ json: { evento: b.event, titulo, canal: CANALES[canal], correo: POR_CORREO.includes(b.event), correo_para: CORREO_PARA,\n  asunto: `SERVPORT: ${titulo}`.slice(0, 150), texto, html, blocks: JSON.stringify({ blocks }) } }];\n"
+      }
+    },
+    {
+      "id": "0f3ea2a6-af25-52d1-a30a-70aa1df98803",
+      "name": "¿Va por correo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dfe69ae4-97c8-5ba7-b016-f52042e04e63",
+              "leftValue": "={{ $json.correo }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bd0587e1-ab65-5a42-b770-e290c5a2d24f",
+      "name": "Avisar en Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        680,
+        160
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.canal }}"
+        },
+        "otherOptions": {
+          "unfurl_links": false,
+          "includeLinkToWorkflow": false
+        },
+        "messageType": "block",
+        "blocksUi": "={{ $json.blocks }}",
+        "text": "={{ $json.texto }}"
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack SERVPORT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9d62f038-2288-5da1-a431-b9d6f5583675",
+      "name": "Enviar correo",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        920,
+        420
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.correo_para }}",
+        "subject": "={{ $json.asunto }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail SERVPORT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Aviso del portal": {
+      "main": [
+        [
+          {
+            "node": "Armar avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probar a mano": {
+      "main": [
+        [
+          {
+            "node": "Evento de ejemplo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evento de ejemplo": {
+      "main": [
+        [
+          {
+            "node": "Armar avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar avisos": {
+      "main": [
+        [
+          {
+            "node": "Avisar en Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "¿Va por correo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Va por correo?": {
+      "main": [
+        [
+          {
+            "node": "Enviar correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Argentina/Cordoba",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "meta": {
+    "generadoPor": "n8n_agentes/generar_flujos.py"
+  }
+}

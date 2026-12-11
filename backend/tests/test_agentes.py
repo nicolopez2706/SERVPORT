@@ -161,3 +161,80 @@ def test_puente_al_orquestador(ag, monkeypatch):
     with pytest.raises(ValueError, match="2000"):
         A.consultar(u["ing@x"], {"message": "x" * 2001})
     srv.shutdown()
+
+
+# ---------------------------------------------------------------- regla «se usa siempre la última revisión»
+def test_ultima_revision_de_un_codigo():
+    from app import codificacion
+    existentes = {"RIT4H2MA": "a", "RIT4H2MB": "b", "RIT4H2MD": "d", "RIT3F1MA": "x"}
+    r = codificacion.revisiones_existentes("RIT4H2MA", existentes)
+    assert r["ultima"] == "D" and r["codigo_ultimo"] == "RIT4H2MD" and [x[0] for x in r["revisiones"]] == ["A", "B", "D"]
+    assert codificacion.revisiones_existentes("RIT3F1MA", existentes)["ultima"] == "A"
+    assert codificacion.revisiones_existentes("ZZZ999", existentes) is None            # sin familia con revisión: no se opina
+
+
+def test_el_corrector_ve_la_ultima_revision(ag, tmp_path, monkeypatch):
+    u, docs = ag
+    wb = Workbook(); ws = wb.active
+    ws.append(["Código", "Descripción"])
+    for c, d in [("RIT4H2MA", "Cargador RC 110-50"), ("RIT4H2MB", "Cargador RC 110-50 rev B"), ("RIT3F1MA", "Cargador RC 48-30")]:
+        ws.append([c, d])
+    exp = tmp_path / "art2.xlsx"; wb.save(exp)
+    monkeypatch.setenv("MAGNUS_EXPORT", str(exp))
+    p = docs / "RC" / P / "KIT1 prueba" / "KIT1_L1V1R0_x.xlsx"
+    p.parent.mkdir(parents=True)
+    w = openpyxl.Workbook(); s = w.active; s.title = "Listado de Materiales"
+    s.append(["Item", "Referencia", "Detalle", "Código Magnus", "Fabricante", "Proveedor", "Cantidad"])
+    s.append([1, "A", "Cargador RC 110-50", "RIT4H2MA", "-", "-", 1])          # existe, pero hay una B más nueva
+    s.append([2, "B", "Cargador RC 110-50", "RIT4H2MC", "-", "-", 1])          # no existe: la última existente es la B
+    s.append([3, "C", "Cargador RC 48-30", "RIT3F1MA", "-", "-", 1])           # ya es la última
+    w.save(p)
+    r = A.comparar_lista(u["corrector_ldm"], "KIT1")
+    assert [x["codigo_ultimo"] for x in r["revision_mas_nueva_en_magnus"]] == ["RIT4H2MB"]
+    sug = r["no_existe_en_magnus"][0]["sugerencias"]
+    assert sug[0]["codigo"] == "RIT4H2MB" and "última revisión" in sug[0]["motivo"]
+    prop = A.crear_propuesta(u["corrector_ldm"], "corregir_ldm", {"codigo_producto": "KIT1", "cambios": [
+        {"fila": 2, "codigo_actual": "RIT4H2MA", "codigo_nuevo": "RIT4H2MB", "motivo": "última revisión"}]}, "clave-prueba-001")
+    assert prop["estado"] == "pendiente"
+
+
+def test_versiones_de_la_lista_y_avisos(ag):
+    from app import ldm
+    u, docs = ag
+    base = docs / "RC" / P / "VER1 prueba" / "02 - Listado de Materiales"
+    for n in ("VER1_L1V1R3_24-04-2025.xlsx", "VER1_L1V2R0_01-02-2025.xlsx", "VER1_sin_version.xlsx"):
+        _ldm(base / n, [None])
+    (base / "OBSOLETO").mkdir()
+    _ldm(base / "OBSOLETO" / "VER1_L1V0R1_x.xlsx", [None])                  # dentro de OBSOLETO no se mira
+    (base / "VER1_L1V3R0_x.gsheet - Acceso directo.lnk").write_bytes(b"x")
+    versiones, avisos = ldm.versiones_producto(base.parent)
+    assert {v["version"] for v in versiones} == {"L1V1R3", "L1V2R0", "", "L1V3R0"}
+    assert next(v for v in versiones if v["vigente"])["version"] == "L1V3R0"           # la última: mayor versión
+    txt = " | ".join(avisos)
+    assert "versión anterior fuera de OBSOLETO" in txt and "no tiene versión" in txt and "copia local es más vieja" in txt
+    p = A.producto(u["escaner_doc"], "VER1")
+    assert p["avisos_de_versiones"] and any(v["vigente"] for v in p["versiones_de_la_lista"])
+    hall = A.doc_escanear(u["escaner_doc"], "RC")["hallazgos"]
+    assert any(h["tipo"] == "version_de_lista" and h["producto"].startswith("VER1") for h in hall)
+
+
+def test_campos_del_alta_sin_definir_no_inventa(ag):
+    u, _ = ag
+    c = A.campos_alta(u["cargador_magnus"])
+    assert c["estado"] == "sin_definir" and c["campos"] == [] and c["completo"] is False
+    with pytest.raises(PermissionDenied):
+        A.campos_alta(u["escaner_doc"])                                         # el escáner no lee Magnus
+    prop = A.crear_propuesta(u["cargador_magnus"], "alta_magnus", {"codigo": "RIT4H2MB", "descripcion": "Cargador RC 110-50 rev B", "campos": {"unidad": "UN"}}, "clave-alta-0001")
+    assert prop["datos"]["campos_pendientes"] is True and prop["datos"]["campos"] == {"unidad": "UN"}
+
+
+def test_campos_del_alta_definidos_se_exigen(ag, monkeypatch):
+    u, _ = ag
+    monkeypatch.setattr(A, "_campos_alta", lambda: {"estado": "definido", "completo": True, "convencion_descripcion": "",
+                                                   "campos": [{"clave": "unidad", "nombre": "Unidad de medida", "obligatorio": True, "opciones": ["UN", "KG"]}]})
+    with pytest.raises(ValueError, match="Unidad de medida"):
+        A.crear_propuesta(u["cargador_magnus"], "alta_magnus", {"codigo": "RIT4H2MB", "descripcion": "x"}, "clave-alta-0002")
+    with pytest.raises(ValueError, match="no válido"):
+        A.crear_propuesta(u["cargador_magnus"], "alta_magnus", {"codigo": "RIT4H2MB", "descripcion": "x", "campos": {"unidad": "XX"}}, "clave-alta-0003")
+    ok = A.crear_propuesta(u["cargador_magnus"], "alta_magnus", {"codigo": "RIT4H2MB", "descripcion": "x", "campos": {"unidad": "UN"}}, "clave-alta-0004")
+    assert ok["datos"]["campos_pendientes"] is False

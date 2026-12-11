@@ -237,6 +237,55 @@ def escanear_producto(fam, nombre, carpeta):
 
 
 # ------------------------------------------------------------------ producto de un pedido -> su carpeta
+def _fecha_nombre(nombre):
+    import datetime as dt
+    m = engine.DATE_RE.search(nombre)
+    if not m:
+        return None
+    d, mo, a = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    try:
+        return dt.date(a if a > 99 else 2000 + a, mo, d)
+    except ValueError:
+        return None
+
+
+def versiones_producto(carpeta):
+    """Todas las listas de materiales de la carpeta (fuera de OBSOLETO) con versión, revisión y fecha del nombre, cuál es la vigente
+    (REGLA: se usa siempre la última = mayor versión y, dentro de ella, mayor revisión; si empatan, la fecha más nueva) y los avisos de
+    inconsistencia. SOLO LECTURA: mira nombres, no abre archivos."""
+    planillas, accesos = _candidatas(_recorrer(carpeta))
+    items = []
+    for pth in planillas:
+        items.append({"archivo": pth.name, "via": "archivo local", "pth": pth})
+    for a in accesos:
+        tipo, dato = _resolver_acceso(a)
+        items.append({"archivo": a.name, "via": {"google": "Google Sheets (acceso directo)", "archivo": "archivo local (acceso directo)", "roto": "acceso directo roto"}[tipo], "pth": a})
+    for it in items:
+        i = engine.file_info(it["archivo"])
+        it["tag"] = i["tag"] if i else ""
+        it["clave"] = (i["v"], i["r"]) if i else None
+        it["fecha"] = _fecha_nombre(it["archivo"])
+    con_version = [it for it in items if it["clave"] is not None and not it["via"].endswith("roto")]
+    vigente = max(con_version, key=lambda it: (it["clave"], it["fecha"] or __import__("datetime").date.min), default=None)
+    avisos = []
+    if vigente:
+        for it in con_version:
+            if it is not vigente and it["clave"] < vigente["clave"]:
+                avisos.append(f"hay una versión anterior fuera de OBSOLETO ({it['tag']}, {it['via']}): debería ir a OBSOLETO")
+            elif it is not vigente and it["clave"] == vigente["clave"]:
+                avisos.append(f"dos archivos con la misma versión {it['tag']}: no se sabe cuál es el vigente")
+        fv = vigente["fecha"]
+        for it in con_version:
+            if it is not vigente and fv and it["fecha"] and it["fecha"] > fv:
+                avisos.append(f"la fecha de {it['tag']} ({it['fecha']:%d-%m-%Y}) es posterior a la de la vigente {vigente['tag']} ({fv:%d-%m-%Y}): revisar el orden de versiones")
+        if vigente["via"].startswith("Google") and any(it["via"] == "archivo local" for it in con_version):
+            avisos.append("la vigente está en Google Sheets: la copia local es más vieja")
+    for it in items:
+        if it["clave"] is None and not it["via"].endswith("roto"):
+            avisos.append(f"«{it['archivo']}» no tiene versión/revisión en el nombre (LnVnRn)")
+    return [{"archivo": it["archivo"], "via": it["via"], "version": it["tag"], "fecha": f"{it['fecha']:%d-%m-%Y}" if it["fecha"] else "", "vigente": it is vigente} for it in items], avisos
+
+
 def _desde_google(fila, mejor, local):
     """Lee la versión vigente desde Google Sheets (cuenta de servicio, solo lectura) y completa la fila como si fuera local."""
     nombre = mejor[1] or mejor[2].name

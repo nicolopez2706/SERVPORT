@@ -528,6 +528,26 @@ def siguiente_cronologico(modelo, potencia, existentes):
     return f"{n:03d}"
 
 
+def revisiones_existentes(codigo, existentes):
+    """Regla de Ingeniería: entre revisiones de un mismo artículo se usa SIEMPRE la última.
+    Dado un código válido de una familia con instructivo, busca en «existentes» (códigos de Magnus) el mismo código con otra letra de revisión.
+    Devuelve None si el código no es de una familia con revisión, o {"revisiones": [("A","RIT4H2MA"),…], "ultima": "B", "codigo_ultimo": "RIT4H2MB"}."""
+    r = leer(codigo)
+    if not r["familia"] or not r["valido"] or "revision" not in r["partes"]:
+        return None
+    hallados = []
+    for letra in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        try:
+            g = generar(r["familia"], {**r["partes"], "revision": letra})
+        except ValueError:
+            continue
+        if g["valido"] and g["codigo"] in existentes:
+            hallados.append((letra, g["codigo"]))
+    if not hallados:
+        return {"revisiones": [], "ultima": "", "codigo_ultimo": "", "revision_actual": r["partes"]["revision"]}
+    return {"revisiones": hallados, "ultima": hallados[-1][0], "codigo_ultimo": hallados[-1][1], "revision_actual": r["partes"]["revision"]}
+
+
 def familias():
     """Para pantallas: familias, formato, partes y tablas validas."""
     res = []

@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, pase_azul, services
+from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, pase_azul, produccion, services
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -103,6 +103,12 @@ ROUTES = [
     ("GET", r"/api/agente/lista", lambda u, m, q, b: agentes.lista(u, q.get("codigo", ""))),
     ("GET", r"/api/agente/lista/comparar", lambda u, m, q, b: agentes.comparar_lista(u, q.get("codigo", ""))),
     ("GET", r"/api/agente/magnus", lambda u, m, q, b: agentes.magnus_buscar(u, q.get("texto", ""), q.get("codigo", ""))),
+    ("GET", r"/api/produccion", lambda u, m, q, b: produccion.estado(u)),
+    ("GET", r"/api/produccion/pendientes", lambda u, m, q, b: produccion.pendientes(u)),
+    ("POST", r"/api/produccion/inicializar", lambda u, m, q, b: produccion.inicializar(u)),
+    ("POST", r"/api/produccion/marcar", lambda u, m, q, b: produccion.marcar(u, b.get("internos"), b.get("lote", ""))),
+    ("POST", r"/api/produccion/reenviar/(\d+)", lambda u, m, q, b: produccion.reenviar(u, m[0])),
+    ("GET", r"/api/agente/magnus/campos-alta", lambda u, m, q, b: agentes.campos_alta(u)),
     ("GET", r"/api/agente/codigo/familias", lambda u, m, q, b: agentes.codigo_familias(u)),
     ("GET", r"/api/agente/codigo/leer", lambda u, m, q, b: agentes.codigo_leer(u, q.get("codigo", ""))),
     ("POST", r"/api/agente/codigo/armar", lambda u, m, q, b: agentes.codigo_armar(u, b.get("familia"), b.get("valores"))),
@@ -192,6 +198,8 @@ def dispatch(method, path, query=None, body=None, token=None):
             user = services.get_user(email) if email else None
             if not user:
                 raise HttpError(401, "Ingresá de nuevo.")
+            if agentes.es_agente(user) and not path.startswith("/api/agente/"):
+                raise HttpError(403, "Un agente solo puede usar sus herramientas (/api/agente/…).")        # mínimo privilegio: un token de agente no sirve para nada más
             if user.get("must_change") and (method, path) not in SOLO_CAMBIAR_CLAVE:
                 raise HttpError(403, "Tenés que cambiar tu clave antes de seguir.")
         return 200, fn(user, groups, query, body)

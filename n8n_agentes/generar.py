@@ -112,10 +112,31 @@ def t_escanear(a, pos):
                        "GET", "/api/agente/doc/escanear", [("familia", "Texto de la familia a revisar (ej. RIT) o vacío para todas"), ("limite", "Máximo de hallazgos a devolver (número, ej. 100)")], pos=pos)
 
 
+def t_campos_alta(a, pos):
+    return herramienta(a, "campos_alta", "Dice qué datos exige el alta de un artículo en Magnus. Si el estado es «sin_definir» todavía no se conocen: no inventar campos.",
+                       "GET", "/api/agente/magnus/campos-alta", pos=pos)
+
+
+def _fa(nombre, desc, tipo="string"):
+    """Expresión $fromAI sin las llaves de plantilla (para usar dentro de otra expresión)."""
+    return fromai(nombre, desc, tipo)[3:-3]
+
+
 def t_propuesta(a, tipo, desc, campos, pos):
-    partes = ", ".join(f"{k}: {fromai(k, d)[3:-3]}" for k, d in campos)
-    cuerpo = ("={{ JSON.stringify({ tipo: '" + tipo + "', clave: $execution.id + '-" + tipo + "-' + " + fromai(campos[0][0], campos[0][1])[3:-3] + ", datos: { " + partes + " } }) }}")
+    """campos = [(nombre, descripción, tipo)] con tipo string | json | boolean. El primero identifica la propuesta (clave de idempotencia)."""
+    partes = ", ".join(f"{k}: {_fa(k, d, t)}" for k, d, t in campos)
+    k0, d0, t0 = campos[0]
+    cuerpo = "={{ JSON.stringify({ tipo: '" + tipo + "', clave: $execution.id + '-" + tipo + "-' + " + _fa(k0, d0, t0) + ", datos: { " + partes + " } }) }}"
     return herramienta(a, "crear_propuesta", desc, "POST", "/api/agente/propuestas", cuerpo=cuerpo, pos=pos)
+
+
+CAMPOS_CORREGIR = [("codigo_producto", "Código del producto cuya lista se corrige", "string"),
+                   ("cambios", "Arreglo de cambios [{fila, codigo_actual, codigo_nuevo, motivo}]", "json")]
+CAMPOS_ALTA = [("codigo", "Código del artículo (el que devolvió el portal)", "string"), ("descripcion", "Descripción del artículo", "string"),
+               ("familia", "Familia de codificación", "string"), ("fuentes", "Arreglo de textos: de dónde salió cada dato", "json"),
+               ("confianza", "alta, media o baja", "string"), ("campos", "Objeto con los datos del alta que sí se conocen (solo los dichos explícitamente)", "json"),
+               ("fuera_de_instructivo", "true solo si la persona dijo que es un caso fuera de instructivo", "boolean"),
+               ("notas", "Notas y datos que faltan", "string")]
 
 
 def agente_tool(nombre, desc, system, pos, maxit=6):
@@ -182,16 +203,16 @@ def construir():
     defs = [
         ("corrector_ldm", "Revisa los códigos de la lista de materiales de un producto contra Magnus y propone correcciones. Pasar el código del producto (ej. RIT4H2MA) y qué se quiere revisar.",
          [t_producto, t_lista, t_comparar, t_magnus,
-          lambda a, pos: t_propuesta(a, "corregir_ldm", "Deja una propuesta de corrección de códigos de la lista de materiales, pendiente de aprobación humana. Llamar UNA vez por producto. cambios_json es un arreglo JSON de {fila, codigo_actual, codigo_nuevo, motivo}.",
-                                     [("codigo_producto", "Código del producto"), ("cambios", "Arreglo de cambios [{fila, codigo_actual, codigo_nuevo, motivo}]")], pos)]),
+          lambda a, pos: t_propuesta(a, "corregir_ldm", "Deja una propuesta de corrección de códigos de la lista de materiales, pendiente de aprobación humana. Llamar UNA vez por producto, con todos los cambios juntos.",
+                                     CAMPOS_CORREGIR, pos)]),
         ("cargador_magnus", "Prepara el alta de un artículo en Magnus como propuesta pendiente de aprobación (no escribe en Magnus). Pasar código y descripción, o los datos técnicos para armar el código.",
-         [t_magnus, t_leer, t_familias, t_armar,
+         [t_magnus, t_leer, t_familias, t_armar, t_campos_alta,
           lambda a, pos: t_propuesta(a, "alta_magnus", "Deja una propuesta de alta de artículo en Magnus, pendiente de aprobación humana. Llamar UNA vez por código.",
-                                     [("codigo", "Código del artículo"), ("descripcion", "Descripción del artículo"), ("familia", "Familia de codificación"), ("notas", "Notas y datos faltantes")], pos)]),
+                                     CAMPOS_ALTA, pos)]),
         ("codificador", "Arma el código de un producto a partir de los datos extraídos de un PDF o foto (o de una descripción técnica) y propone el alta. Pasar los datos del adjunto tal cual y lo que pidió la persona.",
-         [t_familias, t_armar, t_leer, t_magnus,
+         [t_familias, t_armar, t_leer, t_magnus, t_campos_alta,
           lambda a, pos: t_propuesta(a, "alta_magnus", "Deja una propuesta de alta de artículo en Magnus, pendiente de aprobación humana. Llamar UNA vez y solo si el código es válido, no existe y los datos son suficientes.",
-                                     [("codigo", "Código del artículo"), ("descripcion", "Descripción del artículo"), ("familia", "Familia de codificación"), ("notas", "Notas, fuentes y datos faltantes")], pos)]),
+                                     CAMPOS_ALTA, pos)]),
         ("escaner_doc", "Revisa Doc_Productos y reporta códigos inválidos, duplicados, carpetas sin lista y otras inconsistencias (solo lectura). Pasar la familia a revisar si se conoce.",
          [t_escanear, t_producto, t_lista, t_leer]),
     ]

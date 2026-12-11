@@ -14,7 +14,7 @@ F = json.loads((RAIZ / "workflows" / "servport-agentes.json").read_text(encoding
 NODOS = {n["name"]: n for n in F["nodes"]}
 # endpoint del portal -> permiso (scope) que exige
 SCOPE_DE = {"/api/agente/producto": "producto_leer", "/api/agente/lista": "ldm_leer", "/api/agente/lista/comparar": "ldm_leer",
-            "/api/agente/magnus": "magnus_leer", "/api/agente/codigo/familias": "codigos_leer", "/api/agente/codigo/leer": "codigos_leer",
+            "/api/agente/magnus": "magnus_leer", "/api/agente/magnus/campos-alta": "magnus_leer", "/api/agente/codigo/familias": "codigos_leer", "/api/agente/codigo/leer": "codigos_leer",
             "/api/agente/codigo/armar": "codigos_leer", "/api/agente/doc/escanear": "doc_escanear", "/api/agente/propuestas": "propuesta_crear"}
 
 
@@ -84,8 +84,30 @@ def test_sin_secretos_y_credenciales_solo_por_nombre():
             assert v["id"] == "" and v["name"]
 
 
-def test_los_prompts_marcan_lo_que_falta():
-    faltan = {}
-    for p in (RAIZ / "n8n_agentes" / "prompts").glob("*.md"):
-        faltan[p.stem] = re.findall(r"\[COMPLETAR (\d+)", p.read_text(encoding="utf-8"))
-    assert faltan["orquestador"] and faltan["corrector_ldm"] and faltan["cargador_magnus"] and faltan["codificador"] and faltan["escaner_doc"]
+def test_prompts_completos_y_coherentes_con_las_herramientas():
+    """Sin pendientes sin resolver; cada herramienta que un prompt nombra existe en ese agente y viceversa."""
+    nombres = {"corrector_ldm": {"producto", "lista", "comparar_lista", "buscar_magnus", "crear_propuesta"},
+               "cargador_magnus": {"buscar_magnus", "codigo_leer", "codigo_familias", "codigo_armar", "campos_alta", "crear_propuesta"},
+               "codificador": {"codigo_familias", "codigo_armar", "codigo_leer", "buscar_magnus", "campos_alta", "crear_propuesta"},
+               "escaner_doc": {"escanear_doc", "producto", "lista", "codigo_leer"}}
+    for a, tools in nombres.items():
+        texto = (RAIZ / "n8n_agentes" / "prompts" / f"{a}.md").read_text(encoding="utf-8")
+        assert "[COMPLETAR" not in texto, a
+        reales = {n["name"].split("__")[1] for n in F["nodes"] if n["type"] == "n8n-nodes-base.httpRequestTool" and n["name"].startswith(a + "__")}
+        assert reales == tools, (a, reales ^ tools)
+        for t in tools:
+            assert f"`{t}" in texto, f"el prompt de {a} no explica la herramienta {t}"
+    assert "[COMPLETAR" not in (RAIZ / "n8n_agentes" / "prompts" / "orquestador.md").read_text(encoding="utf-8")
+
+
+def test_regla_de_ultima_revision_en_todos_los_prompts():
+    for a in ("orquestador", "corrector_ldm", "cargador_magnus", "codificador", "escaner_doc", "_comunes"):
+        texto = (RAIZ / "n8n_agentes" / "prompts" / f"{a}.md").read_text(encoding="utf-8").lower()
+        assert "última" in texto and "revisi" in texto, a
+
+
+def test_los_campos_json_de_las_propuestas_se_piden_como_json():
+    prop = {n["name"]: n for n in F["nodes"] if n["name"].endswith("__crear_propuesta")}
+    for n in prop.values():
+        cuerpo = n["parameters"]["jsonBody"]
+        assert "'json')" in cuerpo, n["name"]                # cambios / fuentes / campos: estructuras, no texto

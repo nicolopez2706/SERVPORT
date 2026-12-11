@@ -255,6 +255,16 @@ CREATE TABLE IF NOT EXISTS pase_azul (
   nota TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS pase_azul_interno ON pase_azul(interno, id);
+CREATE TABLE IF NOT EXISTS produccion_envios (
+  interno INTEGER PRIMARY KEY,
+  numero TEXT NOT NULL DEFAULT '',
+  cliente TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL,
+  lote TEXT NOT NULL DEFAULT '',
+  registrado TEXT NOT NULL,
+  por TEXT NOT NULL DEFAULT '',
+  detalle TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS agentes (
   nombre TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,

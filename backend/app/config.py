@@ -329,6 +329,35 @@ class Settings:
         return os.getenv("N8N_AGENTES_SECRET", "").strip()
 
     @property
+    def magnus_estados_azul(self):
+        """MAGNUS_ESTADOS_AZUL=Abierto  Estado(s) del pedido en Magnus que equivalen al «azul» (pedido abierto, en producción). El nombre exacto se
+        confirma mirando la lista «estados que ve el portal» en la pantalla Producción (si no coincide, el envío a Producción no encuentra nada)."""
+        return [x.strip() for x in os.getenv("MAGNUS_ESTADOS_AZUL", "Abierto").split(";") if x.strip()]
+
+    @property
+    def produccion_modo(self):
+        """PRODUCCION_MODO=prueba|real  En «prueba» el mail va SOLO a PRODUCCION_EMAIL_PRUEBA y no se marca nada como enviado. Por defecto: prueba."""
+        return "real" if os.getenv("PRODUCCION_MODO", "prueba").strip().lower() == "real" else "prueba"
+
+    @property
+    def produccion_email_destino(self):
+        """PRODUCCION_EMAIL_DESTINO=a@servelec.com.ar;b@servelec.com.ar  A quién le llegan los pedidos que pasan a azul (modo real)."""
+        return [x.strip() for x in os.getenv("PRODUCCION_EMAIL_DESTINO", "").replace(",", ";").split(";") if "@" in x]
+
+    @property
+    def produccion_email_prueba(self):
+        """PRODUCCION_EMAIL_PRUEBA=  Dirección que recibe los mails en modo prueba (y la copia de control)."""
+        return os.getenv("PRODUCCION_EMAIL_PRUEBA", "").strip()
+
+    @property
+    def produccion_max_por_envio(self):
+        """PRODUCCION_MAX_POR_ENVIO=20  Máximo de pedidos por mail (el resto sale en el próximo envío): evita mails gigantes si hay muchos."""
+        try:
+            return max(1, min(100, int(os.getenv("PRODUCCION_MAX_POR_ENVIO", "20"))))
+        except ValueError:
+            return 20
+
+    @property
     def pase_plazo_dias(self):
         """PASE_AZUL_PLAZO_DIAS: plazo (en días) que se propone a Abastecimiento para codificar en Magnus lo que está en amarillo."""
         try:
