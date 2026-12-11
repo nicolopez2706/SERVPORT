@@ -18,11 +18,11 @@ SERVPORT es el portal interno de todo SERVELEC (no solo Ingeniería). Qué cambi
 
 GitHub redirige la dirección vieja a la nueva: un `git pull` con la dirección anterior sigue funcionando, pero conviene actualizarla.
 
-## Computadora de casa (o cualquier PC de desarrollo)
+## Computadora de casa (o cualquier PC de desarrollo) — hecho el 10/12
 
 Cerrar antes el portal y todo lo que tenga abierta la carpeta (editor, otras ventanas de PowerShell, el Explorador).
 
-0. **Renombrar el repositorio en GitHub** (una sola vez, lo hace el dueño desde la web): repositorio → *Settings* → *Repository name* → `servport` → *Rename*. Las cuentas con acceso siguen igual y la dirección vieja redirige a la nueva.
+0. **Renombrar el repositorio en GitHub** (una sola vez, lo hace el dueño desde la web): repositorio → *Settings* → *Repository name* → `SERVPORT` → *Rename*. Las cuentas con acceso siguen igual y la dirección vieja redirige a la nueva.
 
 1. **Copia de seguridad de los datos** (por si algo sale mal):
 
@@ -55,12 +55,67 @@ Cerrar antes el portal y todo lo que tenga abierta la carpeta (editor, otras ven
 
    Si el reloj de escritorio (Electron) está instalado en la computadora, `reloj\` se mueve con la carpeta; si se empaquetó, volver a empaquetar.
 
-## Servidor de la oficina (SERVELECFIN01) — después de probar en casa
+## Servidor de la oficina (SERVELECFIN01)
 
-Hacerlo con calma, en horario sin uso, porque el portal se apaga unos minutos. Resumen (el paso a paso se confirma antes de hacerlo):
+Hacerlo en horario sin uso: el portal queda apagado unos 15 minutos. Los cronómetros que estén corriendo siguen contando (el tiempo se guarda con la hora de inicio), pero conviene avisar y que pausen antes.
 
-1. Apagar la tarea y el portal (como administrador) y hacer copia de `backend\data` y del `.env`.
-2. Actualizar la dirección de GitHub, renombrar la carpeta `C:\proyecto-servelec` → `C:\servport`, corregir las rutas del `.env` y rehacer el entorno de Python (igual que arriba).
-3. Crear de nuevo la tarea desde la carpeta nueva (pide la contraseña de la cuenta una sola vez; reemplaza a `INGENIA vigilante`): `.\scripts\windows\tarea_vigilante.ps1`, y si se usa `tareas_programadas.ps1`, correrlo otra vez. Abrir el puerto de nuevo con `abrir_puerto.ps1` reemplaza la regla vieja del firewall.
-4. Probar con `Start-ScheduledTask -TaskName "SERVPORT vigilante"`, abrir `http://servelecfin01:8000` y mirar `backend\data\vigilante.log`.
-5. Si n8n tiene importados los flujos, se pueden renombrar a mano (o volver a importar los `.json` de `workflows\`); no cambia cómo funcionan.
+Se usan **dos ventanas de PowerShell**: **A** = común (la del usuario que corre el portal; ve Z: y S:, nunca como administrador para el portal) y **B** = como administrador (solo para apagar y crear tareas, renombrar la carpeta y abrir el puerto).
+
+**1. Apagar el portal (ventana B).**
+
+    Get-ScheduledTask | Where-Object TaskName -match "vigilante"        # ver cómo se llama la tarea hoy
+    Disable-ScheduledTask -TaskName "INGENIA vigilante"                  # (o "SERVPORT vigilante" si ya se renombró)
+    Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+
+**2. Respaldo (ventana A).** Anotar el nombre de la carpeta que crea.
+
+    cd C:\proyecto-servelec\backend
+    .\.venv\Scripts\python.exe respaldo.py J:\respaldos_portal
+
+**3. Dirección nueva y rama nueva (ventana A).**
+
+    cd C:\proyecto-servelec
+    git status --short                       # tiene que salir vacío; si sale algo, avisar antes de seguir
+    git remote set-url origin https://github.com/nicolopez2706/SERVPORT.git
+    git fetch origin
+    git checkout cronos/magnus-reloj-administracion
+    git pull --ff-only
+
+Si Git dice «dubious ownership», correr `git config --global --add safe.directory C:/proyecto-servelec` y repetir.
+
+**4. Renombrar la carpeta (ventana B).** Antes, ninguna ventana puede estar parada dentro de la carpeta: en A hacer `cd C:\`.
+
+    cd C:\
+    Rename-Item proyecto-servelec servport
+
+**5. Rutas del `.env` y comprobación de la base (ventana A).**
+
+    cd C:\servport\backend
+    .\.venv\Scripts\python.exe -c "p='.env'; t=open(p,encoding='utf-8',newline='').read(); open(p,'w',encoding='utf-8',newline='').write(t.replace('C:\\proyecto-servelec','C:\\servport'))"
+    Select-String -Path .env -Pattern "proyecto-servelec"      # no tiene que mostrar nada
+    .\.venv\Scripts\python.exe -c "from app.config import settings; print(settings.data_dir); print(settings.docs_root)"
+    Test-Path .\data\portal.db                                # True
+    .\.venv\Scripts\python.exe -c "import fastapi, uvicorn; print('entorno ok')"
+
+Si el último comando falla, rehacer el entorno: `Remove-Item .venv -Recurse -Force`, `python -m venv .venv` y `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
+
+**6. Tarea programada nueva y puerto (ventana B).** Esto reemplaza a «INGENIA vigilante», que apunta a la carpeta vieja. Pide la contraseña de la cuenta una sola vez; si la ventana B es de otro usuario que el que corre el portal, indicar la cuenta con `-Cuenta`.
+
+    cd C:\servport
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    .\scripts\windows\tarea_vigilante.ps1 -Cuenta "SERVELECFIN01\<cuenta que corre el portal>"
+    .\scripts\windows\abrir_puerto.ps1
+    Get-ScheduledTask | Where-Object { ($_.Actions | Out-String) -match "proyecto-servelec" }     # no tiene que mostrar nada (si muestra alguna, esa tarea también hay que recrearla)
+
+**7. Prender y comprobar.**
+
+    Start-ScheduledTask -TaskName "SERVPORT vigilante"                           # ventana B
+    Start-Sleep 60; Invoke-WebRequest http://localhost:8000/reloj -UseBasicParsing | Select-Object StatusCode    # ventana A: 200
+    Get-Content C:\servport\backend\data\vigilante.log -Tail 15                 # ventana A
+    Test-Path "S:\Softech\Vista Pedidos\Vista Pedidos.xlsx"                      # ventana A: True (S: conectada)
+
+Después, desde cualquier PC de la oficina: `http://servelecfin01:8000` con Ctrl+F5. Tiene que decir «SERVPORT», y estar los usuarios, grupos, tareas y pedidos de antes. En cada PC donde se haya usado el reloj flotante no cambia nada (la dirección es la misma).
+
+**Si algo sale mal antes del paso 6:** en B, `Rename-Item C:\servport proyecto-servelec`, volver con `git checkout` a la rama que había y `Enable-ScheduledTask -TaskName "INGENIA vigilante"` + `Start-ScheduledTask`. **Después del paso 6:** renombrar la carpeta de vuelta y correr de nuevo `tarea_vigilante.ps1` desde ahí. Si los datos se ven vacíos, casi seguro es el `.env` (paso 5); el respaldo del paso 2 se restaura con `python respaldo.py --restaurar <carpeta del respaldo>` con el portal apagado.
+
+**Después, sin apuro:** n8n (si se instala, importar los flujos de `workflows\` con los nombres nuevos), el reloj de escritorio empaquetado (se copia igual, no cambia) y borrar la copia `C:\respaldo...` si se hizo una.
