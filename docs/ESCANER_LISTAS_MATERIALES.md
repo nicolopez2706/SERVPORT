@@ -40,3 +40,10 @@ python escanear_listas_materiales.py "Z:\Doc_Productos" --limite 30     # prueba
 python escanear_listas_materiales.py "Z:\Doc_Productos"                  # completo
 ```
 Opciones: `--familia RIT` (solo familias que contengan ese texto), `--salida C:\informes`.
+
+## Estadísticas de Z para el Asistente (agregado el 11/12)
+El portal repite este recorrido **en segundo plano** (`backend/app/zstats.py`, solo lectura) para poder contestar desde el Asistente o el agente *Analista de Z*:
+- **Porcentajes con su base**: `pct_sobre_con_lista` (sobre las carpetas que tienen lista) y `pct_sobre_total_carpetas` (sobre todas). El Asistente siempre dice cuál usa y de cuándo son los datos.
+- **Inconsistencias** por tipo: `sin_lista`, `acceso_roto`, `ilegible`, `solo_google`, `codigo_invalido`, `codigo_sin_regla`, `duplicado`, `version`, `varias_listas`. Para cada producto elige la **última revisión**.
+- Se refresca solo si tiene más de `Z_RESUMEN_HORAS` (24 h); `Z_RESUMEN_AUTO=0` lo apaga. Entra Ingeniería, Sistemas, Gerencia y Abastecimiento a verlo; lo refrescan Ingeniería, Sistemas y el usuario de servicio.
+- Pantalla/API: `GET /api/zstats`, `GET /api/zstats/inconsistencias`, `POST /api/zstats/refrescar`.

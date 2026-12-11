@@ -144,9 +144,11 @@ def chequeo_secretos():
 def chequeo_pendientes():
     hallazgos = []
     for p in archivos("*.py") + archivos("*.md") + archivos("*.json"):
-        if p.name == "escaneo_general.py" or p.parent.name == "escaneo":
-            continue
+        if p.name == "escaneo_general.py" or p.parent.name == "escaneo" or "tests" in p.parts:
+            continue    # los tests y los informes del escaneo nombran la marca a propósito
         for i, l in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            if p.suffix == ".md" and "`[COMPLETAR" in l:
+                continue    # un documento que explica la marca (entre comillas de código) no la deja pendiente
             if re.search(r"\bTODO:|\bFIXME\b|\[COMPLETAR", l):
                 hallazgos.append(f"{p.relative_to(RAIZ)}:{i}")
     return {"ok": not hallazgos, "texto": f"{len(hallazgos)} marcas de pendiente (TODO / COMPLETAR)", "detalle": hallazgos[:25]}

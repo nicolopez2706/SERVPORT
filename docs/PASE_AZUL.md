@@ -26,3 +26,9 @@ Slack con botones que ejecutan una acción necesita una dirección pública con 
 - Ver: Abastecimiento, Ingeniería, Gerencia, Sistemas y el usuario de servicio.
 - Leer Magnus y actualizar propuestas: Ingeniería, Sistemas y el usuario de servicio (n8n lo programa).
 - Autorizar o rechazar: Ingeniería, Gerencia, Sistemas. **Nunca el usuario de servicio.**
+
+## Desde el Asistente (agregado el 11/12)
+- **Estado de un pedido**: en el Asistente (o con el agente *Guía*), «¿en qué estado está el pedido 12345?» muestra si hay propuesta de pase a azul, quién la autorizó y si ya se mandó el aviso a Producción. Es de **solo lectura** (`pase_azul.estado_de_pedido`).
+- **Qué se tiene en cuenta**: «¿qué se tiene en cuenta para pasar un pedido a azul?» se contesta con el texto de ayuda curado (`backend/ayuda/`), con los valores reales de la configuración (plazo de Abastecimiento, estados que cuentan como azul). Siempre se elige **la última revisión** de la lista.
+- **Números de Z** (por ejemplo, el porcentaje de carpetas con lista que tienen filas naranja) y **inconsistencias**: salen de `zstats.py` (ver `docs/ESCANER_LISTAS_MATERIALES.md`).
+- Si el Asistente no sabe algo, ofrece **derivar a una persona** (Ingeniería, Abastecimiento, Administración, Gerencia, Sistemas, Producción) por Slack o mail: `docs/GUIA_OPERATIVA.md` §5.
