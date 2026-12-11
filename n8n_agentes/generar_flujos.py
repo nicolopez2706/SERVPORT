@@ -23,7 +23,7 @@ const b = entrada.body ?? entrada;
 if (!b || typeof b.event !== 'string') throw new Error('El aviso no tiene el formato del portal.');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mk = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');   // Slack mrkdwn
-const o = b.order || {}, pz = b.pase_azul || null, ap = b.agente_propuesta || null;
+const o = b.order || {}, pz = b.pase_azul || null, ap = b.agente_propuesta || null, dv = b.derivacion || null;
 let titulo = b.action || b.event, emoji = ':information_source:', canal = 'control', lineas = [], url = b.portal_url || '';
 const L = (k, v) => { if (v !== undefined && v !== null && String(v) !== '') lineas.push([k, v]); };
 if (b.event.startsWith('pedido') && o.id) {
@@ -39,6 +39,11 @@ if (b.event.startsWith('pedido') && o.id) {
   (pz.equipos || []).slice(0, 8).forEach((e) => L(e.codigo, `${e.pase} · blanco ${e.blanco} / amarillo ${e.amarillo} / naranja ${e.naranja}`));
   if ((pz.tareas_abastecimiento || []).length) L('Para Abastecimiento', pz.tareas_abastecimiento.map((t) => `${t.codigo} (${t.filas_amarillas} filas, plazo ${t.plazo_dias} días)`).join('; '));
   L('Decidió', pz.decidido_por); L('Nota', pz.nota);
+} else if (b.event === 'derivacion_consulta' && dv) {
+  // Consulta que una persona derivó a otra área: va al canal y a los correos DEL ÁREA (los resuelve el portal, no se configuran acá).
+  canal = 'derivacion'; emoji = ':speech_balloon:'; url = dv.url || url; titulo = `Consulta derivada a ${dv.area_nombre}`;
+  L('Para', dv.area_nombre); L('De', `${dv.de_nombre || dv.de_email} (${dv.de_email})`); L('Consulta', dv.mensaje); L('Lo que se intentó antes', dv.contexto);
+  L('Cómo responder', 'Respondele directamente a la persona (por mail o por Slack) y después marcá la consulta como atendida en SERVPORT.');
 } else if (b.event.startsWith('agente_propuesta') && ap) {
   canal = 'agentes'; emoji = ':robot_face:'; url = ap.url || url;
   L('Agente', ap.agente); L('Propuesta', ap.resumen); L('Estado', ap.estado); L('Resultado', ap.resultado);
@@ -58,8 +63,10 @@ const html = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:580px;
 <div style="border:1px solid #e5e7eb;border-top:0;padding:16px 22px 20px;border-radius:0 0 10px 10px"><table style="border-collapse:collapse;width:100%">${filas}</table>
 ${url ? `<p style="margin:18px 0 0"><a href="${esc(url)}" style="background:#1e3a5f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px;display:inline-block">Abrir en SERVPORT</a></p>` : ''}</div></div>`;
 const texto = `${titulo}` + lineas.map(([k, v]) => ` · ${k}: ${v}`).join('') + (url ? ` ${url}` : '');
-return [{ json: { evento: b.event, titulo, canal: CANALES[canal], correo: POR_CORREO.includes(b.event), correo_para: CORREO_PARA,
-  asunto: `SERVPORT: ${titulo}`.slice(0, 150), texto, html, blocks: JSON.stringify({ blocks }) } }];
+const deriva = canal === 'derivacion';
+return [{ json: { evento: b.event, titulo, canal: deriva ? dv.slack_canal : CANALES[canal], slack: deriva ? !!dv.slack_canal : true,
+  correo: deriva ? (dv.correos || []).length > 0 : POR_CORREO.includes(b.event), correo_para: deriva ? (dv.correos || []).join(',') : CORREO_PARA,
+  responder_a: deriva ? dv.de_email : '', asunto: `SERVPORT: ${titulo}`.slice(0, 150), texto, html, blocks: JSON.stringify({ blocks }) } }];
 """
 
 JS_EJEMPLO = r"""// Evento de ejemplo para probar los envíos sin esperar al portal (botón «Probar a mano»).
@@ -67,6 +74,14 @@ return [{ json: { body: { event: 'pase_azul_pendiente', action: 'Propuso pase a 
   portal_url: 'http://localhost:8000', pase_azul: { id: 0, pedido: 'P-0000', cliente: 'CLIENTE DE PRUEBA SA', entrega: '2027-01-15', pase: 'pasa_con_tarea',
   motivo: 'Se puede pasar; hay insumos en amarillo que Abastecimiento tiene que codificar en Magnus.', equipos: [{ codigo: 'RIT4H2MA', pase: 'pasa_con_tarea', blanco: 26, amarillo: 2, naranja: 0 }],
   tareas_abastecimiento: [{ codigo: 'RIT4H2MA', filas_amarillas: 2, plazo_dias: 7 }], decidido_por: '', nota: '', url: 'http://localhost:8000/#/pase-azul/0' } } } }];
+"""
+
+JS_EJEMPLO_DERIVACION = r"""// Evento de ejemplo de una consulta derivada: sirve para probar el Slack y el correo de un área sin tocar el portal.
+// Cambiá el canal y el correo de prueba por los tuyos (en el portal salen del catálogo de áreas).
+return [{ json: { body: { event: 'derivacion_consulta', action: 'Derivó una consulta', target: 'deriv#0', detail: 'Prueba de SERVPORT', by: 'prueba@servelec.local', at: new Date().toISOString(),
+  portal_url: 'http://localhost:8000', derivacion: { id: 0, area: 'sistemas', area_nombre: 'Sistemas', via: 'ambos', slack_canal: '#servport-sistemas', correos: ['cobranzas@servelec.com.ar'],
+  de_nombre: 'Persona de prueba', de_email: 'prueba@servelec.local', mensaje: 'Consulta de prueba: ¿qué se tiene en cuenta para pasar un pedido a azul?',
+  contexto: 'Los agentes no tenían una respuesta escrita para esto.', origen: 'asistente', creado: new Date().toISOString(), url: 'http://localhost:8000/#/derivaciones' } } } }];
 """
 
 JS_MAIL_PRODUCCION = r"""// Arma el mail para Producción con los pedidos que pasaron a azul. En modo prueba el asunto lo dice y va solo a la dirección de prueba.
@@ -151,15 +166,23 @@ def avisos():
                   (0, 200), _cred("httpHeaderAuth", "SERVPORT entrada eventos"), webhookId=nid("webhook-servport-eventos")))
     N.append(nodo("Probar a mano", "n8n-nodes-base.manualTrigger", 1, {}, (0, 420)))
     N.append(nodo("Evento de ejemplo", "n8n-nodes-base.code", 2, {"jsCode": JS_EJEMPLO}, (220, 420)))
+    N.append(nodo("Probar derivación a mano", "n8n-nodes-base.manualTrigger", 1, {}, (0, 600)))
+    N.append(nodo("Evento de ejemplo (consulta derivada)", "n8n-nodes-base.code", 2, {"jsCode": JS_EJEMPLO_DERIVACION}, (220, 600)))
     N.append(nodo("Armar avisos", "n8n-nodes-base.code", 2, {"jsCode": JS_AVISOS}, (440, 300)))
+    N.append(_if_true("¿Va por Slack?", "={{ $json.slack }}", (680, 160)))
     N.append(_if_true("¿Va por correo?", "={{ $json.correo }}", (680, 420)))
-    N.append(_slack("Avisar en Slack", "={{ $json.canal }}", "={{ $json.texto }}", (680, 160), "={{ $json.blocks }}"))
-    N.append(_gmail("Enviar correo", "={{ $json.correo_para }}", "={{ $json.asunto }}", "={{ $json.html }}", (920, 420), onError="continueRegularOutput"))
+    N.append(_slack("Avisar en Slack", "={{ $json.canal }}", "={{ $json.texto }}", (920, 120), "={{ $json.blocks }}"))
+    g = _gmail("Enviar correo", "={{ $json.correo_para }}", "={{ $json.asunto }}", "={{ $json.html }}", (920, 420), onError="continueRegularOutput")
+    g["parameters"]["options"]["replyTo"] = "={{ $json.responder_a }}"          # en una consulta derivada, «responder» le contesta a quien preguntó
+    N.append(g)
     _conectar(C, "Aviso del portal", "Armar avisos")
     _conectar(C, "Probar a mano", "Evento de ejemplo")
     _conectar(C, "Evento de ejemplo", "Armar avisos")
-    _conectar(C, "Armar avisos", "Avisar en Slack")
+    _conectar(C, "Probar derivación a mano", "Evento de ejemplo (consulta derivada)")
+    _conectar(C, "Evento de ejemplo (consulta derivada)", "Armar avisos")
+    _conectar(C, "Armar avisos", "¿Va por Slack?")
     _conectar(C, "Armar avisos", "¿Va por correo?")
+    _conectar(C, "¿Va por Slack?", "Avisar en Slack", salida=0)
     _conectar(C, "¿Va por correo?", "Enviar correo", salida=0)
     return {"name": "SERVPORT · Avisos (Slack y correo)", "nodes": N, "connections": C, "active": False,
             "settings": {"executionOrder": "v1", "timezone": "America/Argentina/Cordoba", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none"},

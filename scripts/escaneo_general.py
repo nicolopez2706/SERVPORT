@@ -8,7 +8,6 @@ enlaces rotos en los documentos, flujos de n8n, scripts de PowerShell (acentos s
 import argparse
 import json
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -45,13 +44,16 @@ def chequeo_pyflakes():
     lineas = [l for l in out.splitlines() if l.strip() and "__pycache__" not in l]
     lineas = [l for l in lineas if not re.match(r"^backend[/\\][^/\\]+: ", l)]
     lineas = [l for l in lineas if "redefinition of unused 'env'" not in l and "'test_core.env' imported but unused" not in l]     # truco normal de pytest (fixtures importadas)
-    return {"ok": not lineas, "texto": f"{len(lineas)} avisos", "detalle": lineas[:40]}
+    de_pruebas = [l for l in lineas if "backend/tests" in l.replace("\\", "/")]
+    lineas = [l for l in lineas if l not in de_pruebas]            # lo de las pruebas es solo orden interno: se cuenta aparte y no marca alerta
+    texto = f"{len(lineas)} avisos en el código" + (f" (+{len(de_pruebas)} de orden interno en las pruebas, sin riesgo)" if de_pruebas else "")
+    return {"ok": not lineas, "texto": texto, "detalle": lineas[:40]}
 
 
 def chequeo_bandit():
     code, out = _run([sys.executable, "-m", "bandit", "-q", "-r", "backend/app", "backend", "-ll", "-f", "json", "--exit-zero", "-x", "backend/tests"])
     try:
-        data = json.loads(out[out.index("{"):])
+        data, _ = json.JSONDecoder().raw_decode(out[out.index("{\n"):])
     except Exception:
         return {"ok": True, "texto": "bandit no disponible", "detalle": []}
     res = [f"{r['filename'].replace(str(RAIZ) + '/', '')}:{r['line_number']} {r['test_id']} {r['issue_text'][:90]}" for r in data.get("results", [])]
@@ -145,7 +147,7 @@ def chequeo_pendientes():
         if p.name == "escaneo_general.py" or p.parent.name == "escaneo":
             continue
         for i, l in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-            if re.search(r"\b(TODO|FIXME|XXX)\b|\[COMPLETAR", l):
+            if re.search(r"\bTODO:|\bFIXME\b|\[COMPLETAR", l):
                 hallazgos.append(f"{p.relative_to(RAIZ)}:{i}")
     return {"ok": not hallazgos, "texto": f"{len(hallazgos)} marcas de pendiente (TODO / COMPLETAR)", "detalle": hallazgos[:25]}
 

@@ -53,6 +53,12 @@ PERMS = {
     "produccion_ver": DOC_ROLES + [SERVICE_ROLE],
     "produccion_enviar": ["Ingeniería", "Gerencia", "Sistemas", SERVICE_ROLE],    # marcar enviados (n8n, después de mandar el mail)
     "produccion_admin": ["Ingeniería", "Gerencia", "Sistemas"],                    # inicializar la línea de base y reenviar: solo personas
+    # ---- números e inconsistencias de las carpetas de Z (se calculan en el portal; solo lectura)
+    "zstats_ver": DOC_ROLES + [SERVICE_ROLE],
+    "zstats_refrescar": ["Ingeniería", "Sistemas", SERVICE_ROLE],
+    # ---- derivar una consulta a una persona (Slack o mail) cuando el Asistente no la resuelve
+    "derivar_crear": list(ROLES),
+    "derivar_ver": list(ROLES),
     # ---- agentes de n8n: ven y proponen (con permisos mínimos por agente); una persona aprueba siempre
     "agente_ver": DOC_ROLES,
     "agente_aprobar": ["Ingeniería", "Gerencia", "Sistemas"],

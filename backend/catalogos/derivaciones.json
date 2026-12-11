@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "nota": "Áreas a las que el Asistente puede derivar una consulta cuando no la puede resolver. Acá NO van correos reales: se cargan en backend/data/derivaciones.json (no se sube a git) con el mismo formato y solo los campos que cambian, por ejemplo {\"areas\": [{\"id\": \"ingenieria\", \"correos\": [\"alguien@servelec.com.ar\"]}]}. Los canales de Slack son una propuesta: hay que crearlos e invitar al bot (ver docs/GUIA_OPERATIVA.md).",
+  "areas": [
+    {"id": "ingenieria", "nombre": "Ingeniería", "slack": "#servport-ingenieria", "correos": [],
+     "temas": ["listas de materiales con filas naranja o sin definir", "cambios de código y reemplazos", "instructivos y reglas de codificación (incluye a Luca para las familias sin instructivo: UPS, conversores, filtros de armónicos, RG, RGSC, subfamilias de transformadores)", "documentación técnica de productos", "pases a azul bloqueados por falta de definición"]},
+    {"id": "abastecimiento", "nombre": "Abastecimiento", "slack": "#servport-abastecimiento", "correos": [],
+     "temas": ["insumos en amarillo que hay que codificar en Magnus", "altas comerciales de artículos en Magnus", "compras y proveedores", "códigos que faltan para comprar"]},
+    {"id": "administracion", "nombre": "Administración", "slack": "#servport-administracion", "correos": [],
+     "temas": ["facturación, cobranzas y cruce de compras", "retenciones y comprobantes de ARCA", "tareas del mes de Administración en Cronos", "despachos y documentación administrativa"]},
+    {"id": "gerencia", "nombre": "Gerencia", "slack": "#servport-gerencia", "correos": [],
+     "temas": ["decisiones de prioridad o excepciones", "revertir pedidos o cambios ya aplicados", "autorizaciones que superan lo que puede resolver cada área", "temas de personal o permisos de las personas"]},
+    {"id": "sistemas", "nombre": "Sistemas", "slack": "#servport-sistemas", "correos": [],
+     "temas": ["fallas o errores de SERVPORT, n8n, Slack, mail o Google", "usuarios, claves y permisos", "accesos directos rotos y problemas con Z: o S:", "contacto con Airsat (servidor) y Softech (Magnus), API de Magnus"]},
+    {"id": "produccion", "nombre": "Producción", "slack": "#servport-produccion", "correos": [],
+     "temas": ["pedidos que ya pasaron a azul y su plazo de entrega", "avisos de producción duplicados o faltantes", "dudas de fabricación sobre una lista de materiales"]}
+  ]
+}

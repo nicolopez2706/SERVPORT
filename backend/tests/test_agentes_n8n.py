@@ -15,7 +15,9 @@ NODOS = {n["name"]: n for n in F["nodes"]}
 # endpoint del portal -> permiso (scope) que exige
 SCOPE_DE = {"/api/agente/producto": "producto_leer", "/api/agente/lista": "ldm_leer", "/api/agente/lista/comparar": "ldm_leer",
             "/api/agente/magnus": "magnus_leer", "/api/agente/magnus/campos-alta": "magnus_leer", "/api/agente/codigo/familias": "codigos_leer", "/api/agente/codigo/leer": "codigos_leer",
-            "/api/agente/codigo/armar": "codigos_leer", "/api/agente/doc/escanear": "doc_escanear", "/api/agente/propuestas": "propuesta_crear"}
+            "/api/agente/codigo/armar": "codigos_leer", "/api/agente/doc/escanear": "doc_escanear", "/api/agente/propuestas": "propuesta_crear",
+            "/api/agente/ayuda": "ayuda_leer", "/api/agente/pedido/estado": "estado_leer", "/api/agente/resumen": "estado_leer", "/api/agente/z/resumen": "z_leer",
+            "/api/agente/z/inconsistencias": "z_leer", "/api/agente/derivar/areas": "derivar_areas"}
 
 
 def test_generado_desde_los_prompts():
@@ -89,7 +91,9 @@ def test_prompts_completos_y_coherentes_con_las_herramientas():
     nombres = {"corrector_ldm": {"producto", "lista", "comparar_lista", "buscar_magnus", "crear_propuesta"},
                "cargador_magnus": {"buscar_magnus", "codigo_leer", "codigo_familias", "codigo_armar", "campos_alta", "crear_propuesta"},
                "codificador": {"codigo_familias", "codigo_armar", "codigo_leer", "buscar_magnus", "campos_alta", "crear_propuesta"},
-               "escaner_doc": {"escanear_doc", "producto", "lista", "codigo_leer"}}
+               "escaner_doc": {"escanear_doc", "producto", "lista", "codigo_leer"},
+               "guia": {"ayuda", "estado_pedido", "resumen", "derivar_areas"},
+               "analista_z": {"z_resumen", "z_inconsistencias", "producto", "derivar_areas"}}
     for a, tools in nombres.items():
         texto = (RAIZ / "n8n_agentes" / "prompts" / f"{a}.md").read_text(encoding="utf-8")
         assert "[COMPLETAR" not in texto, a
@@ -98,10 +102,13 @@ def test_prompts_completos_y_coherentes_con_las_herramientas():
         for t in tools:
             assert f"`{t}" in texto, f"el prompt de {a} no explica la herramienta {t}"
     assert "[COMPLETAR" not in (RAIZ / "n8n_agentes" / "prompts" / "orquestador.md").read_text(encoding="utf-8")
+    orq = (RAIZ / "n8n_agentes" / "prompts" / "orquestador.md").read_text(encoding="utf-8")
+    for a in agentes.AGENTES:
+        assert f"**{a}**" in orq, f"el orquestador no describe al subagente {a}"
 
 
 def test_regla_de_ultima_revision_en_todos_los_prompts():
-    for a in ("orquestador", "corrector_ldm", "cargador_magnus", "codificador", "escaner_doc", "_comunes"):
+    for a in ("orquestador", "corrector_ldm", "cargador_magnus", "codificador", "escaner_doc", "guia", "analista_z", "_comunes"):
         texto = (RAIZ / "n8n_agentes" / "prompts" / f"{a}.md").read_text(encoding="utf-8").lower()
         assert "última" in texto and "revisi" in texto, a
 
@@ -111,3 +118,95 @@ def test_los_campos_json_de_las_propuestas_se_piden_como_json():
     for n in prop.values():
         cuerpo = n["parameters"]["jsonBody"]
         assert "'json')" in cuerpo, n["name"]                # cambios / fuentes / campos: estructuras, no texto
+
+
+# ------------------------------------------------------------------ modelos, consumo, tope de pasos y derivación a una persona
+MODELOS_VALIDOS = {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}
+
+
+def test_ningun_nodo_manda_parametros_de_muestreo():
+    """Los modelos 5.5 rechazan temperature / top_p / top_k con error 400: no puede quedar ninguno, ni en el nodo ni en la llamada directa."""
+    txt = json.dumps(F)
+    assert not re.search(r"temperature|top_p|topP|top_k|topK", txt)
+    for n in F["nodes"]:
+        if n["type"].endswith("lmChatAnthropic"):
+            assert set(n["parameters"]["options"]) <= {"maxTokensToSample", "thinkingMode", "effort", "promptCaching"}, n["name"]
+
+
+def test_modelo_esfuerzo_y_tope_de_cada_agente():
+    from importlib import util
+    spec = util.spec_from_file_location("generar", RAIZ / "n8n_agentes" / "generar.py")
+    g = util.module_from_spec(spec); spec.loader.exec_module(g)
+    assert set(g.AGENTES_CFG) == {"orquestador", *agentes.AGENTES}
+    for nombre, c in g.AGENTES_CFG.items():
+        assert c["modelo"] in MODELOS_VALIDOS and c["esfuerzo"] in ("low", "medium", "high") and 3 <= c["iter"] <= 8 and c["tokens"] >= 3000, nombre
+        nodo = NODOS["Claude " + nombre]
+        assert nodo["parameters"]["model"]["value"] == c["modelo"]
+        o = nodo["parameters"]["options"]
+        assert o["thinkingMode"] == "adaptive" and o["effort"] == c["esfuerzo"] and o["promptCaching"] == "5m" and o["maxTokensToSample"] == c["tokens"]
+        assert NODOS["Orquestador" if nombre == "orquestador" else nombre]["parameters"]["options"]["maxIterations"] == c["iter"]
+    # consumo: lo que solo consulta y explica va con el modelo chico; lo que razona y propone, con el mediano
+    assert all(g.AGENTES_CFG[a]["modelo"] == g.HAIKU for a in ("guia", "analista_z", "escaner_doc"))
+    assert all(g.AGENTES_CFG[a]["modelo"] == g.SONNET for a in ("orquestador", "corrector_ldm", "cargador_magnus", "codificador"))
+    cuerpo = NODOS["Leer adjunto (sin herramientas)"]["parameters"]["jsonBody"]
+    assert g.EXTRACTOR["modelo"] in cuerpo and "adaptive" in cuerpo and "output_config" in cuerpo
+
+
+def test_los_prompts_dicen_el_tope_real_de_cada_agente():
+    for a in agentes.AGENTES:
+        texto = (RAIZ / "n8n_agentes" / "prompts" / f"{a}.md").read_text(encoding="utf-8")
+        n = NODOS[a]["parameters"]["options"]["maxIterations"]
+        assert f"**{n} iteraciones**" in texto, f"{a}: el prompt no dice su tope real ({n})"
+    orq = (RAIZ / "n8n_agentes" / "prompts" / "orquestador.md").read_text(encoding="utf-8")
+    assert f"**{NODOS['Orquestador']['parameters']['options']['maxIterations']} iteraciones**" in orq and "Máximo 4 llamadas a subagentes" in orq
+
+
+def test_la_derivacion_esta_en_los_prompts_con_las_areas_del_catalogo():
+    from app import derivaciones
+    comunes = (RAIZ / "n8n_agentes" / "prompts" / "_comunes.md").read_text(encoding="utf-8")
+    orq = (RAIZ / "n8n_agentes" / "prompts" / "orquestador.md").read_text(encoding="utf-8")
+    for area in derivaciones.catalogo():
+        if area in ("ingenieria", "abastecimiento", "administracion", "gerencia", "sistemas", "produccion"):
+            assert f"`{area}`" in comunes and f"`{area}`" in orq, area
+    assert "Siguiente paso" in orq and '"derivar"' in comunes and "limite_alcanzado" in orq
+
+
+NODE = __import__("shutil").which("node")
+
+
+def _js(nombre, entrada):
+    import textwrap
+    js = NODOS[nombre]["parameters"]["jsCode"]
+    prog = textwrap.dedent("""
+        const ENTRADA = { json: %s };
+        const $input = { first: () => ENTRADA, all: () => [ENTRADA] };
+        const cuerpo = async () => { %s };
+        cuerpo().then((r) => console.log(JSON.stringify(r)), (e) => console.log(JSON.stringify({ error: String(e.message) })));
+    """) % (json.dumps(entrada), js)
+    r = subprocess.run([NODE, "-e", prog], capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.skipif(not NODE, reason="node no está instalado")
+def test_verificar_salida_valida_la_derivacion():
+    ok = {"respuesta": "Listo. **Siguiente paso:** derivar.", "acciones": [], "pendientes": [], "agentes_usados": ["guia"],
+          "derivacion": {"area": "Ingenieria ", "motivo": "x" * 900, "mensaje": "consulta " + "y" * 4000}, "limite_alcanzado": True}
+    o = _js("Verificar salida", {"output": json.dumps(ok)})[0]["json"]
+    assert o["derivacion"]["area"] == "ingenieria" and len(o["derivacion"]["motivo"]) == 300 and len(o["derivacion"]["mensaje"]) == 1500 and o["limite_alcanzado"] is True
+    malo = dict(ok, derivacion={"area": "marketing", "motivo": "Bearer abcdefghijklmnopqrstuvwxyz0123", "mensaje": ""})
+    o = _js("Verificar salida", {"output": json.dumps(malo)})[0]["json"]
+    assert o["derivacion"]["area"] == "" and "[oculto]" in o["derivacion"]["motivo"]                 # área inventada: que elija la persona; secretos fuera
+    sin = _js("Verificar salida", {"output": json.dumps({"respuesta": "ok"})})[0]["json"]
+    assert sin["derivacion"] is None and sin["limite_alcanzado"] is False
+    crudo = _js("Verificar salida", {"output": "no soy json"})[0]["json"]
+    assert crudo["formato_invalido"] and crudo["derivacion"]["area"] == ""                            # respuesta rara: igual se ofrece derivar
+
+
+@pytest.mark.skipif(not NODE, reason="node no está instalado")
+def test_respuesta_de_error_ofrece_derivar_en_vez_de_dejar_sin_salida():
+    tope = _js("Respuesta de error", {"error": "Max iterations (8) reached. The agent could not complete the task within the allowed number of iterations."})[0]["json"]
+    assert tope["ok"] is True and tope["limite_alcanzado"] is True and tope["derivacion"]["area"] == "" and "límite" in tope["respuesta"]
+    falla = _js("Respuesta de error", {"error": "connect ECONNREFUSED"})[0]["json"]
+    assert falla["limite_alcanzado"] is False and falla["derivacion"]["area"] == "sistemas"
+    assert NODOS["Responder error"]["parameters"]["options"]["responseCode"] == 200                  # el portal recibe una respuesta normal con la derivación

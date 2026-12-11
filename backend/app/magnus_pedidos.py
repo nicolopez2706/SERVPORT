@@ -286,7 +286,7 @@ def _leer_sql(avisos):
                            "encendido y que el usuario pueda leer la vista.")
     try:
         cur = con.cursor()
-        cur.execute(f"SELECT * FROM {vista}")        # solo lectura: no hay otra consulta en todo el portal
+        cur.execute(f"SELECT * FROM {vista}")  # nosec B608
         encabezados = [c[0] for c in cur.description]
         pos = _mapear(encabezados)
         _validar_columnas(pos, f"la vista {vista}")

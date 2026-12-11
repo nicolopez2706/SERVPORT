@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, pase_azul, produccion, services
+from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, magnus, pase_azul, produccion, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -103,11 +103,24 @@ ROUTES = [
     ("GET", r"/api/agente/lista", lambda u, m, q, b: agentes.lista(u, q.get("codigo", ""))),
     ("GET", r"/api/agente/lista/comparar", lambda u, m, q, b: agentes.comparar_lista(u, q.get("codigo", ""))),
     ("GET", r"/api/agente/magnus", lambda u, m, q, b: agentes.magnus_buscar(u, q.get("texto", ""), q.get("codigo", ""))),
+    ("GET", r"/api/derivaciones/areas", lambda u, m, q, b: derivaciones.areas(u)),
+    ("GET", r"/api/derivaciones", lambda u, m, q, b: derivaciones.listar(u, q.get("estado") or None)),
+    ("POST", r"/api/derivaciones", lambda u, m, q, b: derivaciones.crear(u, b.get("area"), b.get("via"), b.get("mensaje"), b.get("contexto", ""))),
+    ("POST", r"/api/derivaciones/(\d+)/atender", lambda u, m, q, b: derivaciones.atender(u, int(m[0]), b.get("nota", ""))),
     ("GET", r"/api/produccion", lambda u, m, q, b: produccion.estado(u)),
     ("GET", r"/api/produccion/pendientes", lambda u, m, q, b: produccion.pendientes(u)),
     ("POST", r"/api/produccion/inicializar", lambda u, m, q, b: produccion.inicializar(u)),
     ("POST", r"/api/produccion/marcar", lambda u, m, q, b: produccion.marcar(u, b.get("internos"), b.get("lote", ""))),
     ("POST", r"/api/produccion/reenviar/(\d+)", lambda u, m, q, b: produccion.reenviar(u, m[0])),
+    ("GET", r"/api/agente/ayuda", lambda u, m, q, b: agentes.ayuda(u, q.get("tema", ""), q.get("pregunta", ""))),
+    ("GET", r"/api/agente/pedido/estado", lambda u, m, q, b: agentes.estado_pedido(u, q.get("pedido", ""))),
+    ("GET", r"/api/agente/resumen", lambda u, m, q, b: agentes.resumen(u)),
+    ("GET", r"/api/agente/z/resumen", lambda u, m, q, b: agentes.z_resumen(u, q.get("familia", ""))),
+    ("GET", r"/api/agente/z/inconsistencias", lambda u, m, q, b: agentes.z_inconsistencias(u, q.get("tipo", ""), q.get("familia", ""), q.get("limite") or 40)),
+    ("GET", r"/api/agente/derivar/areas", lambda u, m, q, b: agentes.derivar_areas(u)),
+    ("GET", r"/api/zstats", lambda u, m, q, b: zstats.resumen(u, q.get("familia", ""))),
+    ("GET", r"/api/zstats/inconsistencias", lambda u, m, q, b: zstats.inconsistencias(u, q.get("tipo", ""), q.get("familia", ""), q.get("limite") or 40)),
+    ("POST", r"/api/zstats/refrescar", lambda u, m, q, b: zstats.refrescar(u)),
     ("GET", r"/api/agente/magnus/campos-alta", lambda u, m, q, b: agentes.campos_alta(u)),
     ("GET", r"/api/agente/codigo/familias", lambda u, m, q, b: agentes.codigo_familias(u)),
     ("GET", r"/api/agente/codigo/leer", lambda u, m, q, b: agentes.codigo_leer(u, q.get("codigo", ""))),

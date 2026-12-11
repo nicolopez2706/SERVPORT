@@ -101,7 +101,7 @@ def evaluar_pedido(p, idx, cache=None):
                                       for r in rens], ensure_ascii=False)
     return {"interno": p["interno"], "numero": p.get("ped_dev") or "", "cliente": p.get("cliente") or "", "comprobante": p.get("comprobante"),
             "estado_magnus": p.get("estado") or "", "entrega": p.get("entrega"), "pase": pase, "motivo": motivo, "equipos": rens,
-            "ignorados": ignorados, "tareas_abastecimiento": tareas, "firma": hashlib.sha1(firma_base.encode("utf-8")).hexdigest()[:16]}
+            "ignorados": ignorados, "tareas_abastecimiento": tareas, "firma": hashlib.sha1(firma_base.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]}
 
 
 def _elegibles(origen=None):
@@ -273,3 +273,36 @@ def rechazar(u, pid, motivo):
     finally:
         con.close()
     return ver(u, pid)
+
+
+# ------------------------------------------------------------------ consulta de estado (solo lectura; la usan el Asistente y el agente Guía)
+def estado_de_pedido(valor):
+    """Cómo está un pedido de Magnus en el portal: propuesta de pase a azul (con el motivo) y si ya se avisó a Producción.
+    No autoriza a nadie: quien la llama ya verificó permisos (persona con «pase_ver» o agente con el scope «estado_leer»)."""
+    v = str(valor or "").strip()
+    if not v or len(v) > 40:
+        raise ValueError("Indicá el número de pedido de Magnus.")
+    con = connect()
+    try:
+        filas = con.execute("SELECT * FROM pase_azul WHERE numero=? OR interno=? ORDER BY id DESC LIMIT 5", (v, int(v) if v.isdigit() else -1)).fetchall()
+        props = []
+        for r in filas:
+            if r["estado"] == "reemplazado":
+                continue
+            prop = json.loads(r["propuesta"] or "{}")
+            props.append({"pedido": r["numero"], "interno": r["interno"], "cliente": r["cliente"], "estado_en_el_portal": r["estado"], "resultado_de_la_revision": r["pase"],
+                          "motivo": prop.get("motivo", ""), "entrega": prop.get("entrega"), "equipos": len(prop.get("equipos", [])),
+                          "filas_naranja": sum(e.get("naranja", 0) for e in prop.get("equipos", [])), "filas_amarillo": sum(e.get("amarillo", 0) for e in prop.get("equipos", [])),
+                          "decidido_por": r["decidido_por"] or "", "decidido": r["decidido"] or "", "nota": r["nota"] or "", "creado": r["creado"]})
+        internos = {p["interno"] for p in props} | ({int(v)} if v.isdigit() else set())
+        envios = []
+        for i in sorted(internos):
+            e = con.execute("SELECT interno, estado, registrado, lote FROM produccion_envios WHERE interno=?", (i,)).fetchone()
+            if e:
+                envios.append({"interno": e["interno"], "estado": e["estado"], "registrado": e["registrado"], "lote": e["lote"]})
+    finally:
+        con.close()
+    if not props and not envios:
+        return {"encontrado": False, "mensaje": f"El portal no tiene registro del pedido «{v}» en el pase a azul ni en el aviso a Producción. Puede que todavía no se haya evaluado o que el número no sea el de Magnus."}
+    return {"encontrado": True, "pase_a_azul": props, "aviso_a_produccion": envios,
+            "nota": "«estado_en_el_portal»: pendiente = espera que una persona lo autorice; autorizado/aplicada = ya lo autorizaron; rechazado = una persona lo rechazó. El pase real a azul se hace en Magnus."}

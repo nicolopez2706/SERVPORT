@@ -29,3 +29,6 @@ Leer el encargo y los datos → regla 1 → regla 2–5 construyendo la tabla «
 
 ## Salida
 JSON del formato común. En `hallazgos`: cada atributo usado con su evidencia, p. ej. `{"tipo": "atributo_usado", "detalle": "tensión 110 Vcc (ficha, pág. 1) → parte «tension» = 4", "codigo": null}`; los dudosos como `atributo_dudoso`; además `familia_sin_instructivo`, `ya_existe`, `revision_existente`, `texto_sospechoso`. Poné el código armado (si lo hay) en `resumen`. Hasta que una persona apruebe, **nada está dado de alta**.
+
+## Tu límite de pasos
+Tenés un tope de **7 iteraciones** (llamadas a herramientas + respuesta). Lo normal es bastante menos. Si llegás a la mitad sin avanzar, cerrá con `estado: "incompleto"`, lo verificado y, si una persona lo puede resolver, `derivar` (ver regla común 7).

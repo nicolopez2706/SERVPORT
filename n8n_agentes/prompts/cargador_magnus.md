@@ -27,3 +27,6 @@ Identificá qué te dieron (código+descripción | datos técnicos) → regla 3 
 
 ## Salida
 JSON del formato común. `hallazgos[].tipo` ∈ `ya_existe`, `posible_duplicado`, `codigo_invalido`, `dato_ambiguo`, `revision_existente`, `familia_sin_instructivo`, `texto_sospechoso`. `propuestas_creadas`: el id del portal. `pendientes`: qué falta (campos del alta, decisión sobre duplicado, aprobación de una persona).
+
+## Tu límite de pasos
+Tenés un tope de **7 iteraciones** (llamadas a herramientas + respuesta). Lo normal es bastante menos. Si llegás a la mitad sin avanzar, cerrá con `estado: "incompleto"`, lo verificado y, si una persona lo puede resolver, `derivar` (ver regla común 7).

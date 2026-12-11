@@ -1,5 +1,18 @@
+import re
 import sqlite3
 from .config import settings
+
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def asignaciones(campos):
+    """'col1=?, col2=?' para un UPDATE armado con los nombres de un dict. Los NOMBRES de columna se validan (solo letras, números y
+    guion bajo): nunca llegan de afuera, pero así una columna mal escrita no puede convertirse en SQL. Los VALORES van siempre con «?»."""
+    nombres = list(campos)
+    for k in nombres:
+        if not (isinstance(k, str) and _IDENT.fullmatch(k)):
+            raise ValueError(f"nombre de columna no válido: {k!r}")
+    return ", ".join(f"{k}=?" for k in nombres)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -255,6 +268,22 @@ CREATE TABLE IF NOT EXISTS pase_azul (
   nota TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS pase_azul_interno ON pase_azul(interno, id);
+CREATE TABLE IF NOT EXISTS derivaciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  area TEXT NOT NULL,
+  via TEXT NOT NULL,
+  de_email TEXT NOT NULL,
+  de_nombre TEXT NOT NULL DEFAULT '',
+  mensaje TEXT NOT NULL,
+  contexto TEXT NOT NULL DEFAULT '',
+  origen TEXT NOT NULL DEFAULT 'asistente',
+  estado TEXT NOT NULL DEFAULT 'pendiente',
+  creado TEXT NOT NULL,
+  atendido TEXT,
+  atendido_por TEXT,
+  nota TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS derivaciones_area ON derivaciones(area, id);
 CREATE TABLE IF NOT EXISTS produccion_envios (
   interno INTEGER PRIMARY KEY,
   numero TEXT NOT NULL DEFAULT '',

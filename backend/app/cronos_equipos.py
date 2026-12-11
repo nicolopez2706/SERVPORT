@@ -21,7 +21,7 @@ from . import cronos as C
 from . import cronos_fijas as F
 from . import magnus_pedidos as M
 from . import plantillas_equipo as PE
-from .db import connect
+from .db import asignaciones, connect
 from .permissions import require
 
 AUTO = F.AUTO
@@ -436,8 +436,8 @@ def _actualizar_pedido(con, u, fila, p, res):
             poner("vence", p["entrega"])
         cambios.append(f"la entrega pactada pasó a {p['entrega']}")
     if despues:
-        sets = ", ".join(f"{k}=?" for k in despues)
-        con.execute(f"UPDATE cr_proyectos SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), ahora, fila["id"]))
+        sets = asignaciones(despues)
+        con.execute(f"UPDATE cr_proyectos SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), ahora, fila["id"]))  # nosec B608
         C._aud(con, u, "Actualizó el proyecto desde Magnus", "proyecto", fila["id"], antes=antes, despues=despues, motivo="; ".join(cambios),
                grupo_id=fila["grupo_id"], proyecto_id=fila["id"])
     con.execute("UPDATE cr_proyectos SET magnus_sync=? WHERE id=?", (ahora, fila["id"]))
@@ -472,8 +472,8 @@ def _actualizar_pedido(con, u, fila, p, res):
             if firme:
                 nue["tipo"], nue["tipo_sugerido"], nue["tipo_motivo"] = sug, sug, motivo
         if nue:
-            sets = ", ".join(f"{k}=?" for k in nue)
-            con.execute(f"UPDATE cr_equipos SET {sets}, actualizado_en=? WHERE id=?", (*nue.values(), ahora, e["id"]))
+            sets = asignaciones(nue)
+            con.execute(f"UPDATE cr_equipos SET {sets}, actualizado_en=? WHERE id=?", (*nue.values(), ahora, e["id"]))  # nosec B608
             if nue.get("tipo"):
                 res["tareas_nuevas"] += generar_tareas(con, e, nue["tipo"])
             C._aud(con, u, "Actualizó el equipo desde Magnus", "equipo", e["id"], antes=ant, despues=nue,

@@ -37,6 +37,7 @@ KINDS = {
     "Aprobó propuesta de agente": "agente_propuesta_aprobada",
     "Rechazó propuesta de agente": "agente_propuesta_rechazada",
     "Editó lista en Google Sheets": "google_lista_editada",
+    "Derivó una consulta": "derivacion_consulta",
     "Avisó pedidos en azul a Producción": "produccion_avisada",
     "Inicializó el envío a Producción": "produccion_inicializada",
 }
@@ -123,6 +124,14 @@ def _agprop_summary(target):
         con.close()
 
 
+def _deriv_summary(target):
+    """Consulta derivada a una persona ('deriv#7'): con a quién va (canal de Slack y correos) y quién preguntó."""
+    if not (isinstance(target, str) and target.startswith("deriv#") and target[6:].isdigit()):
+        return None
+    from . import derivaciones
+    return derivaciones.resumen_evento(int(target[6:]))
+
+
 def _payload(item):
     p = {"event": item["kind"], "action": item["action"], "target": item["target"], "detail": item["detail"],
          "by": item["by"], "at": item["at"], "portal_url": settings.portal_url}
@@ -144,6 +153,12 @@ def _payload(item):
         ap = None
     if ap:
         p["agente_propuesta"] = ap
+    try:
+        dv = _deriv_summary(item["target"])
+    except Exception:
+        dv = None
+    if dv:
+        p["derivacion"] = dv
     return p
 
 

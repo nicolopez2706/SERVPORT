@@ -50,6 +50,30 @@
       }
     },
     {
+      "id": "3fa773b3-abf8-5948-ae0b-237d47b7ea14",
+      "name": "Probar derivación a mano",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8aeb027f-5b3e-5bf5-b1d8-49748c62ad06",
+      "name": "Evento de ejemplo (consulta derivada)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        600
+      ],
+      "parameters": {
+        "jsCode": "// Evento de ejemplo de una consulta derivada: sirve para probar el Slack y el correo de un área sin tocar el portal.\n// Cambiá el canal y el correo de prueba por los tuyos (en el portal salen del catálogo de áreas).\nreturn [{ json: { body: { event: 'derivacion_consulta', action: 'Derivó una consulta', target: 'deriv#0', detail: 'Prueba de SERVPORT', by: 'prueba@servelec.local', at: new Date().toISOString(),\n  portal_url: 'http://localhost:8000', derivacion: { id: 0, area: 'sistemas', area_nombre: 'Sistemas', via: 'ambos', slack_canal: '#servport-sistemas', correos: ['cobranzas@servelec.com.ar'],\n  de_nombre: 'Persona de prueba', de_email: 'prueba@servelec.local', mensaje: 'Consulta de prueba: ¿qué se tiene en cuenta para pasar un pedido a azul?',\n  contexto: 'Los agentes no tenían una respuesta escrita para esto.', origen: 'asistente', creado: new Date().toISOString(), url: 'http://localhost:8000/#/derivaciones' } } } }];\n"
+      }
+    },
+    {
       "id": "f0bcc27e-d4ae-5589-aacd-f320dfc91ea7",
       "name": "Armar avisos",
       "type": "n8n-nodes-base.code",
@@ -59,7 +83,41 @@
         300
       ],
       "parameters": {
-        "jsCode": "// ===================== CONFIGURACIÓN (es lo único que hace falta editar) =====================\nconst CANALES = { pedidos: '#servport-pedidos', pase: '#servport-pase-azul', agentes: '#servport-agentes', control: '#servport-control' };\nconst CORREO_PARA = 'cobranzas@servelec.com.ar';          // quién recibe los correos de aviso (separar con comas)\nconst POR_CORREO = ['pedido_creado', 'pase_azul_pendiente', 'pase_azul_revisar', 'pase_azul_bloqueado', 'codigo_faltante', 'magnus_control', 'agente_propuesta'];\n// ===============================================================================================\nconst entrada = $input.first().json;\nconst b = entrada.body ?? entrada;\nif (!b || typeof b.event !== 'string') throw new Error('El aviso no tiene el formato del portal.');\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mk = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');   // Slack mrkdwn\nconst o = b.order || {}, pz = b.pase_azul || null, ap = b.agente_propuesta || null;\nlet titulo = b.action || b.event, emoji = ':information_source:', canal = 'control', lineas = [], url = b.portal_url || '';\nconst L = (k, v) => { if (v !== undefined && v !== null && String(v) !== '') lineas.push([k, v]); };\nif (b.event.startsWith('pedido') && o.id) {\n  canal = 'pedidos'; emoji = ':clipboard:'; url = o.url || url;\n  const cambio = o.type === 'codigo' ? `${o.from} → ${o.to}` : `Reemplazos de ${o.code}`;\n  L('Pedido', `#${o.id}`); L('Cambio', cambio); L('Estado', o.status); L('Lo pidió', o.requested_by); L('Decidió', o.decided_by); L('Motivo', o.reason);\n  if (o.planned) L('Alcance', `${o.planned.cells} celdas en ${o.planned.files} archivos`);\n  if (o.result) L('Resultado', `${o.result.changes} cambios en ${o.result.files} archivos` + (o.result.failed ? ` · ${o.result.failed} con error` : ''));\n} else if (b.event.startsWith('pase_azul') && pz) {\n  canal = 'pase'; url = pz.url || url;\n  emoji = { pase_azul_pendiente: ':large_blue_circle:', pase_azul_bloqueado: ':no_entry:', pase_azul_revisar: ':warning:', pase_azul_autorizado: ':white_check_mark:', pase_azul_rechazado: ':x:' }[b.event] || ':large_blue_circle:';\n  L('Pedido', pz.pedido || pz.interno); L('Cliente', pz.cliente); L('Entrega', pz.entrega); L('Resultado', pz.motivo);\n  (pz.equipos || []).slice(0, 8).forEach((e) => L(e.codigo, `${e.pase} · blanco ${e.blanco} / amarillo ${e.amarillo} / naranja ${e.naranja}`));\n  if ((pz.tareas_abastecimiento || []).length) L('Para Abastecimiento', pz.tareas_abastecimiento.map((t) => `${t.codigo} (${t.filas_amarillas} filas, plazo ${t.plazo_dias} días)`).join('; '));\n  L('Decidió', pz.decidido_por); L('Nota', pz.nota);\n} else if (b.event.startsWith('agente_propuesta') && ap) {\n  canal = 'agentes'; emoji = ':robot_face:'; url = ap.url || url;\n  L('Agente', ap.agente); L('Propuesta', ap.resumen); L('Estado', ap.estado); L('Resultado', ap.resultado);\n} else {\n  if (b.event.startsWith('produccion') || b.event.startsWith('google')) emoji = ':factory:';\n  L('Qué pasó', b.action); L('Detalle', b.detail); L('Quién', b.by);\n}\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: `${emoji} ${titulo}`.slice(0, 150), emoji: true } },\n  { type: 'section', text: { type: 'mrkdwn', text: (lineas.map(([k, v]) => `*${mk(k)}:* ${mk(v)}`).join('\\n') || mk(b.detail || ' ')).slice(0, 2900) } },\n];\nif (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Abrir en SERVPORT' }, url, style: 'primary' }] });\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `SERVPORT · ${mk(b.at || '')} · ${mk(b.by || 'sistema')}` }] });\nconst filas = lineas.map(([k, v]) => `<tr><td style=\"padding:6px 0;color:#6b7280;font-size:13px;width:140px;vertical-align:top\">${esc(k)}</td><td style=\"padding:6px 0;font-size:14px\">${esc(v)}</td></tr>`).join('');\nconst html = `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;color:#111827\">\n<div style=\"background:#1e3a5f;color:#fff;padding:16px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;opacity:.8;letter-spacing:.04em\">SERVPORT · SERVELEC</div><div style=\"font-size:19px;font-weight:600;margin-top:4px\">${esc(titulo)}</div></div>\n<div style=\"border:1px solid #e5e7eb;border-top:0;padding:16px 22px 20px;border-radius:0 0 10px 10px\"><table style=\"border-collapse:collapse;width:100%\">${filas}</table>\n${url ? `<p style=\"margin:18px 0 0\"><a href=\"${esc(url)}\" style=\"background:#1e3a5f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px;display:inline-block\">Abrir en SERVPORT</a></p>` : ''}</div></div>`;\nconst texto = `${titulo}` + lineas.map(([k, v]) => ` · ${k}: ${v}`).join('') + (url ? ` ${url}` : '');\nreturn [{ json: { evento: b.event, titulo, canal: CANALES[canal], correo: POR_CORREO.includes(b.event), correo_para: CORREO_PARA,\n  asunto: `SERVPORT: ${titulo}`.slice(0, 150), texto, html, blocks: JSON.stringify({ blocks }) } }];\n"
+        "jsCode": "// ===================== CONFIGURACIÓN (es lo único que hace falta editar) =====================\nconst CANALES = { pedidos: '#servport-pedidos', pase: '#servport-pase-azul', agentes: '#servport-agentes', control: '#servport-control' };\nconst CORREO_PARA = 'cobranzas@servelec.com.ar';          // quién recibe los correos de aviso (separar con comas)\nconst POR_CORREO = ['pedido_creado', 'pase_azul_pendiente', 'pase_azul_revisar', 'pase_azul_bloqueado', 'codigo_faltante', 'magnus_control', 'agente_propuesta'];\n// ===============================================================================================\nconst entrada = $input.first().json;\nconst b = entrada.body ?? entrada;\nif (!b || typeof b.event !== 'string') throw new Error('El aviso no tiene el formato del portal.');\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mk = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');   // Slack mrkdwn\nconst o = b.order || {}, pz = b.pase_azul || null, ap = b.agente_propuesta || null, dv = b.derivacion || null;\nlet titulo = b.action || b.event, emoji = ':information_source:', canal = 'control', lineas = [], url = b.portal_url || '';\nconst L = (k, v) => { if (v !== undefined && v !== null && String(v) !== '') lineas.push([k, v]); };\nif (b.event.startsWith('pedido') && o.id) {\n  canal = 'pedidos'; emoji = ':clipboard:'; url = o.url || url;\n  const cambio = o.type === 'codigo' ? `${o.from} → ${o.to}` : `Reemplazos de ${o.code}`;\n  L('Pedido', `#${o.id}`); L('Cambio', cambio); L('Estado', o.status); L('Lo pidió', o.requested_by); L('Decidió', o.decided_by); L('Motivo', o.reason);\n  if (o.planned) L('Alcance', `${o.planned.cells} celdas en ${o.planned.files} archivos`);\n  if (o.result) L('Resultado', `${o.result.changes} cambios en ${o.result.files} archivos` + (o.result.failed ? ` · ${o.result.failed} con error` : ''));\n} else if (b.event.startsWith('pase_azul') && pz) {\n  canal = 'pase'; url = pz.url || url;\n  emoji = { pase_azul_pendiente: ':large_blue_circle:', pase_azul_bloqueado: ':no_entry:', pase_azul_revisar: ':warning:', pase_azul_autorizado: ':white_check_mark:', pase_azul_rechazado: ':x:' }[b.event] || ':large_blue_circle:';\n  L('Pedido', pz.pedido || pz.interno); L('Cliente', pz.cliente); L('Entrega', pz.entrega); L('Resultado', pz.motivo);\n  (pz.equipos || []).slice(0, 8).forEach((e) => L(e.codigo, `${e.pase} · blanco ${e.blanco} / amarillo ${e.amarillo} / naranja ${e.naranja}`));\n  if ((pz.tareas_abastecimiento || []).length) L('Para Abastecimiento', pz.tareas_abastecimiento.map((t) => `${t.codigo} (${t.filas_amarillas} filas, plazo ${t.plazo_dias} días)`).join('; '));\n  L('Decidió', pz.decidido_por); L('Nota', pz.nota);\n} else if (b.event === 'derivacion_consulta' && dv) {\n  // Consulta que una persona derivó a otra área: va al canal y a los correos DEL ÁREA (los resuelve el portal, no se configuran acá).\n  canal = 'derivacion'; emoji = ':speech_balloon:'; url = dv.url || url; titulo = `Consulta derivada a ${dv.area_nombre}`;\n  L('Para', dv.area_nombre); L('De', `${dv.de_nombre || dv.de_email} (${dv.de_email})`); L('Consulta', dv.mensaje); L('Lo que se intentó antes', dv.contexto);\n  L('Cómo responder', 'Respondele directamente a la persona (por mail o por Slack) y después marcá la consulta como atendida en SERVPORT.');\n} else if (b.event.startsWith('agente_propuesta') && ap) {\n  canal = 'agentes'; emoji = ':robot_face:'; url = ap.url || url;\n  L('Agente', ap.agente); L('Propuesta', ap.resumen); L('Estado', ap.estado); L('Resultado', ap.resultado);\n} else {\n  if (b.event.startsWith('produccion') || b.event.startsWith('google')) emoji = ':factory:';\n  L('Qué pasó', b.action); L('Detalle', b.detail); L('Quién', b.by);\n}\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: `${emoji} ${titulo}`.slice(0, 150), emoji: true } },\n  { type: 'section', text: { type: 'mrkdwn', text: (lineas.map(([k, v]) => `*${mk(k)}:* ${mk(v)}`).join('\\n') || mk(b.detail || ' ')).slice(0, 2900) } },\n];\nif (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Abrir en SERVPORT' }, url, style: 'primary' }] });\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `SERVPORT · ${mk(b.at || '')} · ${mk(b.by || 'sistema')}` }] });\nconst filas = lineas.map(([k, v]) => `<tr><td style=\"padding:6px 0;color:#6b7280;font-size:13px;width:140px;vertical-align:top\">${esc(k)}</td><td style=\"padding:6px 0;font-size:14px\">${esc(v)}</td></tr>`).join('');\nconst html = `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;color:#111827\">\n<div style=\"background:#1e3a5f;color:#fff;padding:16px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;opacity:.8;letter-spacing:.04em\">SERVPORT · SERVELEC</div><div style=\"font-size:19px;font-weight:600;margin-top:4px\">${esc(titulo)}</div></div>\n<div style=\"border:1px solid #e5e7eb;border-top:0;padding:16px 22px 20px;border-radius:0 0 10px 10px\"><table style=\"border-collapse:collapse;width:100%\">${filas}</table>\n${url ? `<p style=\"margin:18px 0 0\"><a href=\"${esc(url)}\" style=\"background:#1e3a5f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px;display:inline-block\">Abrir en SERVPORT</a></p>` : ''}</div></div>`;\nconst texto = `${titulo}` + lineas.map(([k, v]) => ` · ${k}: ${v}`).join('') + (url ? ` ${url}` : '');\nconst deriva = canal === 'derivacion';\nreturn [{ json: { evento: b.event, titulo, canal: deriva ? dv.slack_canal : CANALES[canal], slack: deriva ? !!dv.slack_canal : true,\n  correo: deriva ? (dv.correos || []).length > 0 : POR_CORREO.includes(b.event), correo_para: deriva ? (dv.correos || []).join(',') : CORREO_PARA,\n  responder_a: deriva ? dv.de_email : '', asunto: `SERVPORT: ${titulo}`.slice(0, 150), texto, html, blocks: JSON.stringify({ blocks }) } }];\n"
+      }
+    },
+    {
+      "id": "a65d36a0-abc3-5a3f-a96e-29fa338324a2",
+      "name": "¿Va por Slack?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "015bc80f-4a2b-5e72-bf39-ff1531ad200d",
+              "leftValue": "={{ $json.slack }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     },
     {
@@ -102,8 +160,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.3,
       "position": [
-        680,
-        160
+        920,
+        120
       ],
       "parameters": {
         "authentication": "accessToken",
@@ -146,7 +204,8 @@
         "emailType": "html",
         "message": "={{ $json.html }}",
         "options": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "replyTo": "={{ $json.responder_a }}"
         }
       },
       "credentials": {
@@ -192,16 +251,49 @@
         ]
       ]
     },
+    "Probar derivación a mano": {
+      "main": [
+        [
+          {
+            "node": "Evento de ejemplo (consulta derivada)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evento de ejemplo (consulta derivada)": {
+      "main": [
+        [
+          {
+            "node": "Armar avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Armar avisos": {
       "main": [
         [
           {
-            "node": "Avisar en Slack",
+            "node": "¿Va por Slack?",
             "type": "main",
             "index": 0
           },
           {
             "node": "¿Va por correo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Va por Slack?": {
+      "main": [
+        [
+          {
+            "node": "Avisar en Slack",
             "type": "main",
             "index": 0
           }

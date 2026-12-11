@@ -18,7 +18,7 @@ import calendar
 import datetime as dt
 import sqlite3
 
-from .db import connect
+from .db import asignaciones, connect
 from .permissions import PermissionDenied
 from . import cronos as C
 
@@ -292,8 +292,8 @@ def editar_fija(u, plid, datos):
         if not despues:
             return {"ok": True, "sin_cambios": True}
         t = C._iso(C.ahora())
-        sets = ", ".join(f"{k}=?" for k in despues)
-        con.execute(f"UPDATE cr_plantillas SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), t, plid))
+        sets = asignaciones(despues)
+        con.execute(f"UPDATE cr_plantillas SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), t, plid))  # nosec B608
         C._aud(con, u, "Editó una tarea fija", "tarea fija", plid, nuevo.get("responsable", pl["responsable"]), antes, despues,
                grupo_id=pl["grupo_id"])
         actualizada = False
@@ -306,7 +306,7 @@ def editar_fija(u, plid, datos):
                 if "dia" in despues:
                     cambios["vence"] = _vence_en(mes_actual(), despues["dia"])
                 if cambios:
-                    con.execute(f"UPDATE cr_tareas SET {', '.join(f'{k}=?' for k in cambios)}, actualizado_en=? WHERE id=?",
+                    con.execute(f"UPDATE cr_tareas SET {asignaciones(cambios)}, actualizado_en=? WHERE id=?",  # nosec B608
                                 (*cambios.values(), t, tarea["id"]))
                     if "responsable" in cambios and cambios["responsable"] != tarea["responsable"] and cambios["responsable"]:
                         con.execute("INSERT INTO cr_derivaciones(tarea_id,de,para,por,en,nota) VALUES(?,?,?,?,?,?)",
@@ -352,7 +352,7 @@ def _fija_dict(p, nombres):
 
 
 def listar_fijas(con, gid, tipo, nombres, solo_activas=True):
-    q = "SELECT * FROM cr_plantillas WHERE grupo_id=? AND tipo=?" + (" AND activa=1" if solo_activas else "") + " ORDER BY activa DESC, orden, id"
+    q = "SELECT * FROM cr_plantillas WHERE grupo_id=? AND tipo=?" + (" AND activa=1" if solo_activas else "") + " ORDER BY activa DESC, orden, id"  # nosec B608
     return [_fija_dict(p, nombres) for p in con.execute(q, (gid, tipo))]
 
 

@@ -47,7 +47,9 @@ def test_avisos_webhook_con_clave_y_respuesta_inmediata():
     assert w["parameters"]["authentication"] == "headerAuth" and w["parameters"]["responseMode"] == "onReceived" and w["parameters"]["path"] == "servport-eventos"
     assert n["Avisar en Slack"]["onError"] == "continueRegularOutput" and n["Enviar correo"]["onError"] == "continueRegularOutput"   # un Slack caído no frena el mail
     assert n["Avisar en Slack"]["parameters"]["messageType"] == "block" and n["Avisar en Slack"]["parameters"]["authentication"] == "accessToken"
-    assert f["connections"]["Armar avisos"]["main"][0] == [{"node": "Avisar en Slack", "type": "main", "index": 0}, {"node": "¿Va por correo?", "type": "main", "index": 0}]
+    assert f["connections"]["Armar avisos"]["main"][0] == [{"node": "¿Va por Slack?", "type": "main", "index": 0}, {"node": "¿Va por correo?", "type": "main", "index": 0}]
+    assert f["connections"]["¿Va por Slack?"]["main"][0][0]["node"] == "Avisar en Slack"
+    assert n["Enviar correo"]["parameters"]["options"]["replyTo"] == "={{ $json.responder_a }}"          # «responder» le contesta a quien preguntó
 
 
 def test_produccion_orden_correcto_y_nada_se_marca_si_el_mail_falla():
@@ -119,3 +121,28 @@ def test_js_avisos_de_slack_de_produccion():
     assert "Se avisó a Producción" in ok[0]["json"]["texto"] and "marcados en el portal: 1" in ok[0]["json"]["texto"] and ok[0]["json"]["canal"] == "#servport-produccion"
     err = correr_js(codigo(f, "Texto del aviso (error)"), {}, extra=extra)
     assert "No se pudo enviar" in err[0]["json"]["texto"] and "No se marcó nada" in err[0]["json"]["texto"]
+
+
+@pytest.mark.skipif(not NODE, reason="node no está instalado")
+def test_js_consulta_derivada_va_al_canal_y_correos_del_area():
+    f = cargar("servport-avisos.json")
+    ej = correr_js(codigo(f, "Evento de ejemplo (consulta derivada)"), {})
+    out = correr_js(codigo(f, "Armar avisos"), ej[0]["json"])[0]["json"]
+    assert out["canal"] == "#servport-sistemas" and out["slack"] is True and out["correo"] is True
+    assert out["correo_para"] == "cobranzas@servelec.com.ar" and out["responder_a"] == "prueba@servelec.local"
+    assert out["titulo"] == "Consulta derivada a Sistemas" and "Persona de prueba" in out["html"]
+    assert "Respondele directamente" in out["texto"]
+    # solo por Slack (el área no tiene correo cargado): no sale correo
+    ev = ej[0]["json"]
+    ev["body"]["derivacion"]["correos"] = []
+    o2 = correr_js(codigo(f, "Armar avisos"), ev)[0]["json"]
+    assert o2["correo"] is False and o2["slack"] is True
+    # solo por mail (sin canal de Slack): no sale Slack
+    ev["body"]["derivacion"].update(correos=["x@servelec.com.ar"], slack_canal="")
+    o3 = correr_js(codigo(f, "Armar avisos"), ev)[0]["json"]
+    assert o3["slack"] is False and o3["correo"] is True
+    # lo que escribe la persona no puede inyectar HTML en el correo ni formato en Slack
+    ev["body"]["derivacion"].update(mensaje="<script>alert(1)</script> & <b>x</b>", slack_canal="#servport-sistemas")
+    o4 = correr_js(codigo(f, "Armar avisos"), ev)[0]["json"]
+    assert "<script>" not in o4["html"] and "&lt;script&gt;" in o4["html"]
+    assert "<script>" not in json.loads(o4["blocks"])["blocks"][1]["text"]["text"]

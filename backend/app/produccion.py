@@ -14,7 +14,7 @@ import json
 import time
 from collections import Counter
 
-from . import ldm, magnus_pedidos as M, services
+from . import magnus_pedidos as M, services
 from .config import settings
 from .db import connect
 from .permissions import require

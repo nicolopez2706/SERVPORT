@@ -10,11 +10,10 @@ revisar cómo se interpretó cada uno). Funciona con .xlsx/.xlsm (openpyxl), .xl
 import colorsys
 import re
 import zipfile
-import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
-from . import ods
+from . import ods, xml_seguro
 
 # ------------------------------------------------------------------ clasificación de colores
 def hex_a_clase(h):
@@ -97,7 +96,7 @@ def _tema(wb):
         raw = getattr(wb, "loaded_theme", None)
         if not raw:
             return _TEMA_DEFECTO
-        raiz = ET.fromstring(raw)
+        raiz = xml_seguro.fromstring(raw)
         esq = next(e for e in raiz.iter() if e.tag.endswith("}clrScheme"))
         por = {}
         for hijo in esq:
@@ -221,14 +220,14 @@ def _estilos_ods(raices):
 
 def _leer_ods(path):
     with zipfile.ZipFile(path) as z:
-        contenido = ET.fromstring(z.read("content.xml"))
-        estilos_xml = ET.fromstring(z.read("styles.xml")) if "styles.xml" in z.namelist() else None
+        contenido = xml_seguro.fromstring(z.read("content.xml"))
+        estilos_xml = xml_seguro.fromstring(z.read("styles.xml")) if "styles.xml" in z.namelist() else None
     col = _estilos_ods([r for r in (estilos_xml, contenido) if r is not None])
     tablas = {t.get(_TB("name")): t for t in contenido.iter(ods.TABLE)}
     hoja = _elegir_hoja(list(tablas))
     tabla = tablas[hoja]
     # estilo de celda por defecto de cada columna
-    por_col, i = [], 0
+    por_col = []
     for c in tabla.iter(_TB("table-column")):
         n = int(c.get(ods.REP_C) or 1)
         por_col.extend([c.get(_TB("default-cell-style-name"))] * min(n, 200))

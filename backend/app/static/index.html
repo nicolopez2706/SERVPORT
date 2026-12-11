@@ -122,7 +122,13 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .msg.bot.err{background:var(--red-bg);border-color:#EDBDB9}
 .msg ul{margin:8px 0 0;padding-left:20px}.msg li{margin:2px 0}
 .mcodes,.macts,.chatsug{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.chatform{display:flex;gap:10px;margin-top:14px}.chatform input{flex:1}
+.chatform{display:flex;gap:10px;margin-top:14px;align-items:center}.chatform input[name=message]{flex:1;min-width:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.agtog{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:#fff;color:var(--ink2);border-radius:999px;padding:6px 13px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;user-select:none}
+.agtog:hover{border-color:var(--teal)}.agtog:has(input:checked){background:var(--teal-bg);border-color:var(--teal);color:var(--teal-d)}.agtog:has(input:focus-visible){outline:3px solid rgba(10,143,181,.45);outline-offset:2px}
+.clip{display:inline-flex;align-items:center;gap:6px;border:1.5px dashed var(--line);border-radius:10px;padding:7px 11px;font-size:14px;color:var(--ink2);cursor:pointer;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis}
+.clip:hover{border-color:var(--teal);color:var(--teal-d)}.clip.dis{opacity:.45;cursor:not-allowed}.clip.has{border-style:solid;border-color:var(--teal);background:var(--teal-bg);color:var(--teal-d);font-weight:600}
+.chathint{font-size:13px;color:var(--mute);margin:8px 2px 0}
 /* ===== SERVPORT: marca, selector de módulos y Cronos ===== */
 .brand{display:flex;flex-direction:column;gap:10px}.brand img{align-self:flex-start;width:auto;height:38px;max-width:100%;object-fit:contain}.pname{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
 aside .home{margin-top:10px}
@@ -173,8 +179,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
-const TINT = { produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+const ICON = { derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
+const TINT = { derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -227,10 +233,10 @@ function loginView(msg) {
 /* ====================== estructura ====================== */
 const MODS = {
   docs: { label: 'Códigos y documentación', short: 'Documentación', icon: 'file', perm: 'view', home: 'pedidos', nav: [
-    ['Trabajo', [['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['produccion', 'Aviso a Producción', 'produccion_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas']]],
+    ['Trabajo', [['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['produccion', 'Aviso a Producción', 'produccion_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
     ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
   cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
-    ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos']]],
+    ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
     ['Control', [['cr-informes', 'Informes y Excel'], ['cr-equipo', 'Equipo y valores hora', 'crono_admin'], ['cr-auditoria', 'Auditoría de tiempos']]]] },
 };
 const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin']];
@@ -238,7 +244,7 @@ const NAV_PARENT = { 'cr-grupo': 'cr-grupos', 'cr-proyecto': 'cr-grupos', 'cr-ta
 const LABEL = { inicio: 'Inicio', 'cr-grupo': 'Grupo de trabajo', 'cr-proyecto': 'Proyecto', 'cr-tarea': 'Tarea' };
 Object.values(MODS).forEach((m) => m.nav.forEach(([, items]) => items.forEach((i) => { LABEL[i[0]] = i[1]; })));
 ADMIN_NAV.forEach((i) => { LABEL[i[0]] = i[1]; });
-const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', ''].includes(route) ? null : 'docs');
+const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', 'derivaciones', ''].includes(route) ? null : 'docs');
 const myMods = () => Object.keys(MODS).filter((k) => can(MODS[k].perm));
 function shell(route, inner) {
   const mods = myMods();
@@ -328,6 +334,7 @@ async function chatAsk(body, shown) {
     if (body.__agentes) {
       const r = await api('POST', '/api/assistant/agentes', { message: body.message, session: S.agSes, attachment: body.attachment });
       S.chat[slot] = { role: 'bot', reply: { text: r.respuesta, bullets: (r.pendientes || []).map((x) => 'Pendiente: ' + x), links: (r.acciones || []).filter((a) => a.enlace).map((a) => ({ label: a.descripcion || 'Abrir', href: a.enlace })) } };
+      if (r.opciones) S.chat.push({ role: 'bot', reply: r.opciones });       // «¿Querés derivarlo a una persona?» con botones por Slack / mail
     } else S.chat[slot] = { role: 'bot', reply: await api('POST', '/api/assistant', body) };
   }
   catch (e) { ok = false; S.chat[slot] = { role: 'bot', reply: { text: e.message, error: true } }; }
@@ -336,7 +343,7 @@ async function chatAsk(body, shown) {
 V.asistente = async () => {
   if (!S.chat.length) S.chat.push({ role: 'bot', reply: await api('POST', '/api/assistant', { message: 'ayuda' }) });
   return head('asistente', 'Asistente', 'Escribí lo que necesitás con tus palabras. Te muestro qué haría y vos confirmás con un botón. El asistente no aprueba ni revierte nada: eso lo decide siempre una persona.') +
-    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="agentes" id="agmode" ${S.agMode ? 'checked' : ''}> Agentes</label><input type="file" name="archivo" id="agfile" accept="application/pdf,image/png,image/jpeg,image/webp" title="PDF o foto para el codificador (solo en modo Agentes)" style="max-width:150px"><input name="message" id="chatin" placeholder="Por ejemplo: cambiar DIS206AA por DIS206BA" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form></div>`;
+    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con «Agentes» el pedido lo resuelven los agentes de n8n (solo leen y proponen: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}>${ic('sparkles', 'sm')} Agentes</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para el codificador (solo en modo Agentes)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="Por ejemplo: cambiar DIS206AA por DIS206BA" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si el Asistente no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button></p><p class="chathint" id="chathint">${S.agMode ? 'Modo Agentes: podés adjuntar un PDF o una foto (máx. 6 MB). Los agentes leen y proponen; nada se aplica sin que una persona lo apruebe.' : 'Escribí lo que necesitás. Con «Agentes» activado también podés adjuntar un PDF o una foto.'}</p></div>`;
 };
 
 V.pedidos = async (arg, q) => {
@@ -531,6 +538,33 @@ async function pzDetalle(id) {
   return h;
 }
 /* ====================== propuestas de agentes ====================== */
+const DERIV_ESTADO = { pendiente: ['p-pend', 'Pendiente'], atendida: ['p-ok', 'Atendida'] };
+const derivVias = (a) => [['slack', 'Slack'], ['mail', 'Mail'], ['ambos', 'Slack y mail']].map(([v, n]) => {
+  const ok = v === 'ambos' ? a && a.vias.slack && a.vias.mail : a && a.vias[v];
+  return `<label class="small" style="display:inline-flex;gap:6px;align-items:center;margin-right:14px;${ok ? '' : 'opacity:.45'}"><input type="radio" name="via" value="${v}" ${ok ? '' : 'disabled'} style="width:auto"> ${n}</label>`;
+}).join('');
+function derivForm(areas, pre) {
+  pre = pre || {};
+  const first = areas.find((a) => a.id === pre.area) || null;
+  return `<form data-form="deriv"><input type="hidden" name="contexto" value="${esc(pre.contexto || '')}">
+  <div class="f"><label for="dv_area">¿A qué área?</label><select id="dv_area" name="area" data-change="derivarea" required><option value="">Elegí el área…</option>${areas.map((a) => `<option value="${a.id}" ${pre.area === a.id ? 'selected' : ''} data-vias="${a.vias.slack ? 's' : ''}${a.vias.mail ? 'm' : ''}">${esc(a.nombre)}</option>`).join('')}</select><div class="hint" id="dv_temas">${first ? esc(first.temas.slice(0, 3).join(' · ')) : 'Elegí un área para ver para qué temas sirve.'}</div></div>
+  <div class="f"><label>¿Cómo querés mandarla?</label><div id="dv_vias">${derivVias(first)}</div><div class="hint">Le llega a la persona del área, que te responde directamente. Solo sale cuando apretás «Derivar».</div></div>
+  <div class="f"><label for="dv_msg">Tu consulta</label><textarea id="dv_msg" name="mensaje" required minlength="5" maxlength="1500" placeholder="Contá qué necesitás, con los datos que ya tengas (códigos, número de pedido…)">${esc(pre.mensaje || '')}</textarea></div>
+  <div class="acts"><button class="btn primary" type="submit">${ic('send')} Derivar</button></div></form>`;
+}
+V.derivaciones = async () => {
+  const [ar, lst] = await Promise.all([api('GET', '/api/derivaciones/areas'), api('GET', '/api/derivaciones')]);
+  S.derivAreas = ar.areas;
+  let h = head('derivaciones', 'Consultas derivadas', 'Cuando el Asistente (o los agentes) no pueden resolver algo, mandás la consulta a una <b>persona</b> del área que corresponde, por Slack o por mail. Acá ves las que mandaste y las que le llegaron a tu área.');
+  h += `<div class="panel">${h2i('send', 'Derivar una consulta')}${derivForm(ar.areas, {})}</div>`;
+  h += `<div class="panel">${h2i('clock', 'Consultas')}${lst.consultas.length ? `<div style="overflow:auto"><table class="rows"><thead><tr><th>Para</th><th>De</th><th>Consulta</th><th>Cuándo</th><th>Estado</th><th></th></tr></thead><tbody>${lst.consultas.map((c) => `<tr><td><b>${esc(c.area_nombre)}</b><div class="small muted">${c.via === 'ambos' ? 'Slack y mail' : esc(c.via)}</div></td><td>${esc(c.de)}</td><td style="max-width:420px"><div>${esc(c.mensaje)}</div>${c.contexto ? `<details><summary class="small muted">Lo que se intentó antes</summary><div class="small">${esc(c.contexto)}</div></details>` : ''}${c.nota ? `<div class="small muted">Nota: ${esc(c.nota)}</div>` : ''}</td><td class="small muted">${esc(String(c.creado).replace('T', ' ').slice(0, 16))}</td><td>${pill2(DERIV_ESTADO, c.estado)}${c.atendido_por ? `<div class="small muted">${esc(nameOf(c.atendido_por))}</div>` : ''}</td><td>${c.puede_atender ? `<button class="btn sm" data-act="derivok" data-id="${c.id}">${ic('check', 'sm')} Atendida</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Todavía no hay consultas derivadas.</p>'}</div>`;
+  return h;
+};
+const pill2 = (map, k) => { const x = map[k] || ['p-gray', k]; return `<span class="pill st ${x[0]}">${esc(x[1])}</span>`; };
+async function derivarModal(pre) {
+  const ar = await api('GET', '/api/derivaciones/areas'); S.derivAreas = ar.areas;
+  modal(`${h2i('users', 'Derivar a una persona')}<p class="small muted">Elegí el área, cómo querés mandarla y revisá el texto antes de enviarla.</p>${derivForm(ar.areas, pre)}<div class="acts"><button class="btn" type="button" data-act="mclose">Cancelar</button></div>`);
+}
 V.produccion = async () => {
   const r = await api('GET', '/api/produccion');
   const prueba = r.modo !== 'real';
@@ -698,6 +732,12 @@ document.addEventListener('click', (e) => {
     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
     if (a === 'usecode') { location.hash = t.dataset.href; return; }
     if (a === 'chatfill') { const i = $('#chatin'); if (i) { i.value = t.dataset.text; i.focus(); } return; }
+    if (a === 'derivmodal') {
+      const msgs = S.chat.filter((m) => m.role === 'me'); const bots = S.chat.filter((m) => m.role === 'bot' && m.reply && !m.reply.error && m.reply.text);
+      const ult = bots.length ? bots[bots.length - 1].reply : null;
+      return derivarModal({ mensaje: msgs.length ? msgs[msgs.length - 1].text : '', contexto: ult ? [ult.text, ...(ult.bullets || []).slice(0, 4)].join(' · ').slice(0, 1400) : '' });
+    }
+    if (a === 'derivok') { await api('POST', `/api/derivaciones/${id}/atender`, {}); toast('Consulta marcada como atendida'); return render(); }
     if (a === 'chatdo') {
       const m = S.chat[+t.dataset.m]; const act = m.reply.actions[+t.dataset.a];
       m.done = true; drawChat();
@@ -730,7 +770,24 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.id === 'agmode' || t.id === 'agfile') {
+    const on = !!$('#agmode')?.checked, inp = $('#agfile'), clip = $('#agclip'), nom = $('#agname'), hint = $('#chathint');
+    if (!on && inp) inp.value = '';
+    if (inp) inp.disabled = !on;
+    const f = inp && inp.files && inp.files[0];
+    if (clip) { clip.classList.toggle('dis', !on); clip.classList.toggle('has', !!f); }
+    if (nom) nom.textContent = f ? f.name : 'Adjuntar';
+    if (hint) hint.textContent = on ? 'Modo Agentes: podés adjuntar un PDF o una foto (máx. 6 MB). Los agentes leen y proponen; nada se aplica sin que una persona lo apruebe.' : 'Escribí lo que necesitás. Con «Agentes» activado también podés adjuntar un PDF o una foto.';
+    return;
+  }
   if (t.dataset.pick !== undefined) { const o = window.__order; t.checked ? PICK[o.id].add(t.dataset.pick) : PICK[o.id].delete(t.dataset.pick); t.closest('.pickrow').classList.toggle('off', !t.checked); return pickCount(); }
+  if (t.dataset.change === 'derivarea') {
+    const a = (S.derivAreas || []).find((x) => x.id === t.value), box = t.closest('form');
+    box.querySelector('#dv_temas').textContent = a ? a.temas.slice(0, 3).join(' · ') : 'Elegí un área para ver para qué temas sirve.';
+    box.querySelector('#dv_vias').innerHTML = derivVias(a);
+    const ok = box.querySelector('#dv_vias input:not([disabled])'); if (ok) ok.checked = true;
+    return;
+  }
   if (t.dataset.change === 'codfam') { $('#cpartes').innerHTML = partesForm((S.codfam || []).find((f) => f.id === t.value)); return; }
   if (t.dataset.change === 'filtro') { location.hash = '#/pedidos' + (t.value ? '?estado=' + t.value : ''); return; }
   if (t.dataset.change === 'role') guard(async () => { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { role: t.value }); toast('Área cambiada'); });
@@ -764,7 +821,7 @@ document.addEventListener('submit', (e) => {
           const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(file); });
           attachment = { name: file.name, mime: file.type, base64: b64 };
         }
-        f.reset(); if (S.agMode) { const c = f.querySelector('#agmode'); if (c) c.checked = true; if (!S.agSes) S.agSes = 'c' + Date.now().toString(36); }
+        f.reset(); const cm = f.querySelector('#agmode'); if (cm) { cm.checked = !!S.agMode; cm.dispatchEvent(new Event('change', { bubbles: true })); } if (S.agMode && !S.agSes) S.agSes = 'c' + Date.now().toString(36);
         await chatAsk(S.agMode ? { message: text, attachment, __agentes: true } : { message: text }, text + (attachment ? ` [adjunto: ${attachment.name}]` : ''));
         const i = $('#chatin'); if (i) i.focus(); return;
       }
@@ -774,6 +831,13 @@ document.addEventListener('submit', (e) => {
       case 'codarmar': { const { familia, ...valores } = d; const r = await api('POST', '/api/codificacion/generar', { familia, valores }); $('#codres').innerHTML = lecturaHtml(r); $('#codres').scrollIntoView({ behavior: 'smooth' }); return; }
       case 'codesearch': location.hash = '#/codigos?q=' + encodeURIComponent(d.q); return;
       case 'search': location.hash = '#/buscar?q=' + encodeURIComponent(d.q); return;
+      case 'deriv': {
+        if (!d.via) throw new Error('Elegí cómo mandarla: Slack, mail o los dos.');
+        const r = await api('POST', '/api/derivaciones', { area: d.area, via: d.via, mensaje: d.mensaje, contexto: d.contexto || '' });
+        closeModal(); toast(r.aviso); if (location.hash.startsWith('#/derivaciones')) return render();
+        if (location.hash.startsWith('#/asistente')) { S.chat.push({ role: 'bot', reply: { text: r.aviso, links: [{ label: 'Ver mis consultas derivadas', href: '#/derivaciones' }] } }); drawChat(); }
+        return;
+      }
       case 'req': await api('POST', '/api/requests', d); toast('Aviso enviado a Ingeniería'); return render();
       case 'gen': { const g = await api('POST', '/api/codes', { ...d, request_id: d.request_id ? Number(d.request_id) : null }); closeModal(); toast('Código generado'); if (g.regla && g.regla.familia && !g.regla.valido) toast('Ojo: ' + g.code + ' no cumple la regla de ' + g.regla.familia + '. ' + (g.regla.errores[0] || ''), true); return render(); }
       case 'chpw': { if (d.new !== d.again) throw new Error('Las dos claves nuevas no coinciden.'); const forced = S.user.must_change; await api('POST', '/api/me/password', { current: d.current, new: d.new }); closeModal(); toast('Clave cambiada'); if (forced) { S.user.must_change = false; render(); } return; }

@@ -34,3 +34,6 @@ Dado el **código de un producto**, revisar los códigos de su **lista de materi
 
 ## Salida
 JSON del formato común. `hallazgos[].tipo` ∈ `codigo_inexistente`, `fila_sin_codigo`, `descripcion_distinta`, `revision_mas_nueva`, `pendiente_abastecimiento`, `fila_naranja`, `version_de_lista`, `texto_sospechoso` (con `fila` y `codigo`). En `resumen`: versión revisada, filas leídas, cuántas OK, cuántas se proponen corregir, cuántas quedan pendientes y de quién. `propuestas_creadas`: el id que devolvió el portal; recordá que queda **pendiente de aprobación**.
+
+## Tu límite de pasos
+Tenés un tope de **8 iteraciones** (llamadas a herramientas + respuesta). Lo normal es bastante menos. Si llegás a la mitad sin avanzar, cerrá con `estado: "incompleto"`, lo verificado y, si una persona lo puede resolver, `derivar` (ver regla común 7).

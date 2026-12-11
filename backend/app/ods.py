@@ -2,10 +2,11 @@
 imagenes y todo lo demas del archivo. Los hijos repetidos (number-columns/rows-repeated) se
 manejan sin expandir la hoja entera."""
 import copy
-import io
 import re
 import zipfile
 import xml.etree.ElementTree as etree      # solo biblioteca estandar: no hace falta instalar nada
+
+from . import xml_seguro
 
 NS = {
     "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
@@ -85,10 +86,10 @@ def verificar(path, hojas_minimas=1):
             infos = z.infolist()
             if infos and infos[0].filename == "mimetype" and infos[0].compress_type != zipfile.ZIP_STORED:
                 raise ValueError("el mimetype quedó comprimido")
-            root = etree.fromstring(z.read("content.xml"))
+            root = xml_seguro.fromstring(z.read("content.xml"))
             for n in ("styles.xml", "meta.xml", "settings.xml", "META-INF/manifest.xml"):
                 if n in z.namelist():
-                    etree.fromstring(z.read(n))
+                    xml_seguro.fromstring(z.read(n))
     except ValueError:
         raise
     except Exception as e:
@@ -106,10 +107,10 @@ class OdsDoc:
         with zipfile.ZipFile(path) as z:
             self._xml = z.read("content.xml")
         # conservar los prefijos originales (office:, table:, text:, style:, fo:...) al volver a escribir
-        for _ev, (prefix, uri) in etree.iterparse(io.BytesIO(self._xml), events=("start-ns",)):
+        for _ev, (prefix, uri) in xml_seguro.iterparse(self._xml, events=("start-ns",)):
             if prefix:
                 etree.register_namespace(prefix, uri)
-        self.root = etree.fromstring(self._xml)
+        self.root = xml_seguro.fromstring(self._xml)
         self.spreadsheet = self.root.find(".//" + T("office", "spreadsheet"))
         self.sheets = self.root.findall(".//" + TABLE)
 

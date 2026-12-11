@@ -17,7 +17,7 @@ from pathlib import Path
 import threading
 import time
 
-from . import codificacion, google_drive, ldm, magnus, magnus_api, services
+from . import ayuda as ayuda_mod, codificacion, derivaciones, google_drive, ldm, magnus, magnus_api, pase_azul, services, zstats
 from .config import settings
 from .db import connect
 from .permissions import SERVICE_ROLE, PermissionDenied, require
@@ -29,6 +29,10 @@ SCOPES = {
     "codigos_leer": "Leer, validar y armar códigos según los instructivos de codificación.",
     "doc_escanear": "Revisar carpetas de productos de Doc_Productos (duplicados, códigos inválidos, sin lista).",
     "propuesta_crear": "Dejar propuestas para que una persona las apruebe en el portal.",
+    "ayuda_leer": "Leer los temas de ayuda del portal (cómo funciona cada módulo y qué se tiene en cuenta en cada paso).",
+    "estado_leer": "Ver en qué estado está un pedido en el pase a azul y en el aviso a Producción, y un resumen de lo pendiente por módulo.",
+    "z_leer": "Ver los números y las inconsistencias de las carpetas de Doc_Productos (calculados por el portal).",
+    "derivar_areas": "Ver a qué áreas se puede derivar una consulta a una persona (sin correos).",
 }
 # agente -> (descripción, scopes). Es el mínimo para su tarea; el orquestador no tiene herramientas de datos propias.
 AGENTES = {
@@ -36,6 +40,8 @@ AGENTES = {
     "cargador_magnus": ("Prepara altas de artículos en Magnus (solo propone; una persona aprueba).", ["magnus_leer", "codigos_leer", "propuesta_crear"]),
     "codificador": ("Arma el código de un producto a partir de un PDF o una foto.", ["codigos_leer", "magnus_leer", "propuesta_crear"]),
     "escaner_doc": ("Busca fallas, repetidos e inconsistencias en Doc_Productos.", ["producto_leer", "ldm_leer", "codigos_leer", "doc_escanear"]),
+    "guia": ("Explica cómo funciona SERVPORT y en qué estado está un pedido (pase a azul, aviso a Producción).", ["ayuda_leer", "estado_leer", "derivar_areas"]),
+    "analista_z": ("Responde con números e inconsistencias de las carpetas de Doc_Productos (Z:), calculados por el portal.", ["z_leer", "producto_leer", "derivar_areas"]),
 }
 TIPOS_PROPUESTA = {"corregir_ldm": "propuesta_crear", "alta_magnus": "propuesta_crear"}
 MAX_POR_MINUTO = 120
@@ -308,6 +314,76 @@ def doc_escanear(u, familia="", limite=200):
     return {"productos_revisados": len(prods), "hallazgos": hallazgos[:limite], "total_hallazgos": len(hallazgos), "recortado": len(hallazgos) > limite}
 
 
+# ------------------------------------------------------------------ ayuda, estado y números (Guía y Analista de Z)
+def ayuda(u, tema="", pregunta=""):
+    """Texto de ayuda de un tema (por id) o los dos temas que mejor responden a una pregunta. Si ninguno alcanza, lo dice: no inventa."""
+    _agente(u, "ayuda_leer", "ayuda")
+    tema, pregunta = str(tema or "").strip()[:60], str(pregunta or "").strip()[:300]
+    if tema:
+        t = ayuda_mod.tema(tema)
+        if not t:
+            return {"encontrado": False, "mensaje": f"No existe el tema «{tema}».", "temas_disponibles": ayuda_mod.temas()}
+        return {"encontrado": True, "temas": [t]}
+    if not pregunta:
+        return {"encontrado": False, "mensaje": "Pasá un tema o una pregunta.", "temas_disponibles": ayuda_mod.temas()}
+    r = ayuda_mod.buscar(pregunta, n=2)
+    if not r:
+        return {"encontrado": False, "mensaje": "La ayuda del portal no cubre esa pregunta. No improvises: ofrecé derivarla a una persona.", "temas_disponibles": ayuda_mod.temas()}
+    return {"encontrado": True, "temas": r}
+
+
+def estado_pedido(u, pedido):
+    """Cómo está un pedido de Magnus en el portal: propuesta de pase a azul (con el motivo) y si ya se avisó a Producción. Solo lectura."""
+    _agente(u, "estado_leer", "estado_pedido")
+    return pase_azul.estado_de_pedido(pedido)
+
+
+def resumen(u):
+    """Pendientes por módulo (conteos). No incluye nada de Cronos: valores hora e importes nunca llegan a un agente."""
+    _agente(u, "estado_leer", "resumen")
+    con = connect()
+    try:
+        def n(sql, *a):
+            return con.execute(sql, a).fetchone()[0]
+        out = {"pedidos_de_codigos_pendientes": n("SELECT COUNT(*) FROM orders WHERE status='pendiente'"),
+               "avisos_de_codigos_que_faltan_abiertos": n("SELECT COUNT(*) FROM requests WHERE status='abierta'"),
+               "propuestas_de_agentes_pendientes": n("SELECT COUNT(*) FROM agente_propuestas WHERE estado='pendiente'"),
+               "pases_a_azul_pendientes": n("SELECT COUNT(*) FROM pase_azul WHERE estado='pendiente'"),
+               "pedidos_avisados_a_produccion": n("SELECT COUNT(*) FROM produccion_envios WHERE estado='enviado'"),
+               "consultas_derivadas_pendientes": derivaciones.pendientes_por_area()}
+    finally:
+        con.close()
+    return out
+
+
+def z_resumen(u, familia=""):
+    """Números de las carpetas de Z (porcentajes con su base). Los calcula el portal: el agente solo los repite."""
+    _agente(u, "z_leer", "z_resumen")
+    return zstats.resumen(u, str(familia or "")[:40])
+
+
+def z_inconsistencias(u, tipo="", familia="", limite=40):
+    _agente(u, "z_leer", "z_inconsistencias")
+    return zstats.inconsistencias(u, str(tipo or "")[:30], str(familia or "")[:40], limite)
+
+
+def derivar_areas(u):
+    """A qué áreas se puede derivar (nombre, temas y vías disponibles; nunca los correos)."""
+    _agente(u, "derivar_areas", "derivar_areas")
+    return {"areas": [{"id": a["id"], "nombre": a["nombre"], "temas": a["temas"], "vias": {"slack": bool(a["slack"]), "mail": bool(a["correos"])}} for a in derivaciones.catalogo().values()],
+            "nota": "El agente NO deriva: sugiere un área y la persona confirma con un botón."}
+
+
+def derivacion_validada(d, usuario=None):
+    """Valida lo que el orquestador sugiere como derivación: área conocida (o vacía = que elija la persona), texto acotado."""
+    if not isinstance(d, dict):
+        return None
+    cat = derivaciones.catalogo()
+    area = str(d.get("area") or "").strip().lower()
+    return {"area": area if area in cat else "", "motivo": re.sub(r"[\x00-\x1f]", " ", str(d.get("motivo") or ""))[:300].strip(),
+            "mensaje": re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(d.get("mensaje") or ""))[:derivaciones.MAX_MENSAJE].strip()}
+
+
 # ------------------------------------------------------------------ propuestas (el agente propone; una persona decide)
 def _validar_corregir(datos):
     cod = str(datos.get("codigo_producto") or "").strip()
@@ -495,6 +571,8 @@ def consultar(u, body):
         payload["adjunto"] = {"nombre": str(adj.get("name") or "adjunto")[:120], "mime": adj["mime"], "base64": b64}
     req = urllib.request.Request(settings.n8n_agentes_url, data=json.dumps(payload).encode("utf-8"), method="POST",
                                  headers={"Content-Type": "application/json; charset=utf-8", "X-Portal-Token": settings.n8n_agentes_secret})
+    falla = ""
+    data = {}
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # n8n está en la red local: sin proxy
         with opener.open(req, timeout=180) as r:
@@ -504,15 +582,29 @@ def consultar(u, body):
             detalle = json.loads(e.read().decode("utf-8")).get("error", "")
         except Exception:
             detalle = ""
-        raise ValueError(detalle or f"Los agentes respondieron con un error ({e.code}).")
+        falla = detalle or f"Los agentes respondieron con un error ({e.code})."
     except Exception as e:
-        raise ValueError(f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?")
+        falla = f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?"
     con = connect()
     try:
         con.execute("INSERT INTO audit(at,by,action,target,detail) VALUES(?,?,?,?,?)",
-                    (_ahora(), u["email"], "Consultó a los agentes", "", mensaje[:120]))
+                    (_ahora(), u["email"], "Consultó a los agentes", "", (mensaje[:100] + (" [falló]" if falla else ""))[:120]))
         con.commit()
     finally:
         con.close()
-    return {"respuesta": str(data.get("respuesta", ""))[:4000], "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),
-            "agentes_usados": data.get("agentes_usados", [])}
+    if falla:
+        # Una falla de los agentes no deja a la persona sin salida: se le ofrece derivar la consulta a Sistemas (o al área que prefiera).
+        der = {"area": "sistemas", "motivo": "Los agentes no pudieron resolver esta consulta.", "mensaje": mensaje}
+        return {"respuesta": falla, "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
+                "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla)}
+    der = derivacion_validada(data.get("derivacion"))
+    respuesta = str(data.get("respuesta", ""))[:4000]
+    return {"respuesta": respuesta, "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),
+            "agentes_usados": data.get("agentes_usados", []), "limite_alcanzado": bool(data.get("limite_alcanzado")),
+            "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, respuesta) if der else None}
+
+
+def _opciones_derivacion(u, der, mensaje, contexto):
+    """Botones de derivación para mostrar debajo de la respuesta de los agentes (los arma el portal con el catálogo de áreas)."""
+    from . import assistant
+    return assistant.opciones_derivacion(u, der.get("area", ""), der.get("mensaje") or mensaje, contexto, der.get("motivo", ""))

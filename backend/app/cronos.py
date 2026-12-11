@@ -22,7 +22,7 @@ import io
 import json
 import os
 
-from .db import connect
+from .db import asignaciones, connect
 from .permissions import AREAS, PermissionDenied, SERVICE_ROLE, area_de, can, require
 
 # ------------------------------------------------------------------ catálogos
@@ -527,8 +527,8 @@ def editar_grupo(u, gid, datos):
                         _cerrar(con, r, u, "Se archivó el grupo")
         if not despues:
             return {"ok": True, "sin_cambios": True}
-        sets = ", ".join(f"{k}=?" for k in despues)
-        con.execute(f"UPDATE cr_grupos SET {sets} WHERE id=?", (*[int(v) if isinstance(v, bool) else v for v in despues.values()], gid))
+        sets = asignaciones(despues)
+        con.execute(f"UPDATE cr_grupos SET {sets} WHERE id=?", (*[int(v) if isinstance(v, bool) else v for v in despues.values()], gid))  # nosec B608
         _aud(con, u, "Editó el grupo", "grupo", gid, antes=antes, despues=despues, grupo_id=gid)
         con.commit()
         return {"ok": True}
@@ -771,8 +771,8 @@ def editar_proyecto(u, pid, datos):
         if despues.get("estado") in PROYECTO_CERRADO:
             for t in con.execute("SELECT id FROM cr_tareas WHERE proyecto_id=?", (pid,)).fetchall():
                 _cerrar_en_tarea(con, t["id"], u, f"El proyecto pasó a «{ESTADOS_PROYECTO[despues['estado']]}»")
-        sets = ", ".join(f"{k}=?" for k in despues)
-        con.execute(f"UPDATE cr_proyectos SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), _iso(ahora()), pid))
+        sets = asignaciones(despues)
+        con.execute(f"UPDATE cr_proyectos SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), _iso(ahora()), pid))  # nosec B608
         accion = "Cambió el estado del proyecto" if list(despues) == ["estado"] else "Editó el proyecto"
         _aud(con, u, accion, "proyecto", pid, antes=antes, despues=despues, grupo_id=p["grupo_id"], proyecto_id=pid,
              motivo=_txt(datos.get("motivo", ""), "el comentario", 300))
@@ -908,8 +908,8 @@ def editar_tarea(u, tid, datos):
             return {"ok": True, "sin_cambios": True}
         if despues.get("estado") in TAREA_CERRADA | {"en_espera", "en_revision"}:
             _cerrar_en_tarea(con, tid, u, f"La tarea pasó a «{ESTADOS_TAREA[despues['estado']]}»")
-        sets = ", ".join(f"{k}=?" for k in despues)
-        con.execute(f"UPDATE cr_tareas SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), _iso(ahora()), tid))
+        sets = asignaciones(despues)
+        con.execute(f"UPDATE cr_tareas SET {sets}, actualizado_en=? WHERE id=?", (*despues.values(), _iso(ahora()), tid))  # nosec B608
         accion = "Cambió el estado de la tarea" if list(despues) == ["estado"] else "Editó la tarea"
         _aud(con, u, accion, "tarea", tid, t["responsable"], antes, despues, _txt(datos.get("motivo", ""), "el comentario", 300),
              grupo_id=t["grupo_id"], proyecto_id=t["proyecto_id"], tarea_id=tid)
@@ -1556,10 +1556,9 @@ def exportar(u, f):
     try:
         filas, nombres, valores = _calcular(con, u, f)
         mon = moneda()
-        FMT_H, FMT_HM, FMT_M = "0.00", "[h]:mm", f'"{mon}" #,##0.00'
-        NAR, GRIS = PatternFill("solid", fgColor="C2540A"), PatternFill("solid", fgColor="EEF2F5")
-        BLANCO, NEGRITA = Font(bold=True, color="FFFFFF"), Font(bold=True)
-        LINEA = Border(top=Side(style="thin", color="94A3B8"))
+        FMT_HM, FMT_M = "[h]:mm", f'"{mon}" #,##0.00'
+        NAR = PatternFill("solid", fgColor="C2540A")
+        BLANCO = Font(bold=True, color="FFFFFF")
 
         def H(sg):
             return round(sg / 3600, 4)

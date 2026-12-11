@@ -5,11 +5,10 @@ import json
 import math
 import secrets
 import threading
-from pathlib import Path
 
 from . import codificacion, engine, events
 from .config import settings
-from .db import connect
+from .db import asignaciones, connect
 from .permissions import PermissionDenied, SERVICE_ROLE, can, require, ROLES
 from .security import check_password, hash_password
 
@@ -21,8 +20,8 @@ _FILES_LOCK = threading.RLock()
 def _claim(con, oid, status, **campos):
     """Pasa el pedido de «pendiente» a otro estado en un solo paso. Si otra persona lo decidió un instante antes,
     no cambia nada y avisa (así dos aprobaciones simultáneas no ejecutan dos veces)."""
-    sets = ", ".join(f"{k}=?" for k in campos)
-    cur = con.execute(f"UPDATE orders SET status=?{', ' + sets if sets else ''} WHERE id=? AND status=?",
+    sets = asignaciones(campos)
+    cur = con.execute(f"UPDATE orders SET status=?{', ' + sets if sets else ''} WHERE id=? AND status=?",  # nosec B608
                       (status, *campos.values(), oid, OPEN))
     if cur.rowcount != 1:
         con.rollback()

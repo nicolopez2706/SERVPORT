@@ -1,0 +1,265 @@
+"""Números e inconsistencias de las carpetas de producto de Z: (Doc_Productos). SOLO LECTURA.
+
+Responde preguntas como «¿qué porcentaje de las carpetas tiene filas en naranja?» o «¿qué inconsistencias hay en Z?». Recorrer todas las
+carpetas lleva minutos (es una unidad de red), así que:
+  * el recorrido corre en SEGUNDO PLANO y su resultado se guarda en DATA_DIR/z_resumen.json (sobrevive a reinicios);
+  * lo que se pregunta se contesta con el último resultado, diciendo de cuándo es; si tiene más de Z_RESUMEN_HORAS (24 h) o no hay, se
+    lanza un recorrido nuevo (uno solo a la vez, y no más de uno cada 15 minutos aunque falle);
+  * lo calcula el portal, no el modelo de lenguaje: los agentes y el Asistente solo repiten las cifras que devuelve este módulo.
+Nada de acá modifica una carpeta o un archivo de Z: ni de S:. No depende de FastAPI: se prueba solo (tests/test_zstats.py)."""
+import json
+import os
+import threading
+import time
+from collections import Counter, defaultdict
+
+from . import codificacion, ldm
+from .config import settings
+from .permissions import require
+
+MAX_SEGUNDOS = 60 * 60            # un recorrido que pasa de una hora se corta y queda marcado como incompleto
+ESPERA_REINTENTO = 15 * 60
+TIPOS = {
+    "sin_lista": "Carpeta sin lista de materiales (fuera de OBSOLETO)",
+    "acceso_roto": "Acceso directo roto (no apunta a nada que exista)",
+    "ilegible": "Lista que no se pudo leer o sin filas de datos",
+    "solo_google": "Lista solo en Google Sheets que el portal todavía no puede leer (informativo)",
+    "codigo_invalido": "Código de la carpeta inválido según el instructivo",
+    "codigo_sin_regla": "Código de la carpeta que ningún instructivo cargado reconoce (informativo)",
+    "duplicado": "Mismo código en más de una carpeta",
+    "version": "Problema de versiones o revisiones (versión vieja fuera de OBSOLETO, misma versión repetida, copia local más vieja…)",
+    "varias_listas": "Más de una lista vigente en la carpeta",
+}
+_LOCK = threading.Lock()
+_est = {"datos": None, "cargado": False, "en_curso": False, "progreso": (0, 0), "intento": 0.0, "error": ""}
+
+
+def _ruta():
+    return settings.data_dir / "z_resumen.json"
+
+
+def _horas():
+    try:
+        return max(1.0, float(os.getenv("Z_RESUMEN_HORAS", "24")))
+    except ValueError:
+        return 24.0
+
+
+def _auto():
+    return os.getenv("Z_RESUMEN_AUTO", "1").strip() != "0"
+
+
+def _cargar():
+    with _LOCK:
+        if _est["cargado"]:
+            return
+        _est["cargado"] = True
+        try:
+            _est["datos"] = json.loads(_ruta().read_text(encoding="utf-8"))
+        except Exception:
+            _est["datos"] = None
+
+
+def _registro(fam, nom, carpeta):
+    try:
+        f = ldm.escanear_producto(fam, nom, carpeta)
+    except Exception as e:                                  # una carpeta rota no frena el recorrido
+        f = {"estado": "ilegible", "pase": "", "filas": 0, "blanco": 0, "amarillo": 0, "naranja": 0, "otro": 0, "detalle": f"error inesperado: {type(e).__name__}", "otras_listas": 0}
+    try:
+        _, av = ldm.versiones_producto(carpeta)
+    except Exception:
+        av = []
+    cod = ldm._codigo_de_carpeta(nom)
+    chk = codificacion.leer(cod)
+    return {"fam": fam, "prod": nom, "est": f["estado"], "pase": f.get("pase", ""), "filas": f["filas"], "b": f["blanco"], "a": f["amarillo"],
+            "n": f["naranja"], "o": f["otro"], "det": str(f.get("detalle", ""))[:160], "otras": f.get("otras_listas", 0), "av": [str(x)[:200] for x in av[:4]],
+            "cod": cod, "clave": ldm._clave(cod), "cod_ok": bool(chk["valido"]), "cod_fam": chk["familia"] or "", "cod_err": "; ".join(chk["errores"][:2])[:160]}
+
+
+def escanear_ahora(raiz=None, limite=0):
+    """Recorre las carpetas y guarda el resultado (bloquea hasta terminar: lo llama el segundo plano o las pruebas)."""
+    raiz = raiz or settings.docs_root
+    t0 = time.time()
+    prods, _ = ldm._productos(raiz, "")
+    if limite:
+        prods = prods[:limite]
+    filas, incompleto = [], False
+    with _LOCK:
+        _est["en_curso"], _est["progreso"], _est["error"] = True, (0, len(prods)), ""
+    try:
+        for i, (fam, nom, carpeta) in enumerate(prods, 1):
+            filas.append(_registro(fam, nom, carpeta))
+            if i % 10 == 0 or i == len(prods):
+                with _LOCK:
+                    _est["progreso"] = (i, len(prods))
+            if time.time() - t0 > MAX_SEGUNDOS:
+                incompleto = True
+                break
+        datos = {"version": 1, "raiz": str(raiz), "actualizado": time.strftime("%Y-%m-%dT%H:%M:%S"), "segundos": round(time.time() - t0, 1),
+                 "incompleto": incompleto, "total_carpetas": len(prods), "productos": filas}
+        tmp = _ruta().with_suffix(".tmp")
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_ruta())
+        with _LOCK:
+            _est["datos"], _est["cargado"] = datos, True
+        return datos
+    except Exception as e:
+        with _LOCK:
+            _est["error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        raise
+    finally:
+        with _LOCK:
+            _est["en_curso"] = False
+
+
+def _lanzar():
+    """Arranca un recorrido en segundo plano si no hay uno en marcha. Devuelve True si arrancó."""
+    with _LOCK:
+        if _est["en_curso"] or not settings.docs_root.exists():
+            return False
+        _est["en_curso"], _est["intento"] = True, time.time()
+
+    def _hilo():
+        try:
+            escanear_ahora()
+        except Exception:
+            pass
+    threading.Thread(target=_hilo, daemon=True, name="zstats").start()
+    return True
+
+
+def _asegurar():
+    """Lanza un recorrido si no hay datos o están viejos (y no se intentó hace poco)."""
+    _cargar()
+    d = _est["datos"]
+    viejo = d is None or (time.time() - time.mktime(time.strptime(d["actualizado"], "%Y-%m-%dT%H:%M:%S"))) > _horas() * 3600
+    if viejo and _auto() and not _est["en_curso"] and time.time() - _est["intento"] > ESPERA_REINTENTO:
+        _est["intento"] = time.time()                       # aunque falle o no arranque, no se vuelve a intentar durante un rato
+        _lanzar()
+
+
+def refrescar(u):
+    """Pedido explícito de recorrer de nuevo (personas de Ingeniería/Sistemas o el usuario de servicio de n8n)."""
+    require(u, "zstats_refrescar")
+    _cargar()
+    return {"arrancó": _lanzar(), "en_curso": _est["en_curso"]}
+
+
+def _base(u, familia=""):
+    require(u, "zstats_ver")
+    _asegurar()
+    d = _est["datos"]
+    meta = {"actualizando": _est["en_curso"], "progreso": f"{_est['progreso'][0]}/{_est['progreso'][1]}" if _est["en_curso"] else ""}
+    if not d:
+        meta.update({"disponible": False, "mensaje": "Todavía no hay un recorrido de las carpetas. Se está haciendo en segundo plano: tarda unos minutos; preguntá de nuevo en un rato."
+                     if _est["en_curso"] or _auto() else "Todavía no hay un recorrido de las carpetas y el recorrido automático está apagado (Z_RESUMEN_AUTO=0): una persona tiene que pedirlo."})
+        if _est["error"]:
+            meta["error"] = _est["error"]
+        return None, meta
+    f = (familia or "").strip().lower()
+    filas = [r for r in d["productos"] if not f or f in r["fam"].lower()]
+    edad = (time.time() - time.mktime(time.strptime(d["actualizado"], "%Y-%m-%dT%H:%M:%S"))) / 3600
+    meta.update({"disponible": True, "actualizado": d["actualizado"], "antiguedad_horas": round(edad, 1), "incompleto": bool(d.get("incompleto")),
+                 "carpeta_revisada": d["raiz"], "filtro_familia": familia or ""})
+    return filas, meta
+
+
+def familias():
+    """Familias de las carpetas del último recorrido (más largas primero), para reconocer «la familia RC» en una pregunta."""
+    _cargar()
+    d = _est["datos"]
+    return sorted({r["fam"] for r in d["productos"]}, key=lambda f: (-len(f), f)) if d else []
+
+
+def _pct(a, b):
+    return round(100 * a / b, 1) if b else None
+
+
+def resumen(u, familia=""):
+    filas, meta = _base(u, familia)
+    if filas is None:
+        return meta
+    if not filas:
+        return meta | {"productos": 0, "mensaje": f"No hay carpetas de la familia «{familia}»."}
+    est = Counter(r["est"] for r in filas)
+    leidas = [r for r in filas if r["est"] == "leida"]
+    n_l, n_t = len(leidas), len(filas)
+    con_n = sum(1 for r in leidas if r["n"] > 0)
+    con_a = sum(1 for r in leidas if r["a"] > 0)
+    solo_b = sum(1 for r in leidas if r["n"] == 0 and r["a"] == 0 and r["o"] == 0)
+    con_o = sum(1 for r in leidas if r["o"] > 0)
+    tot = sum(r["filas"] for r in leidas)
+    suma = {k: sum(r[k] for r in leidas) for k in ("b", "a", "n", "o")}
+    pase = Counter(r["pase"] for r in leidas)
+    por = defaultdict(list)
+    for r in filas:
+        por[r["fam"]].append(r)
+    fams = []
+    for fam, lst in por.items():
+        le = [r for r in lst if r["est"] == "leida"]
+        cn = sum(1 for r in le if r["n"] > 0)
+        fams.append({"familia": fam, "carpetas": len(lst), "con_lista_leida": len(le), "con_naranja": cn, "pct_con_naranja_sobre_con_lista": _pct(cn, len(le))})
+    fams.sort(key=lambda x: (-x["con_naranja"], -x["carpetas"], x["familia"]))
+    return meta | {
+        "carpetas": n_t, "con_lista_leida": n_l,
+        "estados": {"con_lista_leida": est["leida"], "sin_lista": est["sin_lista"], "acceso_roto": est["acceso_roto"], "solo_google_sheets": est["solo_google_sheets"],
+                    "ilegible": est["ilegible"], "sin_filas": est["sin_filas"]},
+        "con_naranja": {"cantidad": con_n, "pct_sobre_con_lista": _pct(con_n, n_l), "pct_sobre_total_carpetas": _pct(con_n, n_t)},
+        "con_amarillo": {"cantidad": con_a, "pct_sobre_con_lista": _pct(con_a, n_l), "pct_sobre_total_carpetas": _pct(con_a, n_t)},
+        "con_otro_color": {"cantidad": con_o, "pct_sobre_con_lista": _pct(con_o, n_l)},
+        "solo_blanco": {"cantidad": solo_b, "pct_sobre_con_lista": _pct(solo_b, n_l)},
+        "sin_lista_o_no_leida": {"cantidad": n_t - n_l, "pct_sobre_total_carpetas": _pct(n_t - n_l, n_t)},
+        "filas": {"total": tot, "blanco": suma["b"], "amarillo": suma["a"], "naranja": suma["n"], "otro": suma["o"],
+                  "pct_blanco": _pct(suma["b"], tot), "pct_amarillo": _pct(suma["a"], tot), "pct_naranja": _pct(suma["n"], tot)},
+        "pase_a_azul_si_pidieran_hoy": {"pasa": pase["pasa"], "pasa_con_tarea": pase["pasa_con_tarea"], "bloquea": pase["bloquea"], "revisar": pase["revisar"]},
+        "familias_con_mas_naranja": fams[:12],
+        "base_de_los_porcentajes": "«sobre_con_lista» usa como base las carpetas cuya lista se pudo leer; «sobre_total_carpetas» usa todas las carpetas revisadas. "
+                                   "Una carpeta cuenta como «con naranja» si tiene al menos una fila naranja en la última revisión de su lista."}
+
+
+def inconsistencias(u, tipo="", familia="", limite=40):
+    filas, meta = _base(u, familia)
+    if filas is None:
+        return meta
+    hall = []
+    por_clave = defaultdict(list)
+    for r in filas:
+        if r["clave"]:
+            por_clave[r["clave"]].append(r)
+    for r in filas:
+        base = {"familia": r["fam"], "producto": r["prod"]}
+        if r["est"] == "sin_lista":
+            hall.append(base | {"tipo": "sin_lista", "detalle": r["det"]})
+        elif r["est"] == "acceso_roto":
+            hall.append(base | {"tipo": "acceso_roto", "detalle": r["det"]})
+        elif r["est"] in ("ilegible", "sin_filas"):
+            hall.append(base | {"tipo": "ilegible", "detalle": r["det"]})
+        elif r["est"] == "solo_google_sheets":
+            hall.append(base | {"tipo": "solo_google", "detalle": r["det"]})
+        if r["cod_fam"] and not r["cod_ok"]:
+            hall.append(base | {"tipo": "codigo_invalido", "detalle": r["cod_err"] or "el código no cumple el instructivo"})
+        elif not r["cod_fam"]:
+            hall.append(base | {"tipo": "codigo_sin_regla", "detalle": f"ningún instructivo reconoce «{r['cod']}»"})
+        for av in r["av"]:
+            hall.append(base | {"tipo": "version", "detalle": av})
+        if r["otras"] > 0:
+            hall.append(base | {"tipo": "varias_listas", "detalle": f"{r['otras'] + 1} listas vigentes en la carpeta"})
+    for lst in por_clave.values():
+        if len(lst) > 1:
+            hall.append({"familia": lst[0]["fam"], "producto": lst[0]["prod"], "tipo": "duplicado",
+                         "detalle": "mismo código en: " + "; ".join(f"{x['fam']}/{x['prod']}" for x in lst[:4])})
+    conteo = Counter(h["tipo"] for h in hall)
+    if tipo:
+        if tipo not in TIPOS:
+            return meta | {"error": f"Tipo desconocido «{tipo}». Tipos válidos: {', '.join(TIPOS)}."}
+        hall = [h for h in hall if h["tipo"] == tipo]
+    limite = max(1, min(int(limite or 40), 200))
+    return meta | {"carpetas_revisadas": len(filas), "cantidad_por_tipo": dict(conteo), "descripcion_de_tipos": TIPOS,
+                   "total_filtrado": len(hall), "hallazgos": hall[:limite], "recortado": len(hall) > limite}
+
+
+def vacio_para_pruebas():
+    """Deja el estado en memoria como recién arrancado (solo para pruebas)."""
+    with _LOCK:
+        _est.update({"datos": None, "cargado": False, "en_curso": False, "progreso": (0, 0), "intento": 0.0, "error": ""})

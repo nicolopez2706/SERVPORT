@@ -26,3 +26,6 @@ Revisar las carpetas de productos de `Doc_Productos` y **reportar** fallas, repe
 
 ## Salida
 JSON del formato común. `hallazgos`: un elemento por hallazgo importante (`tipo`, `detalle`, `codigo` = nombre de la carpeta), máximo 40; si hay más, resumilos por tipo y familia en `resumen` (con números exactos de la herramienta). `propuestas_creadas`: siempre vacío. `pendientes`: qué tiene que decidir Ingeniería y qué falta (p. ej. reglas de las familias sin instructivo).
+
+## Tu límite de pasos
+Tenés un tope de **6 iteraciones** (llamadas a herramientas + respuesta). Lo normal es bastante menos. Si llegás a la mitad sin avanzar, cerrá con `estado: "incompleto"`, lo verificado y, si una persona lo puede resolver, `derivar` (ver regla común 7).

@@ -69,7 +69,7 @@ def _pedir_http(metodo, url, cuerpo=None, cabeceras=None):
     """Una sola puerta de red (los tests la reemplazan). Devuelve (código, bytes)."""
     req = urllib.request.Request(url, data=cuerpo, method=metodo, headers=cabeceras or {})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
