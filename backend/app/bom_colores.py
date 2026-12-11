@@ -272,6 +272,13 @@ def analizar(ruta):
     return r
 
 
+def analizar_filas(hoja, filas, formato="gsheet"):
+    """Resumen de colores desde filas ya leídas (Google Sheets)."""
+    r = clasificar_filas(filas)
+    r["hoja"], r["formato"] = hoja, formato
+    return r
+
+
 # ------------------------------------------------------------------ filas con sus columnas (para los agentes)
 def _col(enc, *claves):
     for i, t in enumerate(enc):
@@ -287,6 +294,12 @@ def leer_filas(ruta, maximo=400):
     p = Path(ruta)
     ext = p.suffix.lower()
     hoja, filas = (_leer_xlsx(p) if ext in (".xlsx", ".xlsm") else _leer_xls(p) if ext == ".xls" else _leer_ods(p))
+    return estructurar(hoja, filas, maximo)
+
+
+def estructurar(hoja, filas, maximo=400):
+    """Igual que leer_filas pero desde filas ya leídas (también sirve para Google Sheets): cada fila = lista de (texto, '#RRGGBB'|None),
+    con las filas vacías incluidas para que el número de fila coincida con el de la planilla. Agrega «col_codigo» (0 = columna A)."""
     for i, f in enumerate(filas[:60]):
         if _es_encabezado([t for t, _ in f if t]):
             enc = [t for t, _ in f]
@@ -306,5 +319,5 @@ def leer_filas(ruta, maximo=400):
                             "color": max(clases, key=lambda x: SEVERIDAD[x])})
                 if len(out) >= maximo:
                     break
-            return {"hoja": hoja, "encabezado": [t for t in enc if t], "filas": out, "recortado": len(out) >= maximo}
+            return {"hoja": hoja, "encabezado": [t for t in enc if t], "filas": out, "recortado": len(out) >= maximo, "col_codigo": ccod}
     return {"hoja": hoja, "encabezado": [], "filas": [], "recortado": False, "aviso": "no se reconoció el encabezado de columnas"}

@@ -309,6 +309,16 @@ class Settings:
         return os.getenv("PORTAL_URL", "http://127.0.0.1:8000").strip().rstrip("/")
 
     @property
+    def google_credenciales(self):
+        """GOOGLE_CREDENCIALES: ruta del archivo .json de la cuenta de servicio de Google (guardado FUERA del repo). Vacío = sin Google."""
+        return os.getenv("GOOGLE_CREDENCIALES", "").strip()
+
+    @property
+    def google_escribir(self):
+        """GOOGLE_ESCRIBIR=1 permite editar planillas de Google, y solo desde una aprobación humana. Por defecto: solo lectura."""
+        return os.getenv("GOOGLE_ESCRIBIR", "").strip() == "1"
+
+    @property
     def n8n_agentes_url(self):
         """N8N_AGENTES_URL: dirección del webhook del flujo multi-agente de n8n (workflows/servport-agentes.json). Vacío = sin agentes."""
         return os.getenv("N8N_AGENTES_URL", "").strip()

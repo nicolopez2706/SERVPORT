@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import bom_colores, engine, links as linkmod
+from . import bom_colores, engine, google_drive, links as linkmod
 
 MARCAS_PRODUCTO = ("productos_catalogo", "productos_especiales")
 LINKS_EXT = (".lnk", ".url", ".gsheet", ".gdoc")
@@ -152,7 +152,16 @@ def _leer_con_copia(path):
 def _resolver_acceso(p):
     """('google', url) | ('archivo', Path) | ('roto', motivo)."""
     nombre = Path(p).name.lower()
+    if p.suffix.lower() in (".gsheet", ".gdoc"):                    # archivo de Drive para escritorio: trae el id adentro
+        return "google", str(p)
     if ".gsheet" in nombre or ".gdoc" in nombre:                    # «X.gsheet - Acceso directo.lnk»: la lista vive en Google Drive
+        try:
+            info = linkmod.read_link(p)
+            raw = next((str(r) for r in info.get("raws", []) if str(r).lower().endswith(engine.GOOGLE_EXTS)), "") or info.get("url", "")
+            if raw:
+                return "google", raw
+        except Exception:
+            pass
         return "google", nombre
     try:
         info = linkmod.read_link(p)
@@ -187,7 +196,7 @@ def escanear_producto(fam, nombre, carpeta):
         if tipo == "archivo":
             cands.append((clave[:2], 1, dato, str(a)))
         elif tipo == "google":
-            google.append((clave[:2], clave[2], a))
+            google.append((clave[:2], clave[2], a, dato))
         elif not roto:
             roto = f"{a.name}: {dato}"
     mejor_local = max(cands, key=lambda c: (c[0], c[1]), default=None)
@@ -195,6 +204,8 @@ def escanear_producto(fam, nombre, carpeta):
     objetivo, via = (mejor_local[2], mejor_local[3]) if mejor_local else (None, "")
     if mejor_google and (mejor_local is None or mejor_google[0] > mejor_local[0]):
         # la versión vigente está en Google Sheets: la copia local (si hay) quedó vieja y NO sirve para decidir
+        if google_drive.configurado():
+            return _desde_google(fila, mejor_google, objetivo)
         fila["estado"] = "solo_google_sheets"
         fila["archivo"] = str(objetivo or "")
         fila["detalle"] = (f"la versión vigente ({mejor_google[1] or mejor_google[2].name}) está en Google Sheets; hace falta la cuenta de servicio de Google para leerla"
@@ -226,6 +237,40 @@ def escanear_producto(fam, nombre, carpeta):
 
 
 # ------------------------------------------------------------------ producto de un pedido -> su carpeta
+def _desde_google(fila, mejor, local):
+    """Lee la versión vigente desde Google Sheets (cuenta de servicio, solo lectura) y completa la fila como si fuera local."""
+    nombre = mejor[1] or mejor[2].name
+    fila["via_acceso"] = str(mejor[2])
+    try:
+        fid = google_drive.resolver(mejor[3])
+        if not fid:
+            raise LookupError("no se pudo saber a qué archivo de Google apunta el acceso directo")
+        r = google_drive.analizar(fid)
+    except Exception as e:
+        fila["estado"] = "google_sin_acceso"
+        fila["archivo"] = str(local or "")
+        fila["detalle"] = f"la versión vigente ({nombre}) está en Google Sheets y no se pudo leer: {str(e)[:160]}"
+        return fila
+    fila["google_id"] = fid
+    fila["archivo"] = f"google:{fid}"
+    fila.update({k: r[k] for k in ("filas", "blanco", "amarillo", "naranja", "otro", "hoja")})
+    fila["colores"], fila["muestra"] = r["colores"], r.get("muestra", {})
+    if r["filas"]:
+        for k in ("blanco", "amarillo", "naranja"):
+            fila["pct_" + k] = round(100 * r[k] / r["filas"], 1)
+    clave, texto = decision(r)
+    fila["estado"] = "leida" if clave != "sin_filas" else "sin_filas"
+    fila["pase"], fila["detalle"] = clave, texto + f" · leída desde Google Sheets ({nombre})" + (f" · {r['aviso']}" if r.get("aviso") else "")
+    return fila
+
+
+def leer_filas_de(fila, maximo=400):
+    """Filas (con código y color) de una fila del escáner ya «leida»: local o Google."""
+    if str(fila["archivo"]).startswith("google:"):
+        return google_drive.leer_filas(fila["archivo"][7:], maximo)
+    return bom_colores.leer_filas(fila["archivo"], maximo)
+
+
 def _clave(texto):
     return re.sub(r"[^A-Z0-9]", "", str(texto or "").upper())
 

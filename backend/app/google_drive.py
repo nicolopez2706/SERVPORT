@@ -1,0 +1,286 @@
+"""Conexión con Google Drive / Google Sheets mediante una CUENTA DE SERVICIO (para las listas de materiales que viven en Google Sheets
+y a las que apuntan los accesos directos «….gsheet - Acceso directo.lnk» de Z:\\Doc_Productos).
+
+  * Lectura: siempre que haya credenciales (GOOGLE_CREDENCIALES = ruta del .json, fuera del repo).
+  * Edición: SOLO con GOOGLE_ESCRIBIR=1 y SOLO desde una aprobación humana (agentes.decidir_propuesta). Antes de escribir se verifica que
+    la celda siga diciendo lo que el agente vio (si alguien la cambió en el medio, no se toca nada) y se guardan los valores anteriores.
+  * El archivo de credenciales lo crea y guarda Nico; este código lo lee del disco y nunca lo imprime ni lo guarda en la base.
+Sin dependencias nuevas de red: usa urllib; la firma del pedido usa PyJWT + cryptography."""
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import bom_colores
+from .config import settings
+
+URL_OAUTH = "https://oauth2.googleapis.com/token"
+DRIVE = "https://www.googleapis.com/drive/v3"
+SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
+ALCANCE = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets"
+MAX_FILAS_HOJA = 600
+
+_lock = threading.Lock()
+_tok = {"valor": "", "vence": 0.0}
+_cache_ids = {}
+
+
+class NoConfigurado(RuntimeError):
+    pass
+
+
+class ConflictoEdicion(RuntimeError):
+    pass
+
+
+# ------------------------------------------------------------------ credenciales y token
+def _credenciales():
+    ruta = settings.google_credenciales
+    if not ruta:
+        raise NoConfigurado("falta GOOGLE_CREDENCIALES en el archivo .env (ruta del .json de la cuenta de servicio)")
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        raise NoConfigurado("GOOGLE_CREDENCIALES apunta a un archivo que no existe")
+    except ValueError:
+        raise NoConfigurado("el archivo de credenciales de Google no es un .json válido")
+    if d.get("type") != "service_account" or not d.get("private_key") or not d.get("client_email"):
+        raise NoConfigurado("el archivo no es de una cuenta de servicio (tiene que tener type=service_account, client_email y private_key)")
+    return d
+
+
+def configurado():
+    try:
+        _credenciales()
+        return True
+    except NoConfigurado:
+        return False
+
+
+def escritura_habilitada():
+    return configurado() and settings.google_escribir
+
+
+def _pedir_http(metodo, url, cuerpo=None, cabeceras=None):
+    """Una sola puerta de red (los tests la reemplazan). Devuelve (código, bytes)."""
+    req = urllib.request.Request(url, data=cuerpo, method=metodo, headers=cabeceras or {})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def _token():
+    with _lock:
+        if _tok["valor"] and time.time() < _tok["vence"] - 60:
+            return _tok["valor"]
+        d = _credenciales()
+        import jwt                                   # PyJWT (RS256 necesita «cryptography»)
+        ahora = int(time.time())
+        firma = jwt.encode({"iss": d["client_email"], "scope": ALCANCE, "aud": URL_OAUTH, "iat": ahora, "exp": ahora + 3300},
+                           d["private_key"], algorithm="RS256")
+        cod, raw = _pedir_http("POST", URL_OAUTH, urllib.parse.urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": firma}).encode(),
+                               {"Content-Type": "application/x-www-form-urlencoded"})
+        if cod != 200:
+            raise RuntimeError(f"Google no dio acceso (código {cod}): " + _msg_error(raw))
+        r = json.loads(raw)
+        _tok["valor"], _tok["vence"] = r["access_token"], time.time() + int(r.get("expires_in", 3300))
+        return _tok["valor"]
+
+
+def _msg_error(raw):
+    try:
+        e = json.loads(raw).get("error")
+        return (e.get("message") if isinstance(e, dict) else str(e))[:200]
+    except Exception:
+        return "sin detalle"
+
+
+def _api(metodo, url, params=None, cuerpo=None):
+    if params:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params, doseq=True)
+    cab = {"Authorization": "Bearer " + _token()}
+    datos = None
+    if cuerpo is not None:
+        datos = json.dumps(cuerpo).encode("utf-8")
+        cab["Content-Type"] = "application/json"
+    cod, raw = _pedir_http(metodo, url, datos, cab)
+    if cod == 404:
+        raise LookupError("Google no encuentra ese archivo, o la cuenta de servicio no tiene acceso (hay que compartírselo).")
+    if cod == 403:
+        raise PermissionError("Google rechazó el acceso: " + _msg_error(raw))
+    if cod >= 400:
+        raise RuntimeError(f"Google respondió {cod}: " + _msg_error(raw))
+    return json.loads(raw) if raw else {}
+
+
+# ------------------------------------------------------------------ de un acceso directo al archivo de Google
+_ID = re.compile(r"/d/([A-Za-z0-9_-]{20,})|[?&]id=([A-Za-z0-9_-]{20,})")
+
+
+def id_desde_texto(texto):
+    m = _ID.search(texto or "")
+    return (m.group(1) or m.group(2)) if m else ""
+
+
+def id_desde_gsheet(ruta):
+    """Los «.gsheet» que crea Drive para escritorio son un JSON chiquito con el id del documento (no tienen claves)."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            raw = f.read(4000)
+        d = json.loads(raw)
+        return str(d.get("doc_id") or id_desde_texto(d.get("url", "")) or "")
+    except Exception:
+        return ""
+
+
+def _q(texto):
+    return texto.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def id_desde_ruta(ruta):
+    """'G:\\Unidades compartidas\\Doc_Productos\\04 - …\\archivo.gsheet' -> id en Drive, recorriendo la misma estructura de carpetas."""
+    partes = [x for x in re.split(r"[\\/]+", str(ruta)) if x]
+    if partes and re.fullmatch(r"[A-Za-z]:", partes[0]):
+        partes = partes[1:]
+    if not partes:
+        return ""
+    clave = "|".join(partes)
+    if clave in _cache_ids:
+        return _cache_ids[clave]
+    if partes[0].lower() in ("unidades compartidas", "shared drives"):
+        if len(partes) < 3:
+            return ""
+        r = _api("GET", DRIVE + "/drives", {"pageSize": 100, "fields": "drives(id,name)"})
+        unidad = next((d["id"] for d in r.get("drives", []) if d["name"].lower() == partes[1].lower()), "")
+        if not unidad:
+            raise LookupError(f"La cuenta de servicio no ve la unidad compartida «{partes[1]}»: hay que agregarla como miembro de esa unidad.")
+        padre, resto = unidad, partes[2:]
+        extra = {"corpora": "drive", "driveId": unidad}
+    else:
+        padre, resto, extra = "root", partes[1:] if partes[0].lower() in ("mi unidad", "my drive") else partes, {}
+    for k, nombre in enumerate(resto):
+        ultimo = k == len(resto) - 1
+        buscado = re.sub(r"\.(gsheet|gdoc|gslides)$", "", nombre, flags=re.I) if ultimo else nombre
+        r = _api("GET", DRIVE + "/files", {"q": f"name = '{_q(buscado)}' and '{padre}' in parents and trashed = false",
+                                           "fields": "files(id,name,mimeType)", "supportsAllDrives": "true", "includeItemsFromAllDrives": "true", **extra})
+        hallados = r.get("files", [])
+        if not hallados:
+            raise LookupError(f"No se encontró «{buscado}» en Drive (carpeta anterior id {padre[:6]}…).")
+        padre = hallados[0]["id"]
+    _cache_ids[clave] = padre
+    return padre
+
+
+def resolver(dato):
+    """«dato» = lo que devolvió ldm._resolver_acceso: URL de Google, ruta de un .gsheet local o ruta G:\\… dentro de Drive para escritorio."""
+    dato = str(dato or "")
+    i = id_desde_texto(dato)
+    if i:
+        return i
+    if re.search(r"\.(gsheet|gdoc)$", dato, re.I):
+        i = id_desde_gsheet(dato)
+        if i:
+            return i
+        if re.match(r"^[A-Za-z]:[\\/]", dato) or dato.startswith(("\\\\", "/")):
+            return id_desde_ruta(dato)
+    return id_desde_ruta(dato) if re.search(r"[\\/]", dato) else ""
+
+
+# ------------------------------------------------------------------ lectura
+def _hex(c):
+    if not c:
+        return None
+    r, g, b = (int(round(255 * float(c.get(k, 0)))) for k in ("red", "green", "blue"))
+    return "#%02X%02X%02X" % (r, g, b)
+
+
+def _hoja_elegida(hojas):
+    for h in hojas:
+        if bom_colores._HOJA.search(h["properties"]["title"]):
+            return h
+    return hojas[0]
+
+
+def leer_filas_crudas(file_id):
+    """-> (titulo_hoja, filas de [(texto, '#RRGGBB'|None)] con las filas vacías incluidas, titulo_archivo). SOLO LECTURA."""
+    r = _api("GET", f"{SHEETS}/{file_id}", {"includeGridData": "true", "fields": "properties.title,sheets(properties(title,hidden),data(startRow,rowData(values(formattedValue,effectiveFormat(backgroundColor)))))"})
+    visibles = [h for h in r.get("sheets", []) if not h["properties"].get("hidden")] or r.get("sheets", [])
+    if not visibles:
+        raise ValueError("el archivo de Google no tiene hojas")
+    h = _hoja_elegida(visibles)
+    filas = []
+    for bloque in h.get("data", []):
+        for rd in bloque.get("rowData", [])[:MAX_FILAS_HOJA]:
+            filas.append([(c.get("formattedValue", "") or "", _hex(c.get("effectiveFormat", {}).get("backgroundColor"))) for c in rd.get("values", [])])
+    return h["properties"]["title"], filas, r.get("properties", {}).get("title", "")
+
+
+def analizar(file_id):
+    hoja, filas, _ = leer_filas_crudas(file_id)
+    return bom_colores.analizar_filas(hoja, filas)
+
+
+def leer_filas(file_id, maximo=400):
+    hoja, filas, titulo = leer_filas_crudas(file_id)
+    r = bom_colores.estructurar(hoja, filas, maximo)
+    r["archivo"] = titulo
+    return r
+
+
+def permisos(file_id):
+    """Qué puede hacer la cuenta de servicio con ese archivo: {nombre, tipo, lectura: True, edicion: bool}. SOLO LECTURA (no cambia nada)."""
+    r = _api("GET", f"{DRIVE}/files/{file_id}", {"fields": "id,name,mimeType,capabilities(canEdit,canReadRevisions)", "supportsAllDrives": "true"})
+    return {"nombre": r.get("name", ""), "tipo": r.get("mimeType", ""), "lectura": True, "edicion": bool(r.get("capabilities", {}).get("canEdit"))}
+
+
+def estado():
+    """Para la pantalla de diagnóstico: sin secretos."""
+    try:
+        d = _credenciales()
+    except NoConfigurado as e:
+        return {"configurado": False, "motivo": str(e), "escritura": False}
+    return {"configurado": True, "cuenta": d["client_email"], "escritura": settings.google_escribir}
+
+
+def probar():
+    """Chequeo de la conexión (lista las unidades compartidas que ve la cuenta). Nada se modifica."""
+    _token()
+    r = _api("GET", DRIVE + "/drives", {"pageSize": 100, "fields": "drives(id,name)"})
+    return {"unidades_compartidas": [d["name"] for d in r.get("drives", [])]}
+
+
+# ------------------------------------------------------------------ edición (solo tras aprobación humana)
+def _col_letra(i):
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def aplicar_cambios_codigos(file_id, cambios):
+    """cambios = [{fila, codigo_actual, codigo_nuevo}] sobre la columna «Código Magnus» de la hoja de la lista.
+    Verifica TODO antes de escribir: si una celda ya no dice «codigo_actual», no se toca nada. Devuelve lo escrito (con el valor anterior)."""
+    if not escritura_habilitada():
+        raise NoConfigurado("la edición de Google está apagada (GOOGLE_ESCRIBIR=1 en .env y credenciales válidas)")
+    r = leer_filas(file_id, 2000)
+    col = r.get("col_codigo")
+    if col is None:
+        raise ValueError("no se reconoció la columna del código en la planilla; no se modifica nada")
+    hoja = r["hoja"].replace("'", "''")
+    rangos = [f"'{hoja}'!{_col_letra(col)}{int(c['fila'])}" for c in cambios]
+    actual = _api("GET", f"{SHEETS}/{file_id}/values:batchGet", {"ranges": rangos, "majorDimension": "ROWS"})
+    for c, vr in zip(cambios, actual.get("valueRanges", [])):
+        valor = (vr.get("values") or [[""]])[0][0] if vr.get("values") else ""
+        if str(valor).strip().upper() != str(c["codigo_actual"]).strip().upper():
+            raise ConflictoEdicion(f"la fila {c['fila']} ahora dice «{valor}» y no «{c['codigo_actual']}»: alguien la cambió. No se modificó nada.")
+    _api("POST", f"{SHEETS}/{file_id}/values:batchUpdate",
+         cuerpo={"valueInputOption": "RAW", "data": [{"range": rg, "values": [[str(c["codigo_nuevo"]).strip()]]} for rg, c in zip(rangos, cambios)]})
+    return [{"celda": rg.split("!")[1], "antes": c["codigo_actual"], "despues": c["codigo_nuevo"]} for rg, c in zip(rangos, cambios)]

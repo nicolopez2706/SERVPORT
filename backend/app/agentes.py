@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from . import bom_colores, codificacion, ldm, magnus, magnus_api, services
+from . import codificacion, google_drive, ldm, magnus, magnus_api, services
 from .config import settings
 from .db import connect
 from .permissions import SERVICE_ROLE, PermissionDenied, require
@@ -145,8 +145,8 @@ def lista(u, codigo):
     f = ldm.escanear_producto(fam, nombre, carpeta)
     if f["estado"] != "leida":
         return {"carpeta": nombre, "estado_lista": f["estado"], "detalle": f["detalle"], "filas": []}
-    r = bom_colores.leer_filas(f["archivo"], MAX_FILAS)
-    return {"carpeta": nombre, "estado_lista": "leida", "archivo": f["archivo"].split("\\")[-1].split("/")[-1], "hoja": r["hoja"],
+    r = ldm.leer_filas_de(f, MAX_FILAS)
+    return {"carpeta": nombre, "estado_lista": "leida", "archivo": r.get("archivo") or f["archivo"].split("\\")[-1].split("/")[-1], "hoja": r["hoja"],
             "encabezado": r["encabezado"], "filas": r["filas"], "recortado": r["recortado"]}
 
 
@@ -195,8 +195,8 @@ def lista_interna(codigo):
     f = ldm.escanear_producto(fam, nombre, carpeta)
     if f["estado"] != "leida":
         return {"carpeta": nombre, "estado_lista": f["estado"], "detalle": f["detalle"], "filas": []}
-    r = bom_colores.leer_filas(f["archivo"], MAX_FILAS)
-    return {"carpeta": nombre, "estado_lista": "leida", "archivo": f["archivo"].split("\\")[-1].split("/")[-1], "filas": r["filas"], "recortado": r["recortado"]}
+    r = ldm.leer_filas_de(f, MAX_FILAS)
+    return {"carpeta": nombre, "estado_lista": "leida", "archivo": r.get("archivo") or f["archivo"].split("\\")[-1].split("/")[-1], "filas": r["filas"], "recortado": r["recortado"]}
 
 
 def magnus_buscar(u, texto="", codigo=""):
@@ -363,6 +363,23 @@ def listar_propuestas(u, estado=None):
     return {"propuestas": [p for p in out if not estado or p["estado"] == estado], "magnus_api": magnus_api.estado()}
 
 
+def _aplicar_correccion_google(datos, u, pid, con):
+    """Solo si la lista vigente del producto vive en Google Sheets y la edición está habilitada. Si la lista es un archivo local en Z:, NO se toca (Z: es de solo lectura)."""
+    try:
+        (fam, nombre, carpeta), _ = _producto_unico(datos["codigo_producto"])
+        f = ldm.escanear_producto(fam, nombre, carpeta)
+        fid = f.get("google_id")
+        if not fid:
+            return "aprobada", "Aprobada. La lista vigente no está en Google Sheets (es un archivo de Z:, que el portal no modifica): aplicarla a mano."
+        hecho = google_drive.aplicar_cambios_codigos(fid, datos["cambios"])
+        services.audit(con, u["email"], "Editó lista en Google Sheets", f"agprop#{pid}", json.dumps(hecho, ensure_ascii=False)[:900])
+        return "aplicada", f"Corregidas {len(hecho)} celdas en Google Sheets (se guardó el valor anterior en la auditoría; Drive también guarda el historial de versiones)."
+    except google_drive.ConflictoEdicion as e:
+        return "aprobada", f"Aprobada pero NO aplicada: {e}"
+    except Exception as e:
+        return "fallida", f"No se pudo editar en Google ({type(e).__name__}: {str(e)[:120]}). Aplicarla a mano."
+
+
 def decidir_propuesta(u, pid, aprobar, nota=""):
     """Una PERSONA aprueba o rechaza. Aprobar un alta intenta la API de Magnus solo si está habilitada; si no, queda «aprobada» para hacerla a mano.
     Aprobar una corrección de lista NO modifica la planilla: deja el detalle para que lo aplique una persona (o un paso posterior con su propio control)."""
@@ -375,6 +392,8 @@ def decidir_propuesta(u, pid, aprobar, nota=""):
         if r["estado"] != "pendiente":
             raise ValueError(f"Esa propuesta ya está {r['estado']}.")
         estado, resultado = ("rechazada", "") if not aprobar else ("aprobada", "Aprobada. Aplicarla a mano.")
+        if aprobar and r["tipo"] == "corregir_ldm" and google_drive.escritura_habilitada():
+            estado, resultado = _aplicar_correccion_google(json.loads(r["datos"]), u, pid, con)
         if aprobar and r["tipo"] == "alta_magnus" and magnus_api.escritura_habilitada():
             try:
                 magnus_api.alta_articulo(json.loads(r["datos"]))
