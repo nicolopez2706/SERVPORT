@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, pase_azul, services
+from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, engine, events, magnus, pase_azul, services
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -60,6 +60,7 @@ ROUTES = [
     ("POST", r"/api/me/password", lambda u, m, q, b: services.change_password(u, b.get("current", ""), b.get("new", ""))),
     ("GET", r"/api/health", _health),
     ("POST", r"/api/events/test", lambda u, m, q, b: (require(u, "admin"), events.send_test(u["email"]))[1]),
+    ("POST", r"/api/assistant/agentes", lambda u, m, q, b: agentes.consultar(u, b)),
     ("POST", r"/api/assistant", lambda u, m, q, b: assistant.handle(u, b)),
     ("GET", r"/api/people", lambda u, m, q, b: services.people(u)),
     ("GET", r"/api/codes", lambda u, m, q, b: services.catalog_list(u, q.get("q", ""))),
@@ -98,6 +99,18 @@ ROUTES = [
     ("DELETE", r"/api/users/([^/]+)", lambda u, m, q, b: services.delete_user(u, m[0])),
     ("PATCH", r"/api/users/([^/]+)", lambda u, m, q, b: services.set_role(u, m[0], b.get("role"), b.get("active")) or {"ok": True}),
     # ---------------- Cronos: grupos, proyectos, tareas y tiempos
+    ("GET", r"/api/agente/producto", lambda u, m, q, b: agentes.producto(u, q.get("codigo", ""))),
+    ("GET", r"/api/agente/lista", lambda u, m, q, b: agentes.lista(u, q.get("codigo", ""))),
+    ("GET", r"/api/agente/lista/comparar", lambda u, m, q, b: agentes.comparar_lista(u, q.get("codigo", ""))),
+    ("GET", r"/api/agente/magnus", lambda u, m, q, b: agentes.magnus_buscar(u, q.get("texto", ""), q.get("codigo", ""))),
+    ("GET", r"/api/agente/codigo/familias", lambda u, m, q, b: agentes.codigo_familias(u)),
+    ("GET", r"/api/agente/codigo/leer", lambda u, m, q, b: agentes.codigo_leer(u, q.get("codigo", ""))),
+    ("POST", r"/api/agente/codigo/armar", lambda u, m, q, b: agentes.codigo_armar(u, b.get("familia"), b.get("valores"))),
+    ("GET", r"/api/agente/doc/escanear", lambda u, m, q, b: agentes.doc_escanear(u, q.get("familia", ""), q.get("limite") or 200)),
+    ("POST", r"/api/agente/propuestas", lambda u, m, q, b: agentes.crear_propuesta(u, b.get("tipo"), b.get("datos"), b.get("clave"))),
+    ("GET", r"/api/propuestas-agentes", lambda u, m, q, b: agentes.listar_propuestas(u, q.get("estado") or None)),
+    ("POST", r"/api/propuestas-agentes/(\d+)/aprobar", lambda u, m, q, b: agentes.decidir_propuesta(u, int(m[0]), True, b.get("nota", ""))),
+    ("POST", r"/api/propuestas-agentes/(\d+)/rechazar", lambda u, m, q, b: agentes.decidir_propuesta(u, int(m[0]), False, b.get("nota", ""))),
     ("GET", r"/api/pase-azul", lambda u, m, q, b: pase_azul.listar(u, q.get("estado") or None)),
     ("POST", r"/api/pase-azul/evaluar", lambda u, m, q, b: pase_azul.evaluar(u, b.get("simular") in (True, "1", "si", "true"), b.get("origen") or None)),
     ("GET", r"/api/pase-azul/(\d+)", lambda u, m, q, b: pase_azul.ver(u, int(m[0]))),

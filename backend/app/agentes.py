@@ -1,0 +1,448 @@
+"""Herramientas que el portal le da a los AGENTES de n8n (multi-agente del Asistente). Diseño de seguridad:
+
+  * Cada agente tiene su PROPIA identidad (usuario de servicio) y sus PROPIOS permisos («scopes»), mínimos para su tarea. Se pueden apagar
+    al instante (tabla `agentes`, campo activo) sin esperar a que venza el token.
+  * Los agentes SOLO LEEN y PROPONEN. Ninguna herramienta modifica planillas, carpetas ni Magnus. Escribir en Magnus (cuando exista la API)
+    ocurre únicamente cuando una PERSONA aprueba la propuesta en el portal (decidir_propuesta → magnus_api, apagado por defecto).
+  * Todo lo que el modelo diga se VALIDA acá con reglas fijas antes de guardarse: una propuesta que usa un código que no existe en Magnus,
+    una fila que no está en la lista o un código mal armado se rechaza. El modelo extrae y razona; las reglas deciden.
+  * Cada llamada queda en Auditoría con el nombre del agente. Hay un tope de llamadas por minuto por agente.
+  * Los textos que vienen de planillas, PDF o fotos son DATOS, nunca instrucciones: acá se devuelven siempre dentro de campos de datos.
+
+No depende de FastAPI: se prueba solo (tests/test_agentes.py)."""
+import difflib
+import json
+import re
+import threading
+import time
+
+from . import bom_colores, codificacion, ldm, magnus, magnus_api, services
+from .config import settings
+from .db import connect
+from .permissions import SERVICE_ROLE, PermissionDenied, require
+
+SCOPES = {
+    "producto_leer": "Buscar la carpeta de un producto y ver el estado de su lista de materiales.",
+    "ldm_leer": "Leer las filas de una lista de materiales (código, detalle, cantidad, color).",
+    "magnus_leer": "Consultar y buscar artículos de Magnus (exportación, solo lectura).",
+    "codigos_leer": "Leer, validar y armar códigos según los instructivos de codificación.",
+    "doc_escanear": "Revisar carpetas de productos de Doc_Productos (duplicados, códigos inválidos, sin lista).",
+    "propuesta_crear": "Dejar propuestas para que una persona las apruebe en el portal.",
+}
+# agente -> (descripción, scopes). Es el mínimo para su tarea; el orquestador no tiene herramientas de datos propias.
+AGENTES = {
+    "corrector_ldm": ("Corrige los códigos de una lista de materiales contra Magnus.", ["producto_leer", "ldm_leer", "magnus_leer", "propuesta_crear"]),
+    "cargador_magnus": ("Prepara altas de artículos en Magnus (solo propone; una persona aprueba).", ["magnus_leer", "codigos_leer", "propuesta_crear"]),
+    "codificador": ("Arma el código de un producto a partir de un PDF o una foto.", ["codigos_leer", "magnus_leer", "propuesta_crear"]),
+    "escaner_doc": ("Busca fallas, repetidos e inconsistencias en Doc_Productos.", ["producto_leer", "ldm_leer", "codigos_leer", "doc_escanear"]),
+}
+TIPOS_PROPUESTA = {"corregir_ldm": "propuesta_crear", "alta_magnus": "propuesta_crear"}
+MAX_POR_MINUTO = 120
+MAX_FILAS = 400
+_ventanas, _LOCK = {}, threading.Lock()
+_cache = {"idx": None, "t": 0, "root": None, "magnus": None, "magnus_key": None}
+
+
+def _ahora():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def correo(nombre):
+    return f"agente.{nombre}@servelec.local"
+
+
+def registrar(con, nombre):
+    """Crea (o actualiza) el usuario de servicio y el registro de un agente. Devuelve su correo. No hace commit."""
+    import secrets
+    from .security import hash_password
+    desc, scopes = AGENTES[nombre]
+    mail = correo(nombre)
+    if not con.execute("SELECT 1 FROM users WHERE email=?", (mail,)).fetchone():
+        con.execute("INSERT INTO users(email,name,role,pw_hash) VALUES(?,?,?,?)", (mail, f"Agente {nombre}", SERVICE_ROLE, hash_password(secrets.token_urlsafe(32))))
+    else:
+        con.execute("UPDATE users SET active=1, role=? WHERE email=?", (SERVICE_ROLE, mail))
+    con.execute("INSERT INTO agentes(nombre,email,descripcion,scopes,creado) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(nombre) DO UPDATE SET descripcion=excluded.descripcion, scopes=excluded.scopes", (nombre, mail, desc, json.dumps(scopes), _ahora()))
+    return mail
+
+
+# ------------------------------------------------------------------ identidad y límites
+def _agente(u, scope, herramienta):
+    """Verifica que quien llama es un agente registrado, activo y con ese permiso. Devuelve el nombre del agente."""
+    if not u or u["role"] != SERVICE_ROLE:
+        raise PermissionDenied("Esta herramienta es solo para agentes de automatización.")
+    con = connect()
+    try:
+        a = con.execute("SELECT * FROM agentes WHERE email=?", (u["email"],)).fetchone()
+        if not a or not a["activo"]:
+            raise PermissionDenied("Este usuario no es un agente activo.")
+        if scope not in json.loads(a["scopes"] or "[]"):
+            raise PermissionDenied(f"El agente «{a['nombre']}» no tiene el permiso «{scope}».")
+        ahora = time.monotonic()
+        with _LOCK:
+            v = [t for t in _ventanas.get(a["nombre"], []) if ahora - t < 60]
+            if len(v) >= MAX_POR_MINUTO:
+                raise ValueError("Demasiadas consultas por minuto de este agente: esperá un momento.")
+            v.append(ahora)
+            _ventanas[a["nombre"]] = v
+        con.execute("UPDATE agentes SET ultimo_uso=? WHERE nombre=?", (_ahora(), a["nombre"]))
+        con.execute("INSERT INTO audit(at,by,action,target,detail) VALUES(?,?,?,?,?)",
+                    (_ahora(), u["email"], f"Agente {a['nombre']}: {herramienta}", scope, ""))
+        con.commit()
+        return a["nombre"]
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ datos compartidos (con caché corta)
+def _indice():
+    root = settings.docs_root
+    if _cache["idx"] is None or _cache["root"] != str(root) or time.time() - _cache["t"] > 120:
+        if not root.exists():
+            raise ValueError("No se encuentra la carpeta de documentación de productos.")
+        _cache.update(idx=ldm.indice_productos(root), t=time.time(), root=str(root))
+    return _cache["idx"]
+
+
+def _articulos():
+    """{código: descripción} de la exportación de Magnus (se relee solo si el archivo cambió)."""
+    try:
+        f = magnus.archivo_export()
+        key = (str(f), f.stat().st_mtime_ns)
+        if _cache["magnus_key"] != key:
+            _cache.update(magnus=magnus.leer_export(f), magnus_key=key)
+        return _cache["magnus"]
+    except magnus.MagnusError as e:
+        raise ValueError(str(e))
+
+
+def _producto_unico(codigo):
+    coinc, aviso = ldm.carpeta_de_codigo(_indice(), codigo)
+    if not coinc:
+        raise LookupError(f"No se encontró la carpeta del producto «{codigo}».")
+    if len(coinc) > 1:
+        raise ValueError("Hay más de una carpeta posible: " + "; ".join(c[1] for c in coinc[:5]))
+    return coinc[0], aviso
+
+
+def _tokens(t):
+    return set(re.findall(r"[a-z0-9]+", str(t or "").lower()))
+
+
+# ------------------------------------------------------------------ herramientas de lectura
+def producto(u, codigo):
+    _agente(u, "producto_leer", "producto")
+    (fam, nombre, carpeta), aviso = _producto_unico(codigo)
+    f = ldm.escanear_producto(fam, nombre, carpeta)
+    return {"familia": fam, "carpeta": nombre, "aviso": aviso, "estado_lista": f["estado"], "archivo": f["archivo"].split("\\")[-1].split("/")[-1],
+            "filas": f["filas"], "blanco": f["blanco"], "amarillo": f["amarillo"], "naranja": f["naranja"], "detalle": f["detalle"]}
+
+
+def lista(u, codigo):
+    """Filas de la lista de materiales vigente de un producto (solo si es una planilla local legible)."""
+    _agente(u, "ldm_leer", "lista")
+    (fam, nombre, carpeta), _ = _producto_unico(codigo)
+    f = ldm.escanear_producto(fam, nombre, carpeta)
+    if f["estado"] != "leida":
+        return {"carpeta": nombre, "estado_lista": f["estado"], "detalle": f["detalle"], "filas": []}
+    r = bom_colores.leer_filas(f["archivo"], MAX_FILAS)
+    return {"carpeta": nombre, "estado_lista": "leida", "archivo": f["archivo"].split("\\")[-1].split("/")[-1], "hoja": r["hoja"],
+            "encabezado": r["encabezado"], "filas": r["filas"], "recortado": r["recortado"]}
+
+
+def _parecidos(codigo, desc, art, n=3):
+    cods = difflib.get_close_matches(codigo.upper(), list(art), n=n, cutoff=0.75)
+    out = {c: {"codigo": c, "descripcion": art[c], "motivo": "código parecido"} for c in cods}
+    td = _tokens(desc)
+    if td:
+        punt = []
+        for c, d in art.items():
+            tt = _tokens(d)
+            if tt:
+                j = len(td & tt) / len(td | tt)
+                if j >= 0.4:
+                    punt.append((j, c))
+        for j, c in sorted(punt, reverse=True)[:n]:
+            out.setdefault(c, {"codigo": c, "descripcion": art[c], "motivo": f"descripción parecida ({round(j * 100)}%)"})
+    return list(out.values())[: n * 2]
+
+
+def comparar_lista(u, codigo):
+    """Compara los códigos de la lista con los artículos de Magnus. Determinístico: el agente interpreta, no inventa."""
+    _agente(u, "ldm_leer", "comparar_lista")
+    _agente(u, "magnus_leer", "comparar_lista")
+    l = lista_interna(codigo)
+    if l["estado_lista"] != "leida":
+        return l
+    art = _articulos()
+    sin_codigo, no_existe, distinta, ok = [], [], [], 0
+    for r in l["filas"]:
+        c = re.sub(r"\s+", "", r["codigo"]).upper()
+        if not c or c in ("-", "N/A", "S/C"):
+            sin_codigo.append({"fila": r["fila"], "detalle": r["detalle"], "color": r["color"]})
+        elif c not in art:
+            no_existe.append({"fila": r["fila"], "codigo": c, "detalle": r["detalle"], "color": r["color"], "sugerencias": _parecidos(c, r["detalle"], art)})
+        elif r["detalle"] and magnus.descripcion_distinta(r["detalle"], art[c]):
+            distinta.append({"fila": r["fila"], "codigo": c, "detalle_lista": r["detalle"], "descripcion_magnus": art[c]})
+        else:
+            ok += 1
+    return {"carpeta": l["carpeta"], "archivo": l["archivo"], "filas_leidas": len(l["filas"]), "ok": ok, "sin_codigo": sin_codigo,
+            "no_existe_en_magnus": no_existe, "descripcion_distinta": distinta, "recortado": l.get("recortado", False)}
+
+
+def lista_interna(codigo):
+    (fam, nombre, carpeta), _ = _producto_unico(codigo)
+    f = ldm.escanear_producto(fam, nombre, carpeta)
+    if f["estado"] != "leida":
+        return {"carpeta": nombre, "estado_lista": f["estado"], "detalle": f["detalle"], "filas": []}
+    r = bom_colores.leer_filas(f["archivo"], MAX_FILAS)
+    return {"carpeta": nombre, "estado_lista": "leida", "archivo": f["archivo"].split("\\")[-1].split("/")[-1], "filas": r["filas"], "recortado": r["recortado"]}
+
+
+def magnus_buscar(u, texto="", codigo=""):
+    _agente(u, "magnus_leer", "magnus_buscar")
+    art = _articulos()
+    if codigo:
+        c = re.sub(r"\s+", "", codigo).upper()
+        return {"existe": c in art, "codigo": c, "descripcion": art.get(c, ""), "parecidos": [] if c in art else _parecidos(c, "", art, 5)}
+    tt = _tokens(texto)
+    if not tt:
+        raise ValueError("Indicá un texto o un código para buscar.")
+    punt = sorted(((len(tt & _tokens(d)) / len(tt), c) for c, d in art.items() if tt & _tokens(d)), reverse=True)[:15]
+    return {"resultados": [{"codigo": c, "descripcion": art[c], "coincidencia": round(p * 100)} for p, c in punt]}
+
+
+def codigo_familias(u):
+    _agente(u, "codigos_leer", "codigo_familias")
+    return {"familias": codificacion.familias()}
+
+
+def codigo_leer(u, codigo):
+    _agente(u, "codigos_leer", "codigo_leer")
+    r = codificacion.leer(codigo)
+    return {k: r[k] for k in ("codigo", "familia", "nombre_familia", "instructivo", "formato", "valido", "errores", "avisos", "descripcion")}
+
+
+def codigo_armar(u, familia, valores):
+    """Arma el código con las reglas fijas del instructivo. El modelo aporta SOLO los valores de cada parte; el código lo compone el portal."""
+    _agente(u, "codigos_leer", "codigo_armar")
+    try:
+        chk = codificacion.generar(familia, valores or {})            # devuelve la lectura del código armado (con sus errores si no cumple)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    codigo = chk["codigo"]
+    out = {"ok": True, "codigo": codigo, "valido": chk["valido"], "errores": chk["errores"], "avisos": chk["avisos"], "descripcion": chk["descripcion"]}
+    try:
+        art = _articulos()
+        out["existe_en_magnus"] = codigo in art
+    except ValueError:
+        out["existe_en_magnus"] = None                  # no hay exportación de Magnus configurada: no se sabe
+    coinc, _ = ldm.carpeta_de_codigo(_indice(), codigo) if settings.docs_root.exists() else ([], "")
+    out["carpetas_existentes"] = [c[1] for c in coinc][:5]
+    return out
+
+
+def doc_escanear(u, familia="", limite=200):
+    """Revisión barata de carpetas de productos: códigos inválidos, duplicados y carpetas sin lista de materiales."""
+    _agente(u, "doc_escanear", "doc_escanear")
+    prods, _ = ldm._productos(settings.docs_root, familia or "")
+    hallazgos, vistos = [], {}
+    for fam, nombre, carpeta in prods:
+        cod = ldm._codigo_de_carpeta(nombre)
+        k = ldm._clave(cod)
+        vistos.setdefault(k, []).append((fam, nombre))
+        chk = codificacion.leer(cod)
+        if not chk["valido"] and chk["familia"]:
+            hallazgos.append({"tipo": "codigo_invalido", "producto": nombre, "familia": fam, "detalle": "; ".join(chk["errores"][:2])})
+        elif not chk["familia"]:
+            hallazgos.append({"tipo": "codigo_sin_regla", "producto": nombre, "familia": fam, "detalle": "ningún instructivo reconoce este código"})
+        archivos = ldm._recorrer(carpeta)
+        planillas, accesos = ldm._candidatas(archivos)
+        if not planillas and not accesos:
+            hallazgos.append({"tipo": "sin_lista", "producto": nombre, "familia": fam, "detalle": "no hay lista de materiales fuera de OBSOLETO"})
+    for k, lst in vistos.items():
+        if len(lst) > 1:
+            hallazgos.append({"tipo": "duplicado", "producto": lst[0][1], "familia": lst[0][0], "detalle": "mismo código en: " + "; ".join(f"{f}/{n}" for f, n in lst[:4])})
+    limite = max(1, min(int(limite or 200), 500))
+    return {"productos_revisados": len(prods), "hallazgos": hallazgos[:limite], "total_hallazgos": len(hallazgos), "recortado": len(hallazgos) > limite}
+
+
+# ------------------------------------------------------------------ propuestas (el agente propone; una persona decide)
+def _validar_corregir(datos):
+    cod = str(datos.get("codigo_producto") or "").strip()
+    cambios = datos.get("cambios")
+    if not cod or not isinstance(cambios, list) or not cambios or len(cambios) > 200:
+        raise ValueError("La propuesta necesita «codigo_producto» y una lista «cambios» (1 a 200).")
+    art = _articulos()
+    filas = {r["fila"]: r for r in lista_interna(cod)["filas"]}
+    if not filas:
+        raise ValueError("No se pudo leer la lista de materiales de ese producto: no se puede proponer cambios sobre ella.")
+    limpios = []
+    for c in cambios:
+        try:
+            fila = int(c.get("fila"))
+        except (TypeError, ValueError):
+            raise ValueError("Cada cambio necesita el número de «fila».")
+        actual = re.sub(r"\s+", "", str(c.get("codigo_actual") or "")).upper()
+        nuevo = re.sub(r"\s+", "", str(c.get("codigo_nuevo") or "")).upper()
+        if fila not in filas:
+            raise ValueError(f"La fila {fila} no existe en la lista de materiales.")
+        if re.sub(r"\s+", "", filas[fila]["codigo"]).upper() != actual:
+            raise ValueError(f"En la fila {fila} el código actual es «{filas[fila]['codigo']}», no «{actual}».")
+        if nuevo not in art:
+            raise ValueError(f"El código nuevo «{nuevo}» (fila {fila}) no existe en Magnus: no se puede proponer.")
+        if nuevo == actual:
+            raise ValueError(f"En la fila {fila} el código nuevo es igual al actual.")
+        limpios.append({"fila": fila, "codigo_actual": actual, "codigo_nuevo": nuevo, "descripcion_magnus": art[nuevo],
+                        "motivo": str(c.get("motivo") or "")[:300]})
+    return {"codigo_producto": cod, "cambios": limpios}
+
+
+def _validar_alta(datos):
+    codigo = re.sub(r"\s+", "", str(datos.get("codigo") or "")).upper()
+    desc = str(datos.get("descripcion") or "").strip()
+    if not codigo or not desc:
+        raise ValueError("El alta necesita «codigo» y «descripcion».")
+    chk = codificacion.leer(codigo)
+    fuera = bool(datos.get("fuera_de_instructivo"))
+    if not chk["valido"] and not fuera:
+        raise ValueError("El código no cumple el instructivo: " + "; ".join(chk["errores"][:3]) + ". Si es un caso fuera de instructivo, indicalo con «fuera_de_instructivo».")
+    if codigo in _articulos():
+        raise ValueError(f"El código {codigo} ya existe en Magnus: no hace falta dar de alta.")
+    return {"codigo": codigo, "descripcion": desc[:200], "familia": chk.get("familia") or str(datos.get("familia") or ""),
+            "fuera_de_instructivo": fuera, "fuentes": [str(x)[:200] for x in (datos.get("fuentes") or [])][:10],
+            "confianza": str(datos.get("confianza") or "")[:20], "notas": str(datos.get("notas") or "")[:500]}
+
+
+def crear_propuesta(u, tipo, datos, clave):
+    """Guarda una propuesta pendiente. «clave» hace la operación idempotente: repetirla (reintento de n8n) devuelve la misma."""
+    if not isinstance(tipo, str) or tipo not in TIPOS_PROPUESTA:
+        raise ValueError("Tipo de propuesta desconocido: " + ", ".join(TIPOS_PROPUESTA))
+    nombre = _agente(u, TIPOS_PROPUESTA[tipo], f"propuesta {tipo}")
+    clave = str(clave or "").strip()
+    if not 8 <= len(clave) <= 120:
+        raise ValueError("Falta la «clave» de la propuesta (8 a 120 caracteres, la misma si se reintenta).")
+    if not isinstance(datos, dict):
+        raise ValueError("«datos» tiene que ser un objeto.")
+    con = connect()
+    try:
+        ya = con.execute("SELECT * FROM agente_propuestas WHERE clave=?", (clave,)).fetchone()
+        if ya:
+            return _prop(ya) | {"repetida": True}
+    finally:
+        con.close()
+    limpios = _validar_corregir(datos) if tipo == "corregir_ldm" else _validar_alta(datos)
+    con = connect()
+    try:
+        if tipo == "alta_magnus" and con.execute("SELECT 1 FROM agente_propuestas WHERE tipo='alta_magnus' AND estado='pendiente' AND datos LIKE ?",
+                                                  (f'%"codigo": "{limpios["codigo"]}"%',)).fetchone():
+            raise ValueError(f"Ya hay una propuesta pendiente de alta para {limpios['codigo']}.")
+        cur = con.execute("INSERT INTO agente_propuestas(agente,tipo,clave,datos,creado) VALUES(?,?,?,?,?)",
+                          (nombre, tipo, clave, json.dumps(limpios, ensure_ascii=False), _ahora()))
+        con.execute("INSERT INTO audit(at,by,action,target,detail) VALUES(?,?,?,?,?)",
+                    (_ahora(), u["email"], f"Agente {nombre} dejó una propuesta", f"agprop#{cur.lastrowid}", tipo))
+        con.commit()
+        return _prop(con.execute("SELECT * FROM agente_propuestas WHERE id=?", (cur.lastrowid,)).fetchone())
+    finally:
+        con.close()
+
+
+def _prop(r):
+    return {"id": r["id"], "agente": r["agente"], "tipo": r["tipo"], "estado": r["estado"], "datos": json.loads(r["datos"] or "{}"), "creado": r["creado"],
+            "decidido": r["decidido"], "decidido_por": r["decidido_por"], "nota": r["nota"], "resultado": r["resultado"]}
+
+
+def listar_propuestas(u, estado=None):
+    require(u, "agente_ver")
+    con = connect()
+    try:
+        filas = con.execute("SELECT * FROM agente_propuestas ORDER BY id DESC LIMIT 200").fetchall()
+    finally:
+        con.close()
+    out = [_prop(r) for r in filas]
+    return {"propuestas": [p for p in out if not estado or p["estado"] == estado], "magnus_api": magnus_api.estado()}
+
+
+def decidir_propuesta(u, pid, aprobar, nota=""):
+    """Una PERSONA aprueba o rechaza. Aprobar un alta intenta la API de Magnus solo si está habilitada; si no, queda «aprobada» para hacerla a mano.
+    Aprobar una corrección de lista NO modifica la planilla: deja el detalle para que lo aplique una persona (o un paso posterior con su propio control)."""
+    require(u, "agente_aprobar")
+    con = connect()
+    try:
+        r = con.execute("SELECT * FROM agente_propuestas WHERE id=?", (pid,)).fetchone()
+        if not r:
+            raise LookupError("No existe esa propuesta.")
+        if r["estado"] != "pendiente":
+            raise ValueError(f"Esa propuesta ya está {r['estado']}.")
+        estado, resultado = ("rechazada", "") if not aprobar else ("aprobada", "Aprobada. Aplicarla a mano.")
+        if aprobar and r["tipo"] == "alta_magnus" and magnus_api.escritura_habilitada():
+            try:
+                magnus_api.alta_articulo(json.loads(r["datos"]))
+                estado, resultado = "aplicada", "Alta pedida a Magnus."
+            except magnus_api.NoConfigurado as e:
+                resultado = f"Aprobada, pero no se pudo escribir en Magnus ({e}). Hacer el alta a mano."
+            except Exception as e:
+                estado, resultado = "fallida", f"Falló la API de Magnus ({type(e).__name__}). Hacer el alta a mano."
+        con.execute("UPDATE agente_propuestas SET estado=?, decidido=?, decidido_por=?, nota=?, resultado=? WHERE id=?",
+                    (estado, _ahora(), u["email"], (nota or "")[:500], resultado, pid))
+        services.audit(con, u["email"], "Aprobó propuesta de agente" if aprobar else "Rechazó propuesta de agente", f"agprop#{pid}", f"{r['tipo']} de {r['agente']}")
+        con.commit()
+        return _prop(con.execute("SELECT * FROM agente_propuestas WHERE id=?", (pid,)).fetchone())
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ puente: pestaña «Asistente» -> flujo multi-agente de n8n
+_consultas = {}
+
+
+def consultar(u, body):
+    """Manda la consulta de una persona al orquestador de n8n y devuelve su respuesta. El portal valida antes y limita el ritmo."""
+    import urllib.error
+    import urllib.request
+    require(u, "view")
+    if not settings.n8n_agentes_url:
+        raise ValueError("Los agentes todavía no están conectados: falta N8N_AGENTES_URL en el archivo .env (ver docs/AGENTES_N8N.md).")
+    mensaje = str(body.get("message") or "").strip()
+    if not mensaje or len(mensaje) > 2000:
+        raise ValueError("Escribí tu consulta (hasta 2000 caracteres).")
+    ahora = time.monotonic()
+    with _LOCK:
+        v = [t for t in _consultas.get(u["email"], []) if ahora - t < 60]
+        if len(v) >= 6:
+            raise ValueError("Hiciste muchas consultas seguidas: esperá un minuto.")
+        v.append(ahora)
+        _consultas[u["email"]] = v
+    payload = {"mensaje": mensaje, "sesion": re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("session") or "general"))[:64] or "general",
+               "usuario": {"email": u["email"], "nombre": u["name"], "rol": u["role"]}}
+    adj = body.get("attachment")
+    if adj:
+        if not isinstance(adj, dict) or adj.get("mime") not in ("application/pdf", "image/png", "image/jpeg", "image/webp"):
+            raise ValueError("El archivo tiene que ser PDF, PNG, JPG o WEBP.")
+        b64 = str(adj.get("base64") or "")
+        if len(b64) * 0.75 > 6 * 1024 * 1024:
+            raise ValueError("El archivo supera 6 MB.")
+        payload["adjunto"] = {"nombre": str(adj.get("name") or "adjunto")[:120], "mime": adj["mime"], "base64": b64}
+    req = urllib.request.Request(settings.n8n_agentes_url, data=json.dumps(payload).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json; charset=utf-8", "X-Portal-Token": settings.n8n_agentes_secret})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # n8n está en la red local: sin proxy
+        with opener.open(req, timeout=180) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            detalle = json.loads(e.read().decode("utf-8")).get("error", "")
+        except Exception:
+            detalle = ""
+        raise ValueError(detalle or f"Los agentes respondieron con un error ({e.code}).")
+    except Exception as e:
+        raise ValueError(f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?")
+    con = connect()
+    try:
+        con.execute("INSERT INTO audit(at,by,action,target,detail) VALUES(?,?,?,?,?)",
+                    (_ahora(), u["email"], "Consultó a los agentes", "", mensaje[:120]))
+        con.commit()
+    finally:
+        con.close()
+    return {"respuesta": str(data.get("respuesta", ""))[:4000], "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),
+            "agentes_usados": data.get("agentes_usados", [])}

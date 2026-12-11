@@ -255,6 +255,28 @@ CREATE TABLE IF NOT EXISTS pase_azul (
   nota TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS pase_azul_interno ON pase_azul(interno, id);
+CREATE TABLE IF NOT EXISTS agentes (
+  nombre TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  descripcion TEXT NOT NULL DEFAULT '',
+  scopes TEXT NOT NULL DEFAULT '[]',
+  activo INTEGER NOT NULL DEFAULT 1,
+  creado TEXT NOT NULL,
+  ultimo_uso TEXT
+);
+CREATE TABLE IF NOT EXISTS agente_propuestas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agente TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  clave TEXT NOT NULL UNIQUE,
+  datos TEXT NOT NULL DEFAULT '{}',
+  estado TEXT NOT NULL DEFAULT 'pendiente',
+  creado TEXT NOT NULL,
+  decidido TEXT,
+  decidido_por TEXT,
+  nota TEXT NOT NULL DEFAULT '',
+  resultado TEXT NOT NULL DEFAULT ''
+);
 """
 
 

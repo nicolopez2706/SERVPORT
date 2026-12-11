@@ -234,7 +234,7 @@ def _leer_ods(path):
         por_col.extend([c.get(_TB("default-cell-style-name"))] * min(n, 200))
     filas = []
     for fila in ods._rows(tabla):
-        rep_f = min(int(fila.get(ods.REP_R) or 1), 200)
+        rep_f = min(int(fila.get(ods.REP_R) or 1), 2000)
         estilo_fila = col.get(fila.get(_TB("style-name")))
         celdas, j = [], 0
         for cel in fila:
@@ -242,15 +242,15 @@ def _leer_ods(path):
                 continue
             rep = int(cel.get(ods.REP_C) or 1)
             texto = ods.cell_text(cel) if cel.tag == ods.CELL else ""
-            if not texto and not cel.get(ods.VTYPE):
-                j += rep
-                continue
-            for _ in range(min(rep, 50)):
+            vacia = not texto and not cel.get(ods.VTYPE)
+            for _ in range(min(rep, 300 if vacia else 50)):          # las vacías también ocupan lugar: las columnas tienen que seguir alineadas
                 nombre = cel.get(_TB("style-name")) or (por_col[j] if j < len(por_col) else None)
-                celdas.append((texto, col.get(nombre) or estilo_fila))
+                celdas.append(("" if vacia else texto, col.get(nombre) or estilo_fila))
                 j += 1
-        for _ in range(rep_f if celdas else 1):
-            filas.append(celdas)
+            j += max(0, rep - (300 if vacia else 50))
+        hay = any(t for t, _ in celdas)
+        for _ in range(rep_f if (hay or rep_f <= 2000) else 1):
+            filas.append(celdas if hay else [])
     return hoja, filas
 
 
@@ -270,3 +270,41 @@ def analizar(ruta):
     r = clasificar_filas(filas)
     r["hoja"], r["formato"] = hoja, ext.lstrip(".")
     return r
+
+
+# ------------------------------------------------------------------ filas con sus columnas (para los agentes)
+def _col(enc, *claves):
+    for i, t in enumerate(enc):
+        tl = t.lower()
+        if any(k in tl for k in claves):
+            return i
+    return None
+
+
+def leer_filas(ruta, maximo=400):
+    """Filas de datos de la lista: [{fila, codigo, detalle, cantidad, color, relleno}] más el encabezado detectado. SOLO LECTURA.
+    «codigo» es la columna del código de Magnus («Código Magnus», «Código»)."""
+    p = Path(ruta)
+    ext = p.suffix.lower()
+    hoja, filas = (_leer_xlsx(p) if ext in (".xlsx", ".xlsm") else _leer_xls(p) if ext == ".xls" else _leer_ods(p))
+    for i, f in enumerate(filas[:60]):
+        if _es_encabezado([t for t, _ in f if t]):
+            enc = [t for t, _ in f]
+            ccod = _col(enc, "código magnus", "codigo magnus")
+            if ccod is None:
+                ccod = _col(enc, "código", "codigo", "cód", "cod")
+            cdet = _col(enc, "detalle", "descrip", "insumo")
+            ccan = _col(enc, "cantidad", "cant.")
+            out = []
+            for n, fila in enumerate(filas[i + 1:], i + 2):
+                celdas = [(t, c) for t, c in fila if t]
+                if len(celdas) < 2 or str(celdas[0][0]).strip().lower().startswith(("total", "observ", "nota")):
+                    continue
+                g = lambda k: (fila[k][0] if k is not None and k < len(fila) else "")
+                clases = [hex_a_clase(c) for _, c in celdas]
+                out.append({"fila": n, "codigo": str(g(ccod)).strip(), "detalle": str(g(cdet)).strip(), "cantidad": str(g(ccan)).strip(),
+                            "color": max(clases, key=lambda x: SEVERIDAD[x])})
+                if len(out) >= maximo:
+                    break
+            return {"hoja": hoja, "encabezado": [t for t in enc if t], "filas": out, "recortado": len(out) >= maximo}
+    return {"hoja": hoja, "encabezado": [], "filas": [], "recortado": False, "aviso": "no se reconoció el encabezado de columnas"}

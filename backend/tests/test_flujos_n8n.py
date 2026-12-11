@@ -19,7 +19,8 @@ def test_flujo_bien_armado(ruta):
     assert len({n["id"] for n in f["nodes"]}) == len(f["nodes"]), "ids de nodo repetidos"
     for origen, salidas in f["connections"].items():
         assert origen in nombres
-        for rama in salidas["main"]:
-            for c in rama:
-                assert c["node"] in nombres
+        for tipo, ramas in salidas.items():                  # main y, en los flujos de agentes, ai_tool / ai_languageModel / ai_memory
+            for rama in ramas:
+                for c in rama:
+                    assert c["node"] in nombres
     assert f["active"] is False                      # se activan a mano en n8n, después de configurarlos

@@ -24,7 +24,7 @@ import hashlib
 import json
 import time
 
-from . import ldm
+from . import ldm, magnus_api
 from . import magnus_pedidos as M
 from . import services
 from .config import settings
@@ -193,8 +193,8 @@ def listar(u, estado=None):
     out = [_fila(r) for r in filas if r["estado"] != "reemplazado"]
     if estado:
         out = [x for x in out if x["estado"] == estado]
-    return {"propuestas": out, "plazo_dias": settings.pase_plazo_dias, "escribe_magnus": False,
-            "fuente": M.fuente_configurada()}
+    return {"propuestas": out, "plazo_dias": settings.pase_plazo_dias, "escribe_magnus": magnus_api.escritura_habilitada(),
+            "fuente": M.fuente_configurada(), "magnus_api": magnus_api.estado()}
 
 
 def ver(u, pid):
@@ -234,8 +234,17 @@ def autorizar(u, pid, nota=""):
             raise ValueError("La documentación o el pedido cambiaron desde que se armó la propuesta. Actualizá la lista (se arma una nueva) y revisá de nuevo.")
         con.execute("UPDATE pase_azul SET estado='autorizado', decidido=?, decidido_por=?, nota=? WHERE id=?",
                     (_ahora(), u["email"], (nota or "").strip()[:500], pid))
+        escritura = "Pasarlo a azul en Magnus sigue siendo manual."
+        if magnus_api.escritura_habilitada():                          # solo después de que una persona autorizó
+            try:
+                magnus_api.pasar_a_azul(r["interno"])
+                escritura = "Se pidió a Magnus el cambio a azul (se confirma cuando el pedido deje de figurar en verde)."
+            except magnus_api.NoConfigurado as e:
+                escritura = f"No se pudo escribir en Magnus ({e}); hay que pasarlo a mano."
+            except Exception as e:                                       # la autorización queda registrada igual
+                escritura = f"Falló el pedido a la API de Magnus ({type(e).__name__}); hay que pasarlo a mano."
         services.audit(con, u["email"], "Autorizó pase a azul", f"pase#{pid}",
-                       f"Pedido {r['numero'] or r['interno']} · {r['cliente']}. Pasarlo a azul en Magnus sigue siendo manual." + (f" Nota: {nota.strip()[:200]}" if nota else ""))
+                       f"Pedido {r['numero'] or r['interno']} · {r['cliente']}. {escritura}" + (f" Nota: {nota.strip()[:200]}" if nota else ""))
         con.commit()
     except Exception:
         con.rollback()

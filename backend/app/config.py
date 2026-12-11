@@ -309,6 +309,16 @@ class Settings:
         return os.getenv("PORTAL_URL", "http://127.0.0.1:8000").strip().rstrip("/")
 
     @property
+    def n8n_agentes_url(self):
+        """N8N_AGENTES_URL: dirección del webhook del flujo multi-agente de n8n (workflows/servport-agentes.json). Vacío = sin agentes."""
+        return os.getenv("N8N_AGENTES_URL", "").strip()
+
+    @property
+    def n8n_agentes_secret(self):
+        """N8N_AGENTES_SECRET: clave que el portal manda en el encabezado X-Portal-Token al webhook de agentes."""
+        return os.getenv("N8N_AGENTES_SECRET", "").strip()
+
+    @property
     def pase_plazo_dias(self):
         """PASE_AZUL_PLAZO_DIAS: plazo (en días) que se propone a Abastecimiento para codificar en Magnus lo que está en amarillo."""
         try:

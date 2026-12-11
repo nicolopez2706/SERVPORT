@@ -173,8 +173,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
-const TINT = { 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+const ICON = { 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
+const TINT = { 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -227,7 +227,7 @@ function loginView(msg) {
 /* ====================== estructura ====================== */
 const MODS = {
   docs: { label: 'Códigos y documentación', short: 'Documentación', icon: 'file', perm: 'view', home: 'pedidos', nav: [
-    ['Trabajo', [['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas']]],
+    ['Trabajo', [['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas']]],
     ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
   cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
     ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos']]],
@@ -324,14 +324,19 @@ async function chatAsk(body, shown) {
   if (shown) S.chat.push({ role: 'me', text: shown });
   S.chat.push({ role: 'bot', pending: true }); drawChat();
   const slot = S.chat.length - 1; let ok = true;
-  try { S.chat[slot] = { role: 'bot', reply: await api('POST', '/api/assistant', body) }; }
+  try {
+    if (body.__agentes) {
+      const r = await api('POST', '/api/assistant/agentes', { message: body.message, session: S.agSes, attachment: body.attachment });
+      S.chat[slot] = { role: 'bot', reply: { text: r.respuesta, bullets: (r.pendientes || []).map((x) => 'Pendiente: ' + x), links: (r.acciones || []).filter((a) => a.enlace).map((a) => ({ label: a.descripcion || 'Abrir', href: a.enlace })) } };
+    } else S.chat[slot] = { role: 'bot', reply: await api('POST', '/api/assistant', body) };
+  }
   catch (e) { ok = false; S.chat[slot] = { role: 'bot', reply: { text: e.message, error: true } }; }
   drawChat(); return ok;
 }
 V.asistente = async () => {
   if (!S.chat.length) S.chat.push({ role: 'bot', reply: await api('POST', '/api/assistant', { message: 'ayuda' }) });
   return head('asistente', 'Asistente', 'Escribí lo que necesitás con tus palabras. Te muestro qué haría y vos confirmás con un botón. El asistente no aprueba ni revierte nada: eso lo decide siempre una persona.') +
-    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><input name="message" id="chatin" placeholder="Por ejemplo: cambiar DIS206AA por DIS206BA" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form></div>`;
+    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="agentes" id="agmode" ${S.agMode ? 'checked' : ''}> Agentes</label><input type="file" name="archivo" id="agfile" accept="application/pdf,image/png,image/jpeg,image/webp" title="PDF o foto para el codificador (solo en modo Agentes)" style="max-width:150px"><input name="message" id="chatin" placeholder="Por ejemplo: cambiar DIS206AA por DIS206BA" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form></div>`;
 };
 
 V.pedidos = async (arg, q) => {
@@ -525,6 +530,19 @@ async function pzDetalle(id) {
   }
   return h;
 }
+/* ====================== propuestas de agentes ====================== */
+V['propuestas-agentes'] = async () => {
+  const r = await api('GET', '/api/propuestas-agentes');
+  const ab = r.propuestas.filter((p) => p.estado === 'pendiente'); const hist = r.propuestas.filter((p) => p.estado !== 'pendiente');
+  const detalle = (p) => p.tipo === 'alta_magnus'
+    ? `<b>Alta en Magnus:</b> <span class="code">${esc(p.datos.codigo)}</span> — ${esc(p.datos.descripcion)}<div class="small muted">Familia ${esc(p.datos.familia || '—')}${p.datos.fuera_de_instructivo ? ' · fuera de instructivo' : ''}${(p.datos.fuentes || []).length ? ' · fuentes: ' + esc(p.datos.fuentes.join(', ')) : ''}${p.datos.notas ? '<br>' + esc(p.datos.notas) : ''}</div>`
+    : `<b>Corregir lista de ${esc(p.datos.codigo_producto)}:</b><ul class="small">${p.datos.cambios.map((c) => `<li>fila ${c.fila}: <span class="mono">${esc(c.codigo_actual)}</span> → <span class="mono">${esc(c.codigo_nuevo)}</span> (${esc(c.descripcion_magnus)})${c.motivo ? ' — ' + esc(c.motivo) : ''}</li>`).join('')}</ul>`;
+  const fila = (p) => `<tr><td class="small muted">#${p.id}<br>${esc(p.agente)}</td><td>${detalle(p)}</td><td>${pill(p.estado === 'aprobada' ? 'autorizado' : p.estado === 'aplicada' ? 'aplicada' : p.estado === 'rechazada' ? 'rechazado' : p.estado)}${p.resultado ? `<div class="small muted">${esc(p.resultado)}</div>` : ''}</td><td>${p.estado === 'pendiente' && can('agente_aprobar') ? `<button class="btn ok sm" data-act="agok" data-id="${p.id}">${ic('check')} Aprobar</button> <button class="btn bad sm" data-act="agno" data-id="${p.id}">${ic('x')} Rechazar</button>` : ''}</td></tr>`;
+  let h = head('propuestas-agentes', 'Propuestas de agentes', 'Lo que dejaron los agentes del Asistente. <b>Ninguna se aplica sola</b>: una persona aprueba o rechaza. Aprobar una corrección de lista no modifica la planilla; aprobar un alta no escribe en Magnus mientras la API esté apagada.');
+  h += `<div class="panel">${h2i('clipboard', 'Pendientes')}${ab.length ? `<table class="rows"><tbody>${ab.map(fila).join('')}</tbody></table>` : '<p class="empty">No hay propuestas pendientes.</p>'}</div>`;
+  if (hist.length) h += `<div class="panel">${h2i('clock', 'Historial')}<table class="rows"><tbody>${hist.slice(0, 40).map(fila).join('')}</tbody></table></div>`;
+  return h;
+};
 V.magnus = async () => {
   const r = await api('GET', '/api/magnus');
   let h = head('magnus', 'Control contra Magnus', 'Compara los códigos que usan las planillas (y el catálogo del portal) con los artículos que exporta Magnus. Solo informa: no modifica nada.');
@@ -645,6 +663,9 @@ document.addEventListener('click', (e) => {
     if (a === 'cleanup') return modal(`${h2i('refresh', 'Ejecutar la limpieza')}<p>Se mandan a OBSOLETO las revisiones más viejas de cada versión (pisando duplicados). Esto mueve archivos de verdad.</p><div class="acts"><button class="btn primary" data-act="docleanup">${ic('refresh')} Ejecutar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'repairlinks') { const r = await api('POST', '/api/links/repair', { dry_run: true }); return modal(`${h2i('wrench', 'Apuntar a la revisión vigente')}<p>Se van a actualizar <b>${pl(r.fixed.length, 'acceso directo')}</b>:</p><ul class="small" style="max-height:220px;overflow:auto">${r.fixed.map((x) => `<li><span class="mono">${esc(x.lnk)}</span> → ${esc(x.to)}</li>`).join('')}</ul><div class="acts"><button class="btn primary" data-act="dorepairlinks">${ic('check')} Actualizar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`); }
     if (a === 'dorepairlinks') { const r = await api('POST', '/api/links/repair', { dry_run: false }); closeModal(); toast(`Listo: ${pl(r.fixed.length, 'acceso directo')} actualizado${r.failed.length ? `, ${r.failed.length} con error` : ''}`, !!r.failed.length); return render(); }
+    if (a === 'agok') { await api('POST', `/api/propuestas-agentes/${id}/aprobar`, {}); toast('Propuesta aprobada'); return render(); }
+    if (a === 'agno') return modal(`${h2i('alert', 'Rechazar la propuesta')}<div class="f"><label for="agn">Motivo (opcional)</label><input id="agn"></div><div class="acts"><button class="btn bad" data-act="doagno" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    if (a === 'doagno') { await api('POST', `/api/propuestas-agentes/${id}/rechazar`, { nota: $('#agn').value }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'pzeval') { toast('Leyendo Magnus y las listas de materiales… puede tardar un momento'); const r = await api('POST', '/api/pase-azul/evaluar', {}); toast(`Listo: ${r.nuevas.length} nueva(s), ${r.actualizadas.length} actualizada(s), ${r.sin_cambios} sin cambios`); return render(); }
     if (a === 'pzauth') return modal(`${h2i('check-circle', 'Autorizar el pase a azul')}<p>Vas a dejar <b>autorizado</b> que este pedido pase de verde a azul (producción). Antes de guardarlo se vuelve a leer Magnus y las listas: si algo cambió, no se autoriza. <b>El portal no modifica Magnus</b>: el cambio de color lo hace una persona en Magnus.</p><div class="f"><label for="pzn">Nota (opcional)</label><input id="pzn"></div><div class="acts"><button class="btn ok" data-act="dopzauth" data-id="${id}">${ic('check')} Autorizar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'dopzauth') { t.disabled = true; try { await api('POST', `/api/pase-azul/${id}/autorizar`, { nota: $('#pzn').value }); closeModal(); toast('Pase autorizado'); } catch (e) { closeModal(); toast(e.message, true); } return render(); }
@@ -713,7 +734,19 @@ document.addEventListener('submit', (e) => {
         $('#previewbox').scrollIntoView({ behavior: 'smooth' });
         return;
       }
-      case 'chat': { const text = (d.message || '').trim(); if (!text) return; f.reset(); await chatAsk({ message: text }, text); const i = $('#chatin'); if (i) i.focus(); return; }
+      case 'chat': {
+        const text = (d.message || '').trim(); if (!text) return;
+        S.agMode = !!f.querySelector('#agmode')?.checked; const file = f.querySelector('#agfile')?.files?.[0];
+        let attachment = null;
+        if (S.agMode && file) {
+          if (file.size > 6 * 1024 * 1024) return toast('El archivo supera 6 MB.', true);
+          const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(file); });
+          attachment = { name: file.name, mime: file.type, base64: b64 };
+        }
+        f.reset(); if (S.agMode) { const c = f.querySelector('#agmode'); if (c) c.checked = true; if (!S.agSes) S.agSes = 'c' + Date.now().toString(36); }
+        await chatAsk(S.agMode ? { message: text, attachment, __agentes: true } : { message: text }, text + (attachment ? ` [adjunto: ${attachment.name}]` : ''));
+        const i = $('#chatin'); if (i) i.focus(); return;
+      }
       case 'reemp': { const r = await api('POST', '/api/orders', { type: 'reemplazos', params: d }); toast('Pedido enviado a aprobación'); location.hash = '#/pedidos/' + r.id; return; }
       case 'histsearch': location.hash = '#/historial' + (d.q ? '?q=' + encodeURIComponent(d.q) : ''); return;
       case 'codleer': location.hash = '#/armar?code=' + encodeURIComponent((d.code || '').trim()); return;
