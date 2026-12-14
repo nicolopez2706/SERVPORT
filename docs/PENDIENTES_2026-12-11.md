@@ -27,7 +27,7 @@ El paso a paso detallado, módulo por módulo (credenciales, Slack, mail, deriva
 
 ## C. Paso a paso para vos (en orden)
 La lista de verificación completa está en `docs/GUIA_OPERATIVA.md` §14. Resumen:
-1. **Actualizar n8n** (hace falta uno reciente; en el nodo de Anthropic debe aparecer *Thinking Mode*).
+1. **n8n reciente** (verificado con 2.47.7: el nodo de Anthropic trae *Thinking Mode*; no hace falta actualizar si ya la tenés).
 2. **Credenciales de n8n** con los nombres exactos (tabla de `GUIA_OPERATIVA.md` §0): `Anthropic SERVPORT`, `SERVPORT entrada agentes`, `SERVPORT agente <6 nombres>`, `SERVPORT entrada eventos`, `SERVPORT n8n`, `Slack SERVPORT`, `Gmail SERVPORT`.
 3. **Slack**: crear la app y los canales (§2); **Gmail**: OAuth interno (§3).
 4. **Importar y probar los 3 flujos** (`workflows/*.json`) con los botones de prueba; recién después activarlos. Si un nodo falla, copiá el mensaje de error de n8n.

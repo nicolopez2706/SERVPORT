@@ -55,7 +55,7 @@ Pasos (en n8n, en el navegador):
 3. Probar cada flujo con *Test workflow* (los de avisos tienen botones «Probar a mano» y «Probar derivación a mano»), recién después **activarlos**.
 4. En el `.env` del portal (ver sección 9) poner las direcciones de los webhooks de **producción** y las claves; reiniciar el portal.
 
-Requisito: n8n **reciente** (paquete `@n8n/n8n-nodes-langchain` 3.5.6 o más nuevo). Prueba rápida: en el nodo «Anthropic Chat Model» tiene que aparecer *Thinking Mode*; si no, actualizar n8n (uno viejo manda `temperature` y Anthropic lo rechaza).
+Requisito: n8n reciente. **Verificado con n8n 2.47.7** (Node.js 24): su nodo «Anthropic Chat Model» ya trae *Thinking Mode* y *Effort*, que es lo que usan los flujos. Prueba rápida en cualquier versión: en ese nodo tiene que aparecer *Thinking Mode*; si no, actualizar n8n.
 
 ## 2. Slack
 1. En `api.slack.com/apps` → *Create New App* → *From scratch* → nombre `SERVPORT` → el espacio de trabajo de SERVELEC. (Si no sos administrador del espacio, pedile a quien lo sea que cree la app o apruebe la instalación: ver el pedido en la sección 11.)
@@ -175,7 +175,7 @@ Seguir `docs/RENOMBRE_SERVPORT.md` (8 pasos). Recomendación: hacerla **después
 Sin cambios operativos. Pendiente: tareas de Cronos para Abastecimiento cuando el pase a azul detecta amarillos (hoy solo se propone en el aviso). Los valores hora e importes **nunca** se exponen a agentes ni al Asistente.
 
 ## 14. Lista de verificación (en orden)
-1. ☐ n8n actualizado (aparece *Thinking Mode* en el nodo de Anthropic).
+1. ☐ n8n reciente (2.47.7 o más nuevo; en el nodo de Anthropic aparece *Thinking Mode*).
 2. ☐ Credenciales creadas con los nombres exactos (sección 0).
 3. ☐ Slack: app, canales, bot invitado; prueba «Probar a mano».
 4. ☐ Gmail: OAuth interno; prueba de mail.
