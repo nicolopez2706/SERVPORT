@@ -183,7 +183,7 @@ def _js(nombre, entrada):
         const cuerpo = async () => { %s };
         cuerpo().then((r) => console.log(JSON.stringify(r)), (e) => console.log(JSON.stringify({ error: String(e.message) })));
     """) % (json.dumps(entrada), js)
-    r = subprocess.run([NODE, "-e", prog], capture_output=True, text=True, timeout=20)
+    r = subprocess.run([NODE, "-e", prog], capture_output=True, encoding="utf-8", errors="replace", timeout=20)   # node siempre escribe UTF-8; en Windows, text=True lo leería como cp1252 y estropearía los acentos
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
