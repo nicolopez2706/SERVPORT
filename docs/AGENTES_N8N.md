@@ -72,7 +72,7 @@ achicar los prompts o pasar un agente al modelo chico.
 
 ## Puesta en marcha (paso a paso)
 El detalle de cada credencial, de Slack y de Gmail está en `docs/GUIA_OPERATIVA.md`. En resumen:
-0. **Probar la cuenta de Mistral** (PowerShell COMÚN, en `backend`): `.\\.venv\\Scripts\\python.exe probar_mistral.py` → debe terminar con «Todo en orden».
+0. **Probar la cuenta de Mistral** (PowerShell COMÚN, en `backend`): `.\.venv\Scripts\python.exe probar_mistral.py` → debe terminar con «Todo en orden».
 1. **Credencial de Mistral en n8n**: Credentials → *Mistral Cloud API* → nombre exacto `Mistral SERVPORT` → pegar la API key de Mistral (en n8n, nunca en el portal ni en el chat). Tiene que ser una clave de la **API** (consola de Mistral), no el abono de Le Chat.
 2. **Tokens de los agentes** (PowerShell COMÚN, en `backend`): `python servicio_agentes.py` → imprime **un token por agente (6)**, una sola vez; no los pegues en el chat.
 3. **Credenciales en n8n**, tipo *Header Auth* (nombre del encabezado `Authorization`, valor `Bearer <token>`), una por agente, con **estos nombres exactos**: `SERVPORT agente corrector_ldm`, `SERVPORT agente cargador_magnus`, `SERVPORT agente codificador`, `SERVPORT agente escaner_doc`, `SERVPORT agente guia`, `SERVPORT agente analista_z`.
