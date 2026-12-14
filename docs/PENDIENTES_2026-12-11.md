@@ -48,7 +48,7 @@ La lista de verificación completa está en `docs/GUIA_OPERATIVA.md` §14. Resum
 
 ## E. Dudas para transmitir
 Los mensajes están redactados en `docs/GUIA_OPERATIVA.md` §11. Las preguntas, en una línea cada una:
-**A Softech (Maxi), dueña de Magnus:**
+**A Bpup (Maxi) y Softech (dueña de Magnus)** — la guía de la API ya llegó (14/12/2026, `docs/MAGNUS_API.md`); queda lo de su sección 10:
 1. Documentación de la API: dirección, autenticación, **cambiar un pedido de «Confirmado» (verde) a «azul»** y **dar de alta un artículo** (campos obligatorios), errores.
 2. Restringir la API por IP o con token (hoy no tiene firewall) → hasta entonces el portal solo lee.
 3. **Usuario de SQL de solo lectura** y un **entorno de prueba**.
