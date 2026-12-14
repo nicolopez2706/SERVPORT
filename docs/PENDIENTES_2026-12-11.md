@@ -7,10 +7,10 @@ El paso a paso detallado, módulo por módulo (credenciales, Slack, mail, deriva
 - **Pase verde → azul**: el portal lee los pedidos «Confirmado» de Magnus (solo lectura), mira el color de las filas de la lista de materiales y propone: pasa / pasa con tarea a Abastecimiento / bloquea (naranja) / revisar. Una persona autoriza en `#/pase-azul`. El pase real se hace en Magnus: el portal **no escribe en Magnus** (`magnus_api.py` listo pero apagado). Siempre se elige **la última revisión**. → `docs/PASE_AZUL.md`
 - **Aviso a Producción**: cuando un pedido pasa a azul en Magnus, flujo de n8n con mail + Slack (modo prueba por defecto, línea de base, reintento si falla). → `docs/GUIA_OPERATIVA.md` §6
 - **Escáner de listas de materiales de todo Z** (porcentajes de blanco/amarillo/naranja) y **números e inconsistencias de Z** consultables desde el Asistente (se recalculan en segundo plano, con la base del porcentaje a la vista). → `docs/ESCANER_LISTAS_MATERIALES.md`
-- **Multi-agente en n8n con 6 agentes** (corrector de LDM, cargador Magnus, codificador, escáner de Doc_Productos, **guía** y **analista de Z**), cada uno con su modelo, su esfuerzo, su **tope de pasos** y su credencial; system prompts **completos**; salida validada y derivación si falla. → `docs/AGENTES_N8N.md`
+- **Multi-agente en n8n con 6 agentes** (corrector de LDM, cargador Magnus, codificador, escáner de Doc_Productos, **guía** y **analista de Z**), cada uno con su modelo, su **tope de pasos** y su credencial; system prompts **completos**; salida validada y derivación si falla. → `docs/AGENTES_N8N.md`
 - **Asistente = punto de unión** de los módulos: explica cómo funciona el sistema (ayuda curada), dice el estado de un pedido, da números/incoherencias de Z, cambia/busca códigos y **deriva a una persona**.
 - **Derivar a una persona** (Ingeniería, Abastecimiento, Administración, Gerencia, Sistemas, Producción) por **Slack y/o mail**, con registro, auditoría, pantalla «Consultas derivadas» y límites. Los agentes solo *sugieren* el área; la persona aprieta el botón.
-- **Modelos y consumo**: Sonnet 5.5 para razonar con datos, Haiku 5.5 para explicar cifras ya calculadas (guía, analista, escáner); sin `temperature` (los modelos 5.5 la rechazan). Tabla y costos estimados en `docs/AGENTES_N8N.md`.
+- **Modelos y consumo**: todo en **Mistral** (decisión del 14/12/2026): Large 4 (*Public Preview*; alternativa `mistral-large-2512`) para razonar con datos y leer adjuntos, Small para explicar cifras ya calculadas (guía, analista, escáner); temperatura 0,2. Tabla y costos estimados en `docs/AGENTES_N8N.md`. **Los nombres de modelo se confirman en la cuenta de Nico con `backend/probar_mistral.py`** antes de importar el flujo.
 - **Magnus oculto** en SERVELECFIN01: `scripts/windows/configurar_magnus_oculto.ps1` + el vigilante (hecho, **sin probar en Windows**; antes hay que confirmar con Softech si hace falta).
 - **Google (cuenta de servicio)**: lectura y edición controlada de las planillas de los accesos directos. → `docs/GOOGLE_CUENTA_SERVICIO.md`
 - **Endurecimiento**: XML seguro, claves con `usedforsecurity=False`, tokens de agente restringidos a `/api/agente/*`, límites por agente/persona, escaneo general (`scripts/escaneo_general.py`, informes en `docs/escaneo/`).
@@ -18,8 +18,8 @@ El paso a paso detallado, módulo por módulo (credenciales, Slack, mail, deriva
 ## B. Qué NO está verificado todavía (decirlo con honestidad)
 - Los **tres flujos de n8n no se corrieron en una n8n real** (solo contra las definiciones oficiales de los nodos, tests estructurales y los nodos de código ejecutados con Node). La primera ejecución puede pedir ajustes menores.
 - **Slack y Gmail**: ningún mensaje real se envió.
-- Los parámetros de modelo de la llamada directa del lector de adjuntos (`thinking` adaptativo, `output_config.effort`) salen de la documentación de Anthropic: si falla con 400, copiar el mensaje.
-- **Costos por consulta**: son estimaciones con el tamaño real de los prompts; medir en la consola de Anthropic y en n8n.
+- La llamada directa del lector de adjuntos (`document_url`/`image_url` + `response_format`) sigue la documentación de Mistral y se prueba con `probar_mistral.py`; que el nodo HTTP use la credencial `Mistral SERVPORT` se verifica recién en n8n (si falla con 401/400, copiar el mensaje).
+- **Costos por consulta**: son estimaciones con el tamaño real de los prompts; medir en la consola de Mistral y en n8n.
 - Google: probado contra un Google simulado, **no contra el real** (falta crear la cuenta de servicio).
 - Magnus: lectura por SQL sin probar con datos reales de este desarrollo; la API de escritura no tiene documentación (**los campos se descubren al usarla**); **Magnus oculto sin probar en Windows**.
 - Lectura de colores de `.xls` reales de Z: no se validó (sí `.xlsx`, `.ods` real y `.xls` convertidos de prueba).
@@ -27,8 +27,8 @@ El paso a paso detallado, módulo por módulo (credenciales, Slack, mail, deriva
 
 ## C. Paso a paso para vos (en orden)
 La lista de verificación completa está en `docs/GUIA_OPERATIVA.md` §14. Resumen:
-1. **n8n reciente** (verificado con 2.47.7: el nodo de Anthropic trae *Thinking Mode*; no hace falta actualizar si ya la tenés).
-2. **Credenciales de n8n** con los nombres exactos (tabla de `GUIA_OPERATIVA.md` §0): `Anthropic SERVPORT`, `SERVPORT entrada agentes`, `SERVPORT agente <6 nombres>`, `SERVPORT entrada eventos`, `SERVPORT n8n`, `Slack SERVPORT`, `Gmail SERVPORT`.
+1. **n8n reciente** (verificado con 2.47.7: trae el nodo de Mistral; no hace falta actualizar si ya la tenés) y **probar la cuenta de Mistral** con `backend/probar_mistral.py`.
+2. **Credenciales de n8n** con los nombres exactos (tabla de `GUIA_OPERATIVA.md` §0): `Mistral SERVPORT`, `SERVPORT entrada agentes`, `SERVPORT agente <6 nombres>`, `SERVPORT entrada eventos`, `SERVPORT n8n`, `Slack SERVPORT`, `Gmail SERVPORT`.
 3. **Slack**: crear la app y los canales (§2); **Gmail**: OAuth interno (§3).
 4. **Importar y probar los 3 flujos** (`workflows/*.json`) con los botones de prueba; recién después activarlos. Si un nodo falla, copiá el mensaje de error de n8n.
 5. **Cargar los correos de cada área** en `backend\data\derivaciones.json` (§5) y probar «derivar a Sistemas».
@@ -55,7 +55,7 @@ Los mensajes están redactados en `docs/GUIA_OPERATIVA.md` §11. Las preguntas, 
 4. **Nombre exacto del estado «azul»** de un pedido.
 5. ¿Hace falta el cliente `Magnus_f.exe` abierto para exportar/consultar o alcanza con el servicio `mgs_serv*`? ¿Puede abrirse sin ventana? ¿Pide usuario y clave al iniciar?
 6. ¿En qué servidor está la unidad S: (192.168.1.8 o Cba01-srv-db02)?
-**A Airsat (administra el servidor):** ruta de red exacta de S:; inicio de sesión automático en SERVELECFIN01 (o alternativa); salida del firewall a Anthropic, Slack y Google.
+**A Airsat (administra el servidor):** ruta de red exacta de S:; inicio de sesión automático en SERVELECFIN01 (o alternativa); salida del firewall a Mistral (api.mistral.ai), Slack y Google.
 **A Abastecimiento:** datos obligatorios del alta de un artículo comercial (amarillo), plazo real (48 h–1 semana) y mail/canal de derivación.
 **A Ingeniería (Luca):** manuales de codificación para UPS, conversores, filtros de armónicos, RG, RGSC y las subfamilias de transformadores faltantes; mail/canal de derivación.
 **A Gerencia (Priscila):** mail destino del aviso de «pasados a azul» y mail/canal de derivación.

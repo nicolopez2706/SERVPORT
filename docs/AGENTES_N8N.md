@@ -25,31 +25,33 @@ buscar y cambiar códigos, estado de pedidos, **cómo funciona el sistema** (ayu
 en el pase a azul** y **derivar a una persona**. Con «Agentes» activado, el orquestador reparte lo que necesite razonar o leer adjuntos.
 
 ## Modelos y consumo (por agente)
-Precios de la API de Anthropic consultados en diciembre de 2026 (USD por millón de tokens, prompts hasta 100 K): **Haiku 5.5** 0,10 entrada / 0,50 salida;
-**Sonnet 5.5** 2 / 10; **Opus 5.5** 4 / 20; **Fable 5.2** 8 / 40. La lectura de caché cuesta una fracción de la entrada (0,05× en Sonnet y Opus; 0,1× en Haiku) y
-escribirla 1,25× (5 minutos). Verificá siempre en la consola de Anthropic: los precios cambian.
+**Proveedor: Mistral (todo unificado, decisión del 14/12/2026).** Una sola credencial en n8n (`Mistral SERVPORT`, tipo *Mistral Cloud API*) para los 7 agentes y el lector de adjuntos.
+Datos de la documentación de Mistral consultada el 14/12/2026 (USD por millón de tokens): **Mistral Large 4** (`mistral-large-4`, *Public Preview* desde el 06/10/2026, contexto de 1 M, texto + imagen,
+herramientas y salidas estructuradas) **0,7 entrada / 0,07 entrada en caché / 2,1 salida**. Los modelos anteriores (Large 3 `mistral-large-2512` y Medium 3.5) figuran como *deprecados*
+(se retiran el 30/04/2027). **Mistral Small 4** (`mistral-small-latest`) es el modelo chico: texto + visión, con herramientas. Verificá siempre los precios en la consola de Mistral: cambian.
 
-| Agente | Modelo | Esfuerzo | Tope de pasos | Máx. tokens | Por qué |
-|---|---|---|---|---|---|
-| orquestador | Sonnet 5.5 | medio | 8 | 6000 | Entiende el pedido, elige a quién llamar y arma una respuesta honesta; si se equivoca arrastra a todos. |
-| corrector_ldm | Sonnet 5.5 | medio | 8 | 8000 | Cruza listas con Magnus y propone cambios: hay que razonar con datos. |
-| cargador_magnus | Sonnet 5.5 | bajo | 7 | 6000 | Trabaja con datos estructurados; el portal valida todo lo que propone. |
-| codificador | Sonnet 5.5 | medio | 7 | 8000 | Mapea atributos técnicos a opciones de un instructivo; una confusión da un código equivocado. |
-| escaner_doc | Haiku 5.5 | bajo | 6 | 6000 | Resume hallazgos que ya calculó el portal. |
-| guia | Haiku 5.5 | bajo | 4 | 4000 | Explica textos curados y estados que ya salen del portal. |
-| analista_z | Haiku 5.5 | bajo | 5 | 5000 | Copia cifras que calculó el portal (nunca calcula). |
-| lector de adjuntos | Sonnet 5.5 | bajo | — | 6000 | Lee PDF/fotos con herramientas apagadas. |
+| Agente | Modelo | Tope de pasos | Máx. tokens | Por qué |
+|---|---|---|---|---|
+| orquestador | Large 4 | 8 | 8000 | Entiende el pedido, elige a quién llamar y arma una respuesta honesta; si se equivoca arrastra a todos. |
+| corrector_ldm | Large 4 | 8 | 10000 | Cruza listas con Magnus y propone cambios: hay que razonar con datos. |
+| cargador_magnus | Large 4 | 7 | 8000 | Trabaja con datos estructurados; el portal valida todo lo que propone. |
+| codificador | Large 4 | 7 | 10000 | Mapea atributos técnicos a opciones de un instructivo; una confusión da un código equivocado. |
+| escaner_doc | Small | 6 | 8000 | Resume hallazgos que ya calculó el portal. |
+| guia | Small | 4 | 5000 | Explica textos curados y estados que ya salen del portal. |
+| analista_z | Small | 5 | 6000 | Copia cifras que calculó el portal (nunca calcula). |
+| lector de adjuntos | Large 4 | — | 6000 | Lee PDF/fotos con herramientas apagadas y contesta en JSON (`response_format: json_object`). |
 
 Reglas que valen para todos:
-- **No se manda `temperature`, `top_p` ni `top_k`**: los modelos 5.5 los rechazan con error 400. Un test del repo lo vigila. **Versión de n8n**: verificado el 14/12/2026 contra el paquete real que trae **n8n 2.47.7** (nodos de IA 2.47.5): el nodo «Anthropic Chat Model» versión 1.6 ya tiene *Thinking Mode* (adaptativo), *Effort* y caché de prompt, y en modo adaptativo **anula** `temperature`, `top_p` y `top_k`; para Sonnet 5 en adelante también los ignora si están puestos. Con una n8n más vieja, si el nodo no muestra *Thinking Mode*, actualizá n8n.
-- **Pensamiento adaptativo con esfuerzo fijo**: el modelo decide cuánto pensar. Los tokens de pensamiento **se cobran como salida y cuentan dentro del máximo**, por eso los topes son más altos que lo que mide la respuesta. No se usa «desactivado»: Sonnet 5.5 lo rechaza.
-- **Caché de 5 minutos**: cada vuelta del agente (herramienta → respuesta) reutiliza las instrucciones y herramientas a una fracción del costo.
-- **Elegí el modelo por la tarea, no por costumbre.** Subir un agente a Opus 5.5 conviene solo para PDF escaneados difíciles (codificador/lector) o si ves errores de razonamiento sostenidos; bajar la guía o el analista a Haiku ya está hecho. Para cambiar: editar `AGENTES_CFG` en `n8n_agentes/generar.py`, correr `python n8n_agentes/generar.py` y reimportar.
+- **Temperatura baja (0,2)** en los agentes y **0** en el lector de adjuntos: queremos respuestas estables, no creativas. El nodo de n8n expone `maxTokens`, `temperature` y `maxRetries` (2); **no** expone esfuerzo de razonamiento ni caché de prompt (Mistral cobra la entrada en caché más barata, pero se aplica del lado del proveedor).
+- **Los nombres de los modelos se verifican en tu cuenta antes de importar el flujo**: `backend\probar_mistral.py` (PowerShell COMÚN, en `backend`) lista los modelos que ve tu cuenta, muestra a qué modelo real apunta un alias como `mistral-small-latest`, comprueba que cada modelo **llama herramientas** (lo que hacen los agentes) y que el modelo grande **lee una foto y un PDF**. La clave la pide en pantalla (no se ve, no se guarda, no se imprime). Si tu cuenta no ve `mistral-large-4` (es *Public Preview*), cambiá `GRANDE` en `n8n_agentes/generar.py` por `mistral-large-2512` y regenerá el flujo.
+- **Alias `-latest`**: `mistral-small-latest` siempre apunta al modelo chico vigente; si querés que no cambie solo, reemplazalo por el nombre fechado que muestre `probar_mistral.py`.
+- **Adjuntos**: el PDF va como `document_url` y las fotos como `image_url` (ambos en base64, hasta 10 MB y 8 imágenes por llamada). Cualquier modelo de chat de Mistral con visión los acepta.
+- **Elegí el modelo por la tarea, no por costumbre.** Para cambiar: editar `GRANDE`, `CHICO` o `AGENTES_CFG` en `n8n_agentes/generar.py`, correr `python n8n_agentes/generar.py` y reimportar. La versión anterior (Anthropic) quedó en el historial de git (commit `c23d057`).
 
-**Orden de magnitud por consulta** (estimación con el tamaño real de los prompts: 4,5 K a 7 K tokens cada uno; **no es una medición**): una consulta de la guía en Haiku ronda
-**USD 0,002**; la misma en Sonnet, USD 0,03 a 0,04 (unas 20 veces más). Una consulta completa (orquestador + un subagente de Sonnet) ronda **USD 0,05 a 0,15**; con 1.000 consultas
-al mes serían decenas de dólares. **Cómo medirlo de verdad**: consola de Anthropic → *Usage* (por modelo y día) y, en n8n, la ejecución → cada nodo de modelo muestra los tokens usados.
-Si el gasto sube, las palancas son: bajar el esfuerzo, bajar el tope de pasos, achicar los prompts, o pasar un agente a Haiku.
+**Orden de magnitud por consulta** (estimación con el tamaño real de los prompts: 4,5 K a 7 K tokens cada uno; **no es una medición**): una consulta de la guía en el modelo chico cuesta una fracción de centavo
+(menos de USD 0,002); una consulta completa (orquestador + un subagente grande, con 2 a 4 vueltas) ronda **USD 0,02 a 0,06** con Large 4; con 1.000 consultas al mes serían pocas decenas de dólares como máximo.
+**Cómo medirlo de verdad**: consola de Mistral → uso por modelo y día y, en n8n, la ejecución → cada nodo de modelo muestra los tokens usados. Si el gasto sube, las palancas son: bajar el tope de pasos,
+achicar los prompts o pasar un agente al modelo chico.
 
 ## Tope de pasos y derivación a una persona
 - **Cada agente tiene un tope duro de iteraciones** (orquestador 8; corrector 8; cargador y codificador 7; escáner 6; analista de Z 5; guía 4) y el orquestador además no hace más de 4 llamadas a subagentes ni repite una llamada idéntica. El tope se aplica en el nodo (`maxIterations`) y **el prompt de cada agente lo dice** (un test comprueba que coincidan).
@@ -70,7 +72,8 @@ Si el gasto sube, las palancas son: bajar el esfuerzo, bajar el tope de pasos, a
 
 ## Puesta en marcha (paso a paso)
 El detalle de cada credencial, de Slack y de Gmail está en `docs/GUIA_OPERATIVA.md`. En resumen:
-1. **Credencial de Anthropic en n8n**: Credentials → *Anthropic* → nombre exacto `Anthropic SERVPORT` → pegar la API key (en n8n, nunca en el portal ni en el chat).
+0. **Probar la cuenta de Mistral** (PowerShell COMÚN, en `backend`): `.\\.venv\\Scripts\\python.exe probar_mistral.py` → debe terminar con «Todo en orden».
+1. **Credencial de Mistral en n8n**: Credentials → *Mistral Cloud API* → nombre exacto `Mistral SERVPORT` → pegar la API key de Mistral (en n8n, nunca en el portal ni en el chat). Tiene que ser una clave de la **API** (consola de Mistral), no el abono de Le Chat.
 2. **Tokens de los agentes** (PowerShell COMÚN, en `backend`): `python servicio_agentes.py` → imprime **un token por agente (6)**, una sola vez; no los pegues en el chat.
 3. **Credenciales en n8n**, tipo *Header Auth* (nombre del encabezado `Authorization`, valor `Bearer <token>`), una por agente, con **estos nombres exactos**: `SERVPORT agente corrector_ldm`, `SERVPORT agente cargador_magnus`, `SERVPORT agente codificador`, `SERVPORT agente escaner_doc`, `SERVPORT agente guia`, `SERVPORT agente analista_z`.
 4. **Credencial de entrada**: *Header Auth* llamada `SERVPORT entrada agentes`, encabezado `X-Portal-Token`, valor = un secreto largo inventado.
@@ -80,4 +83,4 @@ El detalle de cada credencial, de Slack y de Gmail está en `docs/GUIA_OPERATIVA
 8. Si cambiás un prompt o el modelo de un agente: `python n8n_agentes/generar.py` y reimportar el flujo.
 
 ## Nota
-Este flujo se validó contra las definiciones oficiales de los nodos (paquetes de n8n) y con tests estructurales y de los nodos de código ejecutados con Node; **todavía no se ejecutó en una instancia real de n8n**: la primera corrida (paso 7) es la prueba de verdad. Los nombres de los parámetros del modelo (`thinking`, `output_config.effort`) en la llamada directa del lector de adjuntos se tomaron de la documentación de Anthropic de diciembre de 2026: si esa llamada falla con 400, copiá el mensaje de error.
+Este flujo se validó contra las definiciones oficiales de los nodos (paquetes de n8n) y con tests estructurales y de los nodos de código ejecutados con Node; **todavía no se ejecutó en una instancia real de n8n**: la primera corrida (paso 7) es la prueba de verdad. La llamada directa del lector de adjuntos (`/v1/chat/completions` con `document_url` / `image_url` y `response_format`) sigue la documentación de Mistral de diciembre de 2026 y se comprueba contra tu cuenta con `probar_mistral.py`; que el nodo HTTP use la credencial `Mistral SERVPORT` (autenticación predefinida) **se verifica recién en n8n**: si falla con 401, copiá el mensaje de error.

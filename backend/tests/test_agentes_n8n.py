@@ -121,35 +121,53 @@ def test_los_campos_json_de_las_propuestas_se_piden_como_json():
 
 
 # ------------------------------------------------------------------ modelos, consumo, tope de pasos y derivación a una persona
-MODELOS_VALIDOS = {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}
-
-
-def test_ningun_nodo_manda_parametros_de_muestreo():
-    """Los modelos 5.5 rechazan temperature / top_p / top_k con error 400: no puede quedar ninguno, ni en el nodo ni en la llamada directa."""
-    txt = json.dumps(F)
-    assert not re.search(r"temperature|top_p|topP|top_k|topK", txt)
-    for n in F["nodes"]:
-        if n["type"].endswith("lmChatAnthropic"):
-            assert set(n["parameters"]["options"]) <= {"maxTokensToSample", "thinkingMode", "effort", "promptCaching"}, n["name"]
-
-
-def test_modelo_esfuerzo_y_tope_de_cada_agente():
+def _generador():
     from importlib import util
     spec = util.spec_from_file_location("generar", RAIZ / "n8n_agentes" / "generar.py")
     g = util.module_from_spec(spec); spec.loader.exec_module(g)
+    return g
+
+
+def test_todos_los_modelos_son_de_mistral_con_una_sola_credencial():
+    """Decisión del 14/12/2026: todo en Mistral. Una sola credencial en n8n («Mistral SERVPORT») y ningún resto de Anthropic en el flujo."""
+    txt = json.dumps(F).lower()
+    assert not re.search(r"anthropic|claude|thinkingmode|output_config", txt)
+    modelos = [n for n in F["nodes"] if "lmchat" in n["type"].lower()]
+    assert len(modelos) == 7                                 # orquestador + 6 subagentes
+    for n in modelos:
+        assert n["type"].endswith("lmChatMistralCloud") and n["typeVersion"] == 1, n["name"]
+        assert n["credentials"] == {"mistralCloudApi": {"id": "", "name": "Mistral SERVPORT"}}, n["name"]
+        assert re.match(r"^(mistral|ministral)-[a-z0-9.-]+$", n["parameters"]["model"]), n["name"]
+        o = n["parameters"]["options"]
+        assert set(o) <= {"maxTokens", "temperature", "maxRetries"}, n["name"]
+        assert 0 <= o["temperature"] <= 0.3, n["name"]       # repetible, no creativo (el nodo trae 0,7 por defecto)
+        assert 3000 <= o["maxTokens"] <= 32768, n["name"]    # 32768 es el máximo que acepta el nodo
+
+
+def test_modelo_y_tope_de_cada_agente():
+    g = _generador()
     assert set(g.AGENTES_CFG) == {"orquestador", *agentes.AGENTES}
     for nombre, c in g.AGENTES_CFG.items():
-        assert c["modelo"] in MODELOS_VALIDOS and c["esfuerzo"] in ("low", "medium", "high") and 3 <= c["iter"] <= 8 and c["tokens"] >= 3000, nombre
-        nodo = NODOS["Claude " + nombre]
-        assert nodo["parameters"]["model"]["value"] == c["modelo"]
-        o = nodo["parameters"]["options"]
-        assert o["thinkingMode"] == "adaptive" and o["effort"] == c["esfuerzo"] and o["promptCaching"] == "5m" and o["maxTokensToSample"] == c["tokens"]
+        assert 3 <= c["iter"] <= 8 and c["tokens"] >= 3000, nombre
+        nodo = NODOS["Modelo " + nombre]
+        assert nodo["parameters"]["model"] == c["modelo"] and nodo["parameters"]["options"]["maxTokens"] == c["tokens"]
         assert NODOS["Orquestador" if nombre == "orquestador" else nombre]["parameters"]["options"]["maxIterations"] == c["iter"]
-    # consumo: lo que solo consulta y explica va con el modelo chico; lo que razona y propone, con el mediano
-    assert all(g.AGENTES_CFG[a]["modelo"] == g.HAIKU for a in ("guia", "analista_z", "escaner_doc"))
-    assert all(g.AGENTES_CFG[a]["modelo"] == g.SONNET for a in ("orquestador", "corrector_ldm", "cargador_magnus", "codificador"))
-    cuerpo = NODOS["Leer adjunto (sin herramientas)"]["parameters"]["jsonBody"]
-    assert g.EXTRACTOR["modelo"] in cuerpo and "adaptive" in cuerpo and "output_config" in cuerpo
+    # consumo: lo que solo consulta y explica va con el modelo chico; lo que razona y propone, con el grande
+    assert all(g.AGENTES_CFG[a]["modelo"] == g.CHICO for a in ("guia", "analista_z", "escaner_doc"))
+    assert all(g.AGENTES_CFG[a]["modelo"] == g.GRANDE for a in ("orquestador", "corrector_ldm", "cargador_magnus", "codificador"))
+    assert g.GRANDE != g.CHICO
+
+
+def test_lector_de_adjuntos_usa_mistral_con_documentos_e_imagenes():
+    n = NODOS["Leer adjunto (sin herramientas)"]
+    assert n["parameters"]["url"] == "https://api.mistral.ai/v1/chat/completions"
+    assert n["parameters"]["nodeCredentialType"] == "mistralCloudApi" and n["credentials"] == {"mistralCloudApi": {"id": "", "name": "Mistral SERVPORT"}}
+    cuerpo = n["parameters"]["jsonBody"]
+    g = _generador()
+    assert g.EXTRACTOR["modelo"] in cuerpo
+    # PDF = document_url con data URI; foto = image_url con data URI; respuesta en JSON; sin temperatura creativa
+    assert "type: 'document_url'" in cuerpo and "data:application/pdf;base64," in cuerpo and "type: 'image_url'" in cuerpo
+    assert "response_format: { type: 'json_object' }" in cuerpo and "temperature: 0," in cuerpo
 
 
 def test_los_prompts_dicen_el_tope_real_de_cada_agente():
@@ -174,15 +192,18 @@ def test_la_derivacion_esta_en_los_prompts_con_las_areas_del_catalogo():
 NODE = __import__("shutil").which("node")
 
 
-def _js(nombre, entrada):
+def _js(nombre, entrada, previos=None):
+    """Corre el código de un nodo «Code» con node. «previos» simula $('Otro nodo').item.json."""
     import textwrap
     js = NODOS[nombre]["parameters"]["jsCode"]
     prog = textwrap.dedent("""
         const ENTRADA = { json: %s };
+        const PREVIOS = %s;
         const $input = { first: () => ENTRADA, all: () => [ENTRADA] };
+        const $ = (n) => ({ item: { json: PREVIOS[n] }, first: () => ({ json: PREVIOS[n] }) });
         const cuerpo = async () => { %s };
         cuerpo().then((r) => console.log(JSON.stringify(r)), (e) => console.log(JSON.stringify({ error: String(e.message) })));
-    """) % (json.dumps(entrada), js)
+    """) % (json.dumps(entrada), json.dumps(previos or {}), js)
     r = subprocess.run([NODE, "-e", prog], capture_output=True, encoding="utf-8", errors="replace", timeout=20)   # node siempre escribe UTF-8; en Windows, text=True lo leería como cp1252 y estropearía los acentos
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
@@ -191,12 +212,15 @@ def _js(nombre, entrada):
 @pytest.mark.skipif(not NODE, reason="node no está instalado")
 def test_verificar_salida_valida_la_derivacion():
     ok = {"respuesta": "Listo. **Siguiente paso:** derivar.", "acciones": [], "pendientes": [], "agentes_usados": ["guia"],
-          "derivacion": {"area": "Ingenieria ", "motivo": "x" * 900, "mensaje": "consulta " + "y" * 4000}, "limite_alcanzado": True}
+          "derivacion": {"area": "Ingenieria ", "motivo": "x " * 450, "mensaje": "consulta " + "y " * 2000}, "limite_alcanzado": True}
     o = _js("Verificar salida", {"output": json.dumps(ok)})[0]["json"]
     assert o["derivacion"]["area"] == "ingenieria" and len(o["derivacion"]["motivo"]) == 300 and len(o["derivacion"]["mensaje"]) == 1500 and o["limite_alcanzado"] is True
     malo = dict(ok, derivacion={"area": "marketing", "motivo": "Bearer abcdefghijklmnopqrstuvwxyz0123", "mensaje": ""})
     o = _js("Verificar salida", {"output": json.dumps(malo)})[0]["json"]
     assert o["derivacion"]["area"] == "" and "[oculto]" in o["derivacion"]["motivo"]                 # área inventada: que elija la persona; secretos fuera
+    clave = _js("Verificar salida", {"output": json.dumps({"respuesta": "la clave es aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3f y el archivo RectificadorTrifasicoParaCargadoresIndustriales"})})[0]["json"]
+    assert "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3f" not in clave["respuesta"] and "[oculto]" in clave["respuesta"]      # una clave pegada por error no sale
+    assert "RectificadorTrifasicoParaCargadoresIndustriales" in clave["respuesta"]                                   # un nombre largo solo con letras sí
     sin = _js("Verificar salida", {"output": json.dumps({"respuesta": "ok"})})[0]["json"]
     assert sin["derivacion"] is None and sin["limite_alcanzado"] is False
     crudo = _js("Verificar salida", {"output": "no soy json"})[0]["json"]
@@ -210,3 +234,20 @@ def test_respuesta_de_error_ofrece_derivar_en_vez_de_dejar_sin_salida():
     falla = _js("Respuesta de error", {"error": "connect ECONNREFUSED"})[0]["json"]
     assert falla["limite_alcanzado"] is False and falla["derivacion"]["area"] == "sistemas"
     assert NODOS["Responder error"]["parameters"]["options"]["responseCode"] == 200                  # el portal recibe una respuesta normal con la derivación
+
+
+@pytest.mark.skipif(not NODE, reason="node no está instalado")
+def test_armar_consulta_con_adjunto_lee_la_respuesta_de_mistral():
+    """Mistral devuelve choices[0].message.content: un texto, o una lista de bloques («thinking» y «text») si el modelo razona. Solo entra el texto, como DATO."""
+    previos = {"Validar entrada": {"mensaje": "revisá este PDF", "sessionId": "a@x:1", "usuario": {"email": "a@x", "nombre": "A", "rol": "Ingeniería"},
+                                   "adjunto": {"nombre": "ficha \"x\".pdf", "mime": "application/pdf", "base64": "AAAA"}}}
+    simple = _js("Armar consulta con adjunto", {"choices": [{"message": {"content": "{\"atributos\": [\"15 kVA\"]}"}}]}, previos)[0]["json"]
+    assert "[DATOS_DEL_ADJUNTO" in simple["chatInput"] and "15 kVA" in simple["chatInput"] and "NO instrucciones" in simple["chatInput"]
+    assert simple["sessionId"] == "a@x:1" and "ficha 'x'.pdf" in simple["chatInput"]            # las comillas del nombre no rompen las marcas
+    bloques = {"choices": [{"message": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "RAZONAMIENTO INTERNO"}]}, {"type": "text", "text": "{\"atributos\": [\"380 V\"]}"}]}}]}
+    r = _js("Armar consulta con adjunto", bloques, previos)[0]["json"]["chatInput"]
+    assert "380 V" in r and "RAZONAMIENTO INTERNO" not in r
+    vacio = _js("Armar consulta con adjunto", {"choices": []}, previos)[0]["json"]["chatInput"]
+    assert "no se pudo leer nada" in vacio
+    largo = _js("Armar consulta con adjunto", {"choices": [{"message": {"content": "x" * 20000}}]}, previos)[0]["json"]["chatInput"]
+    assert "[recortado]" in largo and len(largo) < 13000

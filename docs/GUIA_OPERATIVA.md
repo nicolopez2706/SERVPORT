@@ -29,7 +29,7 @@ Estado de cada módulo, con honestidad:
 | `MAGNUS_SQL_CONN` | Conexión de **solo lectura** a la base de Magnus | Softech/Airsat | `.env` |
 | `MAGNUS_API_TOKEN` / `MAGNUS_API_URL` | API de Magnus (cuando exista) | Softech | `.env` |
 | Clave JSON de la cuenta de servicio de Google | Leer/editar las listas de Google Sheets | Nico (Google Cloud) | Archivo fuera del repo; `GOOGLE_CREDENCIALES` en `.env` apunta a él |
-| `Anthropic SERVPORT` | API key de Anthropic | Nico (consola de Anthropic) | **Credencial de n8n** (tipo *Anthropic*) |
+| `Mistral SERVPORT` | API key de Mistral (la de la **API**, no la de Le Chat) | Nico (consola de Mistral) | **Credencial de n8n** (tipo *Mistral Cloud API*) |
 | `SERVPORT entrada agentes` | Clave que el portal manda al webhook de agentes | Inventarla (larga) | n8n (*Header Auth*, encabezado `X-Portal-Token`) y `N8N_AGENTES_SECRET` en `.env` |
 | `SERVPORT agente <nombre>` (6) | Token de cada agente para llamar al portal | `python servicio_agentes.py` | n8n (*Header Auth*, `Authorization` = `Bearer <token>`) |
 | `SERVPORT entrada eventos` | Clave que el portal manda al webhook de avisos | Inventarla (larga) | n8n (*Header Auth*, `X-Portal-Token`) y `N8N_WEBHOOK_SECRET` en `.env` |
@@ -50,12 +50,12 @@ Hay tres flujos en `workflows\` (todos vienen **apagados** y sin credenciales):
 Hay además un flujo viejo, `portal-avisos.json` (solo mail, webhook `portal-eventos`): **usá uno solo de los dos** de avisos.
 
 Pasos (en n8n, en el navegador):
-1. *Credentials* → crear, con los **nombres exactos** de la tabla: `Anthropic SERVPORT`, `SERVPORT entrada agentes`, `SERVPORT agente …` (6), `SERVPORT entrada eventos`, `SERVPORT n8n`, `Slack SERVPORT`, `Gmail SERVPORT`.
+1. *Credentials* → crear, con los **nombres exactos** de la tabla: `Mistral SERVPORT`, `SERVPORT entrada agentes`, `SERVPORT agente …` (6), `SERVPORT entrada eventos`, `SERVPORT n8n`, `Slack SERVPORT`, `Gmail SERVPORT`.
 2. *Workflows* → *Import from file* → los tres JSON. Abrir cada nodo con ⚠ y elegir la credencial.
 3. Probar cada flujo con *Test workflow* (los de avisos tienen botones «Probar a mano» y «Probar derivación a mano»), recién después **activarlos**.
 4. En el `.env` del portal (ver sección 9) poner las direcciones de los webhooks de **producción** y las claves; reiniciar el portal.
 
-Requisito: n8n reciente. **Verificado con n8n 2.47.7** (Node.js 24): su nodo «Anthropic Chat Model» ya trae *Thinking Mode* y *Effort*, que es lo que usan los flujos. Prueba rápida en cualquier versión: en ese nodo tiene que aparecer *Thinking Mode*; si no, actualizar n8n.
+Requisito: n8n reciente. **Verificado con n8n 2.47.7** (Node.js 24): trae el nodo «Mistral Cloud Chat Model» (credencial *Mistral Cloud API*), que es el que usan los flujos. Antes de importar, probá tu cuenta con `backend\probar_mistral.py` (PowerShell COMÚN; ver `docs/AGENTES_N8N.md`).
 
 ## 2. Slack
 1. En `api.slack.com/apps` → *Create New App* → *From scratch* → nombre `SERVPORT` → el espacio de trabajo de SERVELEC. (Si no sos administrador del espacio, pedile a quien lo sea que cree la app o apruebe la instalación: ver el pedido en la sección 11.)
@@ -151,7 +151,7 @@ Limitaciones que hay que entender:
 
 ## 11. Pedidos listos para mandar
 **A Airsat** (primera persona del singular):
-> Hola, soy Nico de SERVELEC. Estoy dejando SERVPORT funcionando en SERVELECFIN01 y necesito confirmar tres cosas del servidor: (1) ¿la unidad S: de esa PC apunta a 192.168.1.8 o a Cba01-srv-db02? Necesito la ruta de red exacta para reconectarla sola al iniciar. (2) ¿Puedo dejar SERVELECFIN01 con inicio de sesión automático, o preferís otra forma para que Magnus y n8n queden abiertos sin ventanas a la vista cuando se reinicie? (3) Para n8n necesito que el firewall no bloquee la salida a Anthropic (api.anthropic.com), Slack (slack.com y *.slack.com) y Google (gmail.googleapis.com, www.googleapis.com, accounts.google.com). ¿Me confirmás o me decís qué hace falta pedir? Gracias.
+> Hola, soy Nico de SERVELEC. Estoy dejando SERVPORT funcionando en SERVELECFIN01 y necesito confirmar tres cosas del servidor: (1) ¿la unidad S: de esa PC apunta a 192.168.1.8 o a Cba01-srv-db02? Necesito la ruta de red exacta para reconectarla sola al iniciar. (2) ¿Puedo dejar SERVELECFIN01 con inicio de sesión automático, o preferís otra forma para que Magnus y n8n queden abiertos sin ventanas a la vista cuando se reinicie? (3) Para n8n necesito que el firewall no bloquee la salida a Mistral (api.mistral.ai), Slack (slack.com y *.slack.com) y Google (gmail.googleapis.com, www.googleapis.com, accounts.google.com). ¿Me confirmás o me decís qué hace falta pedir? Gracias.
 
 **A Softech (Maxi)** — documentación y permisos de Magnus:
 > Hola Maxi, soy Nico de SERVELEC. Estamos integrando Magnus con un portal interno (SERVPORT) que, por ahora, **solo lee**. Necesito: (1) la documentación de la API de Magnus: dirección, forma de autenticarse, cómo **cambiar el estado de un pedido de «Confirmado» (verde) a «azul»** y cómo **dar de alta un artículo** (campos obligatorios: rubro/línea, unidad, tipo, depósito…), y qué devuelve ante errores; (2) cómo restringir la API por IP (solo la PC de la oficina) o con un token, porque hoy no tiene firewall; (3) un **usuario de SQL de solo lectura** para el portal y un **entorno de prueba** para probar antes de producción; (4) el **nombre exacto del estado «azul»** de un pedido en Magnus; (5) si para exportar o consultar datos hace falta tener el cliente `Magnus_f.exe` abierto o alcanza con el servicio (`mgs_serv*`), si se puede abrir sin ventana y si pide usuario y clave al iniciar; (6) en qué servidor está la unidad S: de la oficina. Muchas gracias.
@@ -175,7 +175,7 @@ Seguir `docs/RENOMBRE_SERVPORT.md` (8 pasos). Recomendación: hacerla **después
 Sin cambios operativos. Pendiente: tareas de Cronos para Abastecimiento cuando el pase a azul detecta amarillos (hoy solo se propone en el aviso). Los valores hora e importes **nunca** se exponen a agentes ni al Asistente.
 
 ## 14. Lista de verificación (en orden)
-1. ☐ n8n reciente (2.47.7 o más nuevo; en el nodo de Anthropic aparece *Thinking Mode*).
+1. ☐ n8n reciente (2.47.7 o más nuevo) y `probar_mistral.py` terminando con «Todo en orden».
 2. ☐ Credenciales creadas con los nombres exactos (sección 0).
 3. ☐ Slack: app, canales, bot invitado; prueba «Probar a mano».
 4. ☐ Gmail: OAuth interno; prueba de mail.
