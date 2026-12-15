@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, magnus, pase_azul, produccion, services, zstats
+from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, magnus, pase_azul, produccion, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -120,6 +120,7 @@ ROUTES = [
     ("GET", r"/api/agente/derivar/areas", lambda u, m, q, b: agentes.derivar_areas(u)),
     ("GET", r"/api/zstats", lambda u, m, q, b: zstats.resumen(u, q.get("familia", ""))),
     ("GET", r"/api/zstats/inconsistencias", lambda u, m, q, b: zstats.inconsistencias(u, q.get("tipo", ""), q.get("familia", ""), q.get("limite") or 40)),
+    ("GET", r"/api/zstats/exportar", lambda u, m, q, b: exportar_listas.exportar(u, q.get("color", "todos"), q.get("familia", ""))),
     ("POST", r"/api/zstats/refrescar", lambda u, m, q, b: zstats.refrescar(u)),
     ("GET", r"/api/agente/magnus/campos-alta", lambda u, m, q, b: agentes.campos_alta(u)),
     ("GET", r"/api/agente/codigo/familias", lambda u, m, q, b: agentes.codigo_familias(u)),

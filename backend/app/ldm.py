@@ -181,7 +181,7 @@ def _resolver_acceso(p):
 def escanear_producto(fam, nombre, carpeta):
     fila = {"familia": fam, "producto": nombre, "carpeta": str(carpeta), "estado": "", "archivo": "", "via_acceso": "", "hoja": "",
             "filas": 0, "blanco": 0, "amarillo": 0, "naranja": 0, "otro": 0, "pct_blanco": "", "pct_amarillo": "", "pct_naranja": "",
-            "pase": "", "detalle": "", "otras_listas": 0, "colores": {}, "muestra": {}}
+            "pase": "", "detalle": "", "otras_listas": 0, "colores": {}, "muestra": {}, "lineas": []}
     archivos = _recorrer(carpeta)
     planillas, accesos = _candidatas(archivos)
     fila["otras_listas"] = max(0, len(planillas) - 1)
@@ -224,7 +224,7 @@ def escanear_producto(fam, nombre, carpeta):
         fila["detalle"] = f"no se pudo leer ({type(e).__name__}: {str(e)[:80]})"
         return fila
     fila.update({k: r[k] for k in ("filas", "blanco", "amarillo", "naranja", "otro", "hoja")})
-    fila["colores"], fila["muestra"] = r["colores"], r.get("muestra", {})
+    fila["colores"], fila["muestra"], fila["lineas"] = r["colores"], r.get("muestra", {}), r.get("lineas", [])
     if r["filas"]:
         for k in ("blanco", "amarillo", "naranja"):
             fila["pct_" + k] = round(100 * r[k] / r["filas"], 1)
@@ -303,7 +303,7 @@ def _desde_google(fila, mejor, local):
     fila["google_id"] = fid
     fila["archivo"] = f"google:{fid}"
     fila.update({k: r[k] for k in ("filas", "blanco", "amarillo", "naranja", "otro", "hoja")})
-    fila["colores"], fila["muestra"] = r["colores"], r.get("muestra", {})
+    fila["colores"], fila["muestra"], fila["lineas"] = r["colores"], r.get("muestra", {}), r.get("lineas", [])
     if r["filas"]:
         for k in ("blanco", "amarillo", "naranja"):
             fila["pct_" + k] = round(100 * r[k] / r["filas"], 1)

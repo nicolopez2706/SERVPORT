@@ -56,6 +56,7 @@ PERMS = {
     # ---- números e inconsistencias de las carpetas de Z (se calculan en el portal; solo lectura)
     "zstats_ver": DOC_ROLES + [SERVICE_ROLE],
     "zstats_refrescar": ["Ingeniería", "Sistemas", SERVICE_ROLE],
+    "zstats_exportar": DOC_ROLES,                                       # bajar a Excel las filas naranja (Ingeniería) y amarillas (Abastecimiento)
     # ---- derivar una consulta a una persona (Slack o mail) cuando el Asistente no la resuelve
     "derivar_crear": list(ROLES),
     "derivar_ver": list(ROLES),

@@ -41,6 +41,7 @@ def hex_a_clase(h):
 
 
 SEVERIDAD = {"blanco": 0, "otro": 1, "amarillo": 2, "naranja": 3}
+MAX_LINEAS = 1000            # tope de filas amarillas/naranjas que se guardan por lista (para exportarlas)
 
 # ------------------------------------------------------------------ encabezado de la lista
 _CLAVES = ("item", "referencia", "detalle", "codigo", "código", "descripci", "insumo", "cantidad", "fabricante", "proveedor", "unidad")
@@ -64,7 +65,9 @@ def clasificar_filas(filas):
         ini, aviso = -1, "no se reconoció el encabezado de columnas: se cuentan todas las filas con 3 celdas o más"
     cuenta, colores, datos = Counter(), Counter(), 0
     muestra = {"amarillo": [], "naranja": [], "otro": []}
-    for f in filas[ini + 1:]:
+    lineas = []                                                          # filas amarillas y naranjas completas (para exportarlas)
+    ccod, cdet, ccan = _columnas(filas[ini]) if ini >= 0 else (None, None, None)
+    for n, f in enumerate(filas[ini + 1:], ini + 2):                     # n = número de fila en la planilla (empieza en 1)
         celdas = [(t, c) for t, c in f if t not in (None, "")]
         minimo = 2 if ini >= 0 else 3
         if len(celdas) < minimo:
@@ -82,8 +85,14 @@ def clasificar_filas(filas):
         cuenta[peor] += 1
         if peor in muestra and len(muestra[peor]) < 25:                 # qué filas son (para avisar con detalle)
             muestra[peor].append(" | ".join(str(t).strip()[:40] for t, _ in celdas[:4]))
+        if peor in ("amarillo", "naranja") and len(lineas) < MAX_LINEAS:
+            g = lambda k: str(f[k][0]).strip()[:120] if k is not None and k < len(f) and f[k][0] not in (None, "") else ""
+            lineas.append({"fila": n, "color": peor, "codigo": g(ccod) if ini >= 0 else "", "detalle": g(cdet) if ini >= 0 else "",
+                           "cantidad": g(ccan) if ini >= 0 else "",
+                           "texto": " | ".join(str(t).strip()[:40] for t, _ in celdas[:4]) if (ini < 0 or not (g(ccod) or g(cdet))) else ""})
     return {"filas": datos, "blanco": cuenta["blanco"], "amarillo": cuenta["amarillo"], "naranja": cuenta["naranja"],
-            "otro": cuenta["otro"], "muestra": muestra, "colores": {f"{c} → {cl}": n for (c, cl), n in colores.most_common()}, "aviso": aviso}
+            "otro": cuenta["otro"], "muestra": muestra, "lineas": lineas,
+            "colores": {f"{c} → {cl}": n for (c, cl), n in colores.most_common()}, "aviso": aviso}
 
 
 # ------------------------------------------------------------------ .xlsx
@@ -296,17 +305,22 @@ def leer_filas(ruta, maximo=400):
     return estructurar(hoja, filas, maximo)
 
 
+def _columnas(enc_fila):
+    """Posición (0 = columna A) del código, el detalle y la cantidad según el encabezado: (ccod, cdet, ccan); None si no está."""
+    enc = [t for t, _ in enc_fila]
+    ccod = _col(enc, "código magnus", "codigo magnus")
+    if ccod is None:
+        ccod = _col(enc, "código", "codigo", "cód", "cod")
+    return ccod, _col(enc, "detalle", "descrip", "insumo"), _col(enc, "cantidad", "cant.")
+
+
 def estructurar(hoja, filas, maximo=400):
     """Igual que leer_filas pero desde filas ya leídas (también sirve para Google Sheets): cada fila = lista de (texto, '#RRGGBB'|None),
     con las filas vacías incluidas para que el número de fila coincida con el de la planilla. Agrega «col_codigo» (0 = columna A)."""
     for i, f in enumerate(filas[:60]):
         if _es_encabezado([t for t, _ in f if t]):
             enc = [t for t, _ in f]
-            ccod = _col(enc, "código magnus", "codigo magnus")
-            if ccod is None:
-                ccod = _col(enc, "código", "codigo", "cód", "cod")
-            cdet = _col(enc, "detalle", "descrip", "insumo")
-            ccan = _col(enc, "cantidad", "cant.")
+            ccod, cdet, ccan = _columnas(f)
             out = []
             for n, fila in enumerate(filas[i + 1:], i + 2):
                 celdas = [(t, c) for t, c in fila if t]

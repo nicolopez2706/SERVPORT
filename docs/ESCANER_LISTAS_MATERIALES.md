@@ -47,3 +47,12 @@ El portal repite este recorrido **en segundo plano** (`backend/app/zstats.py`, s
 - **Inconsistencias** por tipo: `sin_lista`, `acceso_roto`, `ilegible`, `solo_google`, `codigo_invalido`, `codigo_sin_regla`, `duplicado`, `version`, `varias_listas`. Para cada producto elige la **última revisión**.
 - Se refresca solo si tiene más de `Z_RESUMEN_HORAS` (24 h); `Z_RESUMEN_AUTO=0` lo apaga. Entra Ingeniería, Sistemas, Gerencia y Abastecimiento a verlo; lo refrescan Ingeniería, Sistemas y el usuario de servicio.
 - Pantalla/API: `GET /api/zstats`, `GET /api/zstats/inconsistencias`, `POST /api/zstats/refrescar`.
+
+## Exportar a Excel las filas naranja y amarillas (agregado el 15/12)
+Para que **Ingeniería** vea solo lo naranja y **Abastecimiento** solo lo amarillo (que tiene que codificar en Magnus):
+- **Pantalla:** menú «Control» → **Listas: naranja y amarillo** (`#/listas-colores`). Tres botones: *los dos*, *solo naranjas · Ingeniería*, *solo amarillos · Abastecimiento*. Lo ven Abastecimiento, Ingeniería, Gerencia y Sistemas (permiso `zstats_exportar`).
+- **API:** `GET /api/zstats/exportar?color=todos|naranja|amarillo[&familia=RIT]` devuelve `{name, base64, resumen}` (igual que el Excel de Cronos).
+- **Qué trae el Excel:** una hoja por color con familia, producto, **fila en la planilla**, código, detalle, cantidad y archivo; una hoja «Productos» (cuántas filas naranja y amarillas tiene cada producto) y una hoja «Info» (fecha de los datos, cuántas carpetas no se pudieron leer, cómo se cuenta).
+- **De dónde salen los datos:** del último recorrido de `zstats.py` (no abre Z: al descargar, es inmediato). Desde esta versión el recorrido guarda también las filas amarillas y naranjas (`version: 2` en `z_resumen.json`). **La primera vez hay que apretar «Actualizar recorrido»** (tarda unos minutos); mientras tanto el botón avisa que el recorrido guardado es anterior.
+- **Qué no incluye:** productos sin lista, con acceso roto o ilegibles, y los que están **solo en Google Sheets** si todavía no está configurada la cuenta de servicio (la hoja «Info» dice cuántos son). Una fila con celdas de los dos colores se cuenta una sola vez, como naranja.
+- Es **solo lectura**: no modifica nada en Z: ni en S:.

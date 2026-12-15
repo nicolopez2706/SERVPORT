@@ -1,0 +1,126 @@
+"""Exportar a Excel las filas naranja (Ingeniería) y amarillas (Abastecimiento) de las listas de materiales. Datos inventados."""
+import base64
+import io
+import json
+
+import openpyxl
+import pytest
+
+from test_core import env  # noqa: F401
+from test_pase_azul import pz, P, AMAR, NARA  # noqa: F401
+from app import bom_colores
+from app import exportar_listas as EX
+from app import zstats as Z
+from app.permissions import PermissionDenied
+from app.router import dispatch
+from app.security import make_token
+
+
+@pytest.fixture()
+def zs(pz, monkeypatch):
+    Z.vacio_para_pruebas()
+    monkeypatch.setenv("Z_RESUMEN_AUTO", "0")
+    u, docs, arch, filas = pz
+    Z.escanear_ahora()
+    return u, docs
+
+
+def _libro(r):
+    return openpyxl.load_workbook(io.BytesIO(base64.b64decode(r["base64"])))
+
+
+def _filas(ws):
+    return [list(f) for f in ws.iter_rows(min_row=2, values_only=True)]
+
+
+def test_las_filas_coloreadas_se_guardan_con_su_codigo_y_detalle():
+    fila = lambda *c: [(t, col) for t, col in c]
+    filas = [
+        fila(("Item", None), ("Referencia", None), ("Detalle", None), ("Código Magnus", None), ("Cantidad", None)),
+        fila(("1", None), ("R1", None), ("Tornillo", None), ("TOR001", None), ("4", None)),
+        fila(("2", "#FFFF00"), ("R2", "#FFFF00"), ("Cable", "#FFFF00"), ("CAB002", "#FFFF00"), ("2", "#FFFF00")),
+        fila(("3", "#FFC000"), ("R3", None), ("Placa a definir", "#FFC000"), ("", "#FFC000"), ("1", None)),
+    ]
+    r = bom_colores.clasificar_filas(filas)
+    assert (r["blanco"], r["amarillo"], r["naranja"]) == (1, 1, 1)
+    assert r["lineas"] == [
+        {"fila": 3, "color": "amarillo", "codigo": "CAB002", "detalle": "Cable", "cantidad": "2", "texto": ""},
+        {"fila": 4, "color": "naranja", "codigo": "", "detalle": "Placa a definir", "cantidad": "1", "texto": ""},
+    ]
+
+
+def test_sin_encabezado_se_guarda_el_principio_de_la_fila():
+    filas = [[("a", None), ("b", "#FFFF00"), ("c", None)]]
+    r = bom_colores.clasificar_filas(filas)
+    assert r["lineas"][0]["fila"] == 1 and r["lineas"][0]["texto"] == "a | b | c" and r["lineas"][0]["codigo"] == ""
+
+
+def test_el_recorrido_guarda_las_filas_y_el_excel_las_separa_por_color(zs):
+    u, _ = zs
+    d = json.loads(Z._ruta().read_text(encoding="utf-8"))
+    assert d["version"] == 2
+    r = EX.exportar(u["ing@x"])
+    wb = _libro(r)
+    assert wb.sheetnames == ["Naranjas - Ingeniería", "Amarillos - Abastecimiento", "Productos", "Info"]
+    nara = _filas(wb["Naranjas - Ingeniería"])
+    amar = _filas(wb["Amarillos - Abastecimiento"])
+    # TMS0K3009AA tiene la fila 3 en naranja (la 4 en amarillo); BBXYZ100_55_AA, la fila 3 en amarillo
+    assert [(f[0], f[1], f[2], f[3], f[4]) for f in nara] == [("TR", "TMS0K3009AA", 3, "COD0002", "Insumo 2")]
+    assert [(f[0], f[1], f[2], f[3]) for f in amar] == [("BB", "BBXYZ100_55_AA", 3, "COD0002"), ("TR", "TMS0K3009AA", 4, "COD0003")]
+    assert nara[0][6].startswith("TMS0K3009AA_L1V1R0")
+    assert r["resumen"]["filas"] == {"naranja": 1, "amarillo": 2} and r["resumen"]["sin_lista"] == 1
+    prod = {f[1]: f[2:5] for f in _filas(wb["Productos"])}
+    assert prod == {"BBXYZ100_55_AA": [0, 1, 2], "TMS0K3009AA": [1, 1, 3]}                      # el producto todo blanco no aparece
+    info = dict(_filas(wb["Info"]))
+    assert info["Carpetas revisadas"] == 4 and info["Con lista leída"] == 3 and info["Recorrido incompleto"] == "no"
+
+
+def test_un_solo_color_para_cada_area(zs):
+    u, _ = zs
+    r = EX.exportar(u["ing@x"], "naranja")
+    wb = _libro(r)
+    assert wb.sheetnames == ["Naranjas - Ingeniería", "Productos", "Info"] and r["name"].startswith("listas_naranjas_ingenieria_")
+    assert [f[1] for f in _filas(wb["Productos"])] == ["TMS0K3009AA"]
+    r = EX.exportar(u["ab@x"], "amarillo")
+    wb = _libro(r)
+    assert wb.sheetnames == ["Amarillos - Abastecimiento", "Productos", "Info"] and r["resumen"]["filas"] == {"amarillo": 2}
+    assert r["name"].startswith("listas_amarillos_abastecimiento_")
+
+
+def test_filtro_por_familia_y_errores_claros(zs):
+    u, _ = zs
+    r = EX.exportar(u["ing@x"], "todos", "bb")
+    assert r["resumen"]["filas"] == {"naranja": 0, "amarillo": 1} and r["name"].endswith(".xlsx") and "_bb_" in r["name"]
+    with pytest.raises(ValueError, match="Color desconocido"):
+        EX.exportar(u["ing@x"], "rojo")
+    with pytest.raises(ValueError, match="No hay carpetas de la familia"):
+        EX.exportar(u["ing@x"], "todos", "NOEXISTE")
+
+
+def test_sin_recorrido_o_con_recorrido_viejo_avisa_que_hay_que_actualizar(pz, monkeypatch):
+    u, *_ = pz
+    Z.vacio_para_pruebas()
+    monkeypatch.setenv("Z_RESUMEN_AUTO", "0")
+    with pytest.raises(ValueError, match="Todavía no hay un recorrido"):
+        EX.exportar(u["ing@x"])
+    Z.escanear_ahora()
+    d = json.loads(Z._ruta().read_text(encoding="utf-8"))
+    d["version"] = 1                                                           # recorrido hecho antes de guardar las filas
+    for p in d["productos"]:
+        p.pop("lin", None)
+    Z._ruta().write_text(json.dumps(d), encoding="utf-8")
+    Z.vacio_para_pruebas()
+    with pytest.raises(ValueError, match="Actualizar recorrido"):
+        EX.exportar(u["ing@x"])
+
+
+def test_permisos_y_ruta(zs):
+    u, _ = zs
+    with pytest.raises(PermissionDenied):
+        EX.exportar({"role": "Administración", "email": "a@x", "name": "x"})
+    st, r = dispatch("GET", "/api/zstats/exportar", {"color": "amarillo"}, {}, make_token("ing@x"))
+    assert st == 200 and r["name"].endswith(".xlsx") and base64.b64decode(r["base64"])[:2] == b"PK"
+    st, r = dispatch("GET", "/api/zstats/exportar", {"color": "rojo"}, {}, make_token("ing@x"))
+    assert st == 400 and "Color desconocido" in r["detail"]
+    st, _ = dispatch("GET", "/api/zstats/exportar", {}, {}, None)
+    assert st == 401

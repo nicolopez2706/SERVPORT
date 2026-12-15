@@ -12,6 +12,7 @@ import os
 import threading
 import time
 from collections import Counter, defaultdict
+from pathlib import Path
 
 from . import codificacion, ldm
 from .config import settings
@@ -71,8 +72,12 @@ def _registro(fam, nom, carpeta):
         av = []
     cod = ldm._codigo_de_carpeta(nom)
     chk = codificacion.leer(cod)
+    arch = str(f.get("archivo") or "")
+    arch = "Google Sheets" if arch.startswith("google:") else Path(arch).name if arch else ""
     return {"fam": fam, "prod": nom, "est": f["estado"], "pase": f.get("pase", ""), "filas": f["filas"], "b": f["blanco"], "a": f["amarillo"],
             "n": f["naranja"], "o": f["otro"], "det": str(f.get("detalle", ""))[:160], "otras": f.get("otras_listas", 0), "av": [str(x)[:200] for x in av[:4]],
+            "arch": arch[:160], "hoja": str(f.get("hoja") or "")[:60],
+            "lin": [[x["fila"], x["color"][0], x["codigo"], x["detalle"], x["cantidad"], x["texto"]] for x in f.get("lineas", [])],      # n = naranja, a = amarillo
             "cod": cod, "clave": ldm._clave(cod), "cod_ok": bool(chk["valido"]), "cod_fam": chk["familia"] or "", "cod_err": "; ".join(chk["errores"][:2])[:160]}
 
 
@@ -95,7 +100,7 @@ def escanear_ahora(raiz=None, limite=0):
             if time.time() - t0 > MAX_SEGUNDOS:
                 incompleto = True
                 break
-        datos = {"version": 1, "raiz": str(raiz), "actualizado": time.strftime("%Y-%m-%dT%H:%M:%S"), "segundos": round(time.time() - t0, 1),
+        datos = {"version": 2, "raiz": str(raiz), "actualizado": time.strftime("%Y-%m-%dT%H:%M:%S"), "segundos": round(time.time() - t0, 1),
                  "incompleto": incompleto, "total_carpetas": len(prods), "productos": filas}
         tmp = _ruta().with_suffix(".tmp")
         tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -162,6 +167,18 @@ def _base(u, familia=""):
     edad = (time.time() - time.mktime(time.strptime(d["actualizado"], "%Y-%m-%dT%H:%M:%S"))) / 3600
     meta.update({"disponible": True, "actualizado": d["actualizado"], "antiguedad_horas": round(edad, 1), "incompleto": bool(d.get("incompleto")),
                  "carpeta_revisada": d["raiz"], "filtro_familia": familia or ""})
+    return filas, meta
+
+
+def filas_con_lineas(u, familia=""):
+    """(filas del último recorrido, datos de contexto) para exportar las filas amarillas y naranjas. Si el recorrido guardado es de antes de
+    que se guardaran las filas (versión 1), no hay de dónde sacarlas: devuelve filas=None con el aviso."""
+    filas, meta = _base(u, familia)
+    if filas is None:
+        return None, meta
+    if (_est["datos"] or {}).get("version", 1) < 2:
+        return None, meta | {"disponible": False, "mensaje": "El último recorrido es anterior a esta función y no guardó las filas amarillas y naranjas. "
+                             "Pedí un recorrido nuevo (botón «Actualizar recorrido») y descargá de nuevo cuando termine: tarda unos minutos."}
     return filas, meta
 
 
