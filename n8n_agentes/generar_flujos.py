@@ -166,7 +166,6 @@ def avisos():
                   (0, 200), _cred("httpHeaderAuth", "SERVPORT entrada eventos"), webhookId=nid("webhook-servport-eventos")))
     N.append(nodo("Probar a mano", "n8n-nodes-base.manualTrigger", 1, {}, (0, 420)))
     N.append(nodo("Evento de ejemplo", "n8n-nodes-base.code", 2, {"jsCode": JS_EJEMPLO}, (220, 420)))
-    N.append(nodo("Probar derivación a mano", "n8n-nodes-base.manualTrigger", 1, {}, (0, 600)))
     N.append(nodo("Evento de ejemplo (consulta derivada)", "n8n-nodes-base.code", 2, {"jsCode": JS_EJEMPLO_DERIVACION}, (220, 600)))
     N.append(nodo("Armar avisos", "n8n-nodes-base.code", 2, {"jsCode": JS_AVISOS}, (440, 300)))
     N.append(_if_true("¿Va por Slack?", "={{ $json.slack }}", (680, 160)))
@@ -178,7 +177,7 @@ def avisos():
     _conectar(C, "Aviso del portal", "Armar avisos")
     _conectar(C, "Probar a mano", "Evento de ejemplo")
     _conectar(C, "Evento de ejemplo", "Armar avisos")
-    _conectar(C, "Probar derivación a mano", "Evento de ejemplo (consulta derivada)")
+    _conectar(C, "Probar a mano", "Evento de ejemplo (consulta derivada)")      # n8n permite UN solo Manual Trigger por flujo: un clic prueba las dos cosas
     _conectar(C, "Evento de ejemplo (consulta derivada)", "Armar avisos")
     _conectar(C, "Armar avisos", "¿Va por Slack?")
     _conectar(C, "Armar avisos", "¿Va por correo?")

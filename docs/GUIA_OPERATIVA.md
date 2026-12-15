@@ -52,7 +52,7 @@ Hay además un flujo viejo, `portal-avisos.json` (solo mail, webhook `portal-eve
 Pasos (en n8n, en el navegador):
 1. *Credentials* → crear, con los **nombres exactos** de la tabla: `Mistral SERVPORT`, `SERVPORT entrada agentes`, `SERVPORT agente …` (6), `SERVPORT entrada eventos`, `SERVPORT n8n`, `Slack SERVPORT`, `Gmail SERVPORT`.
 2. *Workflows* → *Import from file* → los tres JSON. Abrir cada nodo con ⚠ y elegir la credencial.
-3. Probar cada flujo con *Test workflow* (los de avisos tienen botones «Probar a mano» y «Probar derivación a mano»), recién después **activarlos**.
+3. Probar cada flujo con *Test workflow* (los de avisos tienen un solo botón, «Probar a mano», que manda **dos avisos de prueba**: un pase a azul y una consulta derivada), recién después **activarlos**.
 4. En el `.env` del portal (ver sección 9) poner las direcciones de los webhooks de **producción** y las claves; reiniciar el portal.
 
 Requisito: n8n reciente. **Verificado con n8n 2.47.7** (Node.js 24): trae el nodo «Mistral Cloud Chat Model» (credencial *Mistral Cloud API*), que es el que usan los flujos. Antes de importar, probá tu cuenta con `backend\probar_mistral.py` (PowerShell COMÚN; ver `docs/AGENTES_N8N.md`).
@@ -65,7 +65,7 @@ Requisito: n8n reciente. **Verificado con n8n 2.47.7** (Node.js 24): trae el nod
    - Avisos del sistema: `#servport-pedidos`, `#servport-pase-azul`, `#servport-agentes`, `#servport-control`, `#servport-produccion`.
    - **Consultas derivadas por área**: `#servport-ingenieria`, `#servport-abastecimiento`, `#servport-administracion`, `#servport-gerencia`, `#servport-sistemas`, `#servport-produccion` (el mismo de arriba sirve para Producción).
    Si preferís otros nombres: los de avisos se cambian arriba del nodo «Armar avisos» (flujo `servport-avisos`) y los de las áreas en `backend\catalogos\derivaciones.json`.
-5. Prueba: flujo de avisos → *Probar a mano* → tiene que llegar un mensaje a `#servport-pase-azul`; *Probar derivación a mano* → a `#servport-sistemas`.
+5. Prueba: flujo de avisos → *Probar a mano* → tienen que llegar **dos** mensajes: uno a `#servport-pase-azul` y otro (la consulta derivada de prueba) a `#servport-sistemas`.
 Si n8n dice `missing_scope`, agregar el permiso que nombra el error en la app de Slack y reinstalarla. **Limitación**: los botones de Slack son enlaces al portal; los botones interactivos (aprobar desde Slack) necesitarían una dirección pública con HTTPS y **no se hacen**: aprobar es siempre desde el portal.
 
 ## 3. Mail (Gmail)

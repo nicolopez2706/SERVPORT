@@ -50,17 +50,6 @@
       }
     },
     {
-      "id": "3fa773b3-abf8-5948-ae0b-237d47b7ea14",
-      "name": "Probar derivación a mano",
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [
-        0,
-        600
-      ],
-      "parameters": {}
-    },
-    {
       "id": "8aeb027f-5b3e-5bf5-b1d8-49748c62ad06",
       "name": "Evento de ejemplo (consulta derivada)",
       "type": "n8n-nodes-base.code",
@@ -236,6 +225,11 @@
             "node": "Evento de ejemplo",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Evento de ejemplo (consulta derivada)",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -245,17 +239,6 @@
         [
           {
             "node": "Armar avisos",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Probar derivación a mano": {
-      "main": [
-        [
-          {
-            "node": "Evento de ejemplo (consulta derivada)",
             "type": "main",
             "index": 0
           }

@@ -146,3 +146,16 @@ def test_js_consulta_derivada_va_al_canal_y_correos_del_area():
     o4 = correr_js(codigo(f, "Armar avisos"), ev)[0]["json"]
     assert "<script>" not in o4["html"] and "&lt;script&gt;" in o4["html"]
     assert "<script>" not in json.loads(o4["blocks"])["blocks"][1]["text"]["text"]
+
+
+def test_cada_flujo_tiene_a_lo_sumo_un_manual_trigger():
+    """n8n (2.x) rechaza un segundo «Manual Trigger» en el mismo flujo ('Only one Manual Trigger node is allowed'): al importar se pierde y la prueba no arranca."""
+    for f in sorted((RAIZ / "workflows").glob("*.json")):
+        nodos = json.loads(f.read_text(encoding="utf-8"))["nodes"]
+        assert sum(1 for n in nodos if n["type"].endswith("manualTrigger")) <= 1, f.name
+
+
+def test_un_solo_clic_de_prueba_manda_pase_azul_y_consulta_derivada():
+    d = cargar("servport-avisos.json")
+    destinos = {c["node"] for c in d["connections"]["Probar a mano"]["main"][0]}
+    assert destinos == {"Evento de ejemplo", "Evento de ejemplo (consulta derivada)"}
