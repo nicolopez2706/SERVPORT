@@ -22,7 +22,8 @@ class HttpError(Exception):
 
 
 def _perms(u):
-    return [p for p, roles in PERMS.items() if u["role"] in roles]
+    # «zstats_exportar» solo se ofrece si la exportación está prendida en esta PC (EXPORTAR_LISTAS=1): así la pantalla ni aparece donde no corresponde
+    return [p for p, roles in PERMS.items() if u["role"] in roles and (p != "zstats_exportar" or exportar_listas.habilitada())]
 
 
 def _login(u, m, q, b):

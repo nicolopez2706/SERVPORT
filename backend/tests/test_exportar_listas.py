@@ -20,6 +20,7 @@ from app.security import make_token
 def zs(pz, monkeypatch):
     Z.vacio_para_pruebas()
     monkeypatch.setenv("Z_RESUMEN_AUTO", "0")
+    monkeypatch.setenv("EXPORTAR_LISTAS", "1")                                  # en esta PC está prendida
     u, docs, arch, filas = pz
     Z.escanear_ahora()
     return u, docs
@@ -98,6 +99,7 @@ def test_filtro_por_familia_y_errores_claros(zs):
 
 
 def test_sin_recorrido_o_con_recorrido_viejo_avisa_que_hay_que_actualizar(pz, monkeypatch):
+    monkeypatch.setenv("EXPORTAR_LISTAS", "1")
     u, *_ = pz
     Z.vacio_para_pruebas()
     monkeypatch.setenv("Z_RESUMEN_AUTO", "0")
@@ -124,3 +126,15 @@ def test_permisos_y_ruta(zs):
     assert st == 400 and "Color desconocido" in r["detail"]
     st, _ = dispatch("GET", "/api/zstats/exportar", {}, {}, None)
     assert st == 401
+
+
+def test_apagada_por_defecto_no_se_ofrece_ni_se_puede_usar(zs, monkeypatch):
+    u, _ = zs
+    monkeypatch.delenv("EXPORTAR_LISTAS", raising=False)
+    st, me = dispatch("GET", "/api/me", {}, {}, make_token("ing@x"))
+    assert st == 200 and "zstats_exportar" not in me["perms"] and "zstats_ver" in me["perms"]      # el resto sigue igual
+    st, r = dispatch("GET", "/api/zstats/exportar", {}, {}, make_token("ing@x"))
+    assert st == 403 and "EXPORTAR_LISTAS=1" in r["detail"]
+    monkeypatch.setenv("EXPORTAR_LISTAS", "1")
+    st, me = dispatch("GET", "/api/me", {}, {}, make_token("ing@x"))
+    assert "zstats_exportar" in me["perms"]

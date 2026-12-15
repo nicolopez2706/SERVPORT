@@ -10,15 +10,21 @@ Qué trae cada hoja:
 Una fila con celdas de los dos colores se cuenta una sola vez, como naranja (la regla es «el peor color de la fila»), igual que en el escáner."""
 import base64
 import io
+import os
 import time
 
 from . import zstats
-from .permissions import require
+from .permissions import PermissionDenied, require
 
 COLORES = {"naranja": "Naranjas - Ingeniería", "amarillo": "Amarillos - Abastecimiento"}
 AREA = {"naranja": "Ingeniería", "amarillo": "Abastecimiento"}
 PLURAL = {"naranja": "naranjas", "amarillo": "amarillas"}
 PIDEN = {"todos": ("naranja", "amarillo"), "naranja": ("naranja",), "amarillo": ("amarillo",)}
+
+
+def habilitada():
+    """La exportación está APAGADA por defecto: se prende en una PC con EXPORTAR_LISTAS=1 en backend\\.env (por ahora, solo la PC de Nico)."""
+    return os.getenv("EXPORTAR_LISTAS", "").strip().lower() in ("1", "true", "si", "sí", "on")
 
 
 def _lineas(filas, color):
@@ -47,6 +53,8 @@ def _estilo(ws, anchos, filas_datos):
 def exportar(u, color="todos", familia=""):
     """Devuelve {"name", "base64", "resumen"} con el Excel. color: «todos», «naranja» o «amarillo»."""
     require(u, "zstats_exportar")
+    if not habilitada():
+        raise PermissionDenied("La exportación de filas naranja y amarillas no está habilitada en esta PC (se prende con EXPORTAR_LISTAS=1 en backend\\.env).")
     color = (color or "todos").strip().lower()
     if color not in PIDEN:
         raise ValueError(f"Color desconocido «{color}». Elegí «todos», «naranja» o «amarillo».")
