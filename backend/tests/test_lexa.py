@@ -461,15 +461,25 @@ def _pedir(app, ruta, cab=None):
              "client": ("127.0.0.1", 1), "server": ("x", 80), "root_path": ""}
     out = {"st": None, "h": {}, "body": b""}
 
-    async def receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
+    async def correr():
+        pedido_dado, fin = [False], asyncio.Event()
 
-    async def send(m):
-        if m["type"] == "http.response.start":
-            out["st"], out["h"] = m["status"], {k.decode().lower(): v.decode("latin-1") for k, v in m["headers"]}
-        elif m["type"] == "http.response.body":
-            out["body"] += m.get("body", b"")
-    asyncio.run(app(scope, receive, send))
+        async def receive():                      # como un navegador real: primero el pedido y después queda en silencio hasta que termina la respuesta
+            if not pedido_dado[0]:
+                pedido_dado[0] = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await fin.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(m):
+            if m["type"] == "http.response.start":
+                out["st"], out["h"] = m["status"], {k.decode().lower(): v.decode("latin-1") for k, v in m["headers"]}
+            elif m["type"] == "http.response.body":
+                out["body"] += m.get("body", b"")
+                if not m.get("more_body"):
+                    fin.set()
+        await asyncio.wait_for(app(scope, receive, send), 20)       # nunca queda colgada: a los 20 s falla con un mensaje claro
+    asyncio.run(correr())
     return out["st"], out["h"], out["body"]
 
 
