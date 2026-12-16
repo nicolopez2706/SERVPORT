@@ -203,14 +203,39 @@ from pathlib import Path as _Path
 _INDEX = _Path(__file__).resolve().parent.parent / "app" / "static" / "index.html"
 
 
-def _cara_js(expr):
-    """Corre en node la función lexaFace del index.html y devuelve lo que imprime `expr` (JSON)."""
+# Un contexto 2D de mentira: anota cada llamada y deja correr el dibujo sin pantalla (el motor de dibujo no toca el DOM)
+_PRELUDIO_JS = r"""
+globalThis.Path2D = class { constructor(d) { this.d = d; } };
+const _AW = __AW__, _AH = __AH__;                                      // el tamaño real del PNG (se lee del archivo)
+function _ctx(calls) {
+  const c = {};
+  ['setTransform', 'clearRect', 'scale', 'save', 'restore', 'beginPath', 'arc', 'clip', 'fillRect', 'translate', 'rotate', 'drawImage', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fill', 'stroke', 'ellipse', 'rect', 'fillText', 'putImageData']
+    .forEach((m) => { c[m] = (...a) => { calls.push([m, a]); }; });
+  c.createLinearGradient = c.createRadialGradient = (...a) => { calls.push(['grad', a]); return { addColorStop() {} }; };
+  c.createImageData = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h });
+  return c;
+}
+function _niv(calls) {
+  const R = LX_ATLAS.capas.mouth, d = new Uint8ClampedArray(R.sw * R.sh * 4).fill(200);
+  return { c: { width: _AW, height: _AH }, fx: 1, fy: 1, px: { mouth: { d, w: R.sw, h: R.sh } }, fab: (w, h) => ({ width: w, height: h, getContext: () => _ctx(calls) }) };
+}
+const _malo = (a) => a.some((v) => typeof v === 'number' && !Number.isFinite(v));
+"""
+
+
+def _cara_js(expr, prelude=False):
+    """Corre en node el código puro de la cara del index.html (ánimos, geometría, dibujo, lexaFace) y devuelve lo que imprime `expr` (JSON)."""
     if not _shutil.which("node"):
         pytest.skip("node no está instalado")
     html = _INDEX.read_text(encoding="utf-8")
     a, b = html.index("const LX_MOODS"), html.index("/* «pensando…» honesto")
-    prog = html[a:b] + "\nconsole.log(JSON.stringify(" + expr + "));"
-    r = _subprocess.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    pre = ""
+    if prelude:
+        import struct
+        w, h = struct.unpack(">II", _INDEX.with_name("lexa_capas.png").read_bytes()[16:24])
+        pre = _PRELUDIO_JS.replace("__AW__", str(w)).replace("__AH__", str(h))
+    prog = html[a:b] + pre + "\nconsole.log(JSON.stringify(" + expr + "));"
+    r = _subprocess.run(["node", "-e", prog], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     return _json.loads(r.stdout)
 
@@ -221,47 +246,109 @@ def test_la_cara_tiene_todos_los_animos_que_acepta_el_portal():
     assert set(moods) == set(lexa.ANIMOS), (moods, lexa.ANIMOS)          # lo que Lexa puede pedir y lo que se sabe dibujar no se desfasan
 
 
-def test_cada_animo_se_dibuja_completo_y_accesible():
-    svgs = _cara_js("Object.keys(LX_MOODS).map((m) => [m, lexaFace(m, 'sm', true, true), lexaFace(m, 'lg', false, false), lexaFace(m, 'sm')])")
-    neutral = svgs[0][3]
-    for m, viva, con_rol, quieta in svgs:
-        assert f'data-m="{m}"' in viva and "lxlive" in viva and 'aria-hidden="true"' in viva, m
-        assert 'role="img"' in con_rol and "aria-label=" in con_rol and "lxlive" not in con_rol, m
-        assert "undefined" not in viva and "NaN" not in viva and "Infinity" not in viva, m
-        if m != "neutral":
-            assert quieta.split("data-k=")[1:] != neutral.split("data-k=")[1:], m            # cada ánimo cambia de verdad algún rasgo (ojos, cejas, boca…)
+def test_cada_animo_tiene_sus_numeros_y_se_distingue_del_neutral():
+    r = _cara_js("""(() => {
+      const ks = Object.keys(LX_D), res = {};
+      for (const m of Object.keys(LX_MOODS)) res[m] = { claves: Object.keys(LX_P[m]).sort().join() === ks.slice().sort().join(), distintos: ks.filter((k) => LX_P[m][k] !== LX_P.neutral[k]).length };
+      return res;
+    })()""")
+    for m, v in r.items():
+        assert v["claves"], m                                                          # ningún ánimo se queda sin algún número (todos parten de LX_D)
+        assert (v["distintos"] > 0) == (m != "neutral"), (m, v)                        # cada ánimo cambia de verdad algún rasgo (ojos, cejas, boca…)
+
+
+def test_lexaface_es_un_canvas_accesible_y_un_animo_desconocido_cae_a_neutral():
+    caras = _cara_js("Object.keys(LX_MOODS).map((m) => [m, lexaFace(m, 'sm', true, true), lexaFace(m, 'lg', false, false), lexaFace(m, 'md')])")
+    for m, viva, con_rol, quieta in caras:
+        assert viva.startswith("<canvas ") and f'data-m="{m}"' in viva and "lxlive" in viva and 'aria-hidden="true"' in viva, m
+        assert 'role="img"' in con_rol and "aria-label=" in con_rol and "lxlive" not in con_rol and "aria-hidden" not in con_rol, m
+        assert "lxlive" not in quieta, m
+        for x in (viva, con_rol, quieta):
+            assert "undefined" not in x and "NaN" not in x and "Infinity" not in x, m
+    d = _cara_js("[lexaFace('inventado'), lexaFace('feliz', 'md', true, true, 'inventado'), lexaFace('feliz', 'md', true, true, 'pensando')]")
+    assert 'data-m="neutral"' in d[0] and "data-from" not in d[1] and 'data-from="pensando"' in d[2]       # el ánimo del que arranca solo vale si existe
 
 
 def test_los_numeros_de_cada_animo_dan_formas_validas_tambien_a_mitad_de_camino():
-    """La cara se transforma interpolando números: cualquier punto intermedio entre dos ánimos (y con el parpadeo) tiene que dibujar formas válidas."""
+    """La cara se transforma interpolando números: cualquier punto intermedio entre dos ánimos (con rebote del resorte, parpadeo, charla y mouse) tiene que dar geometría válida."""
     r = _cara_js("""(() => {
-      const malos = [], ks = Object.keys(LX_P); const num = /^[-0-9., MQCLZlmqcz]+$/;
-      const revisar = (A, que) => { for (const k in A) for (const a in A[k]) { const v = String(A[k][a]); if (/NaN|undefined|Infinity/.test(v)) malos.push(que + ' ' + k + '.' + a + '=' + v); if (a === 'd' && !num.test(v)) malos.push(que + ' ' + k + ' d=' + v); } };
+      const malos = [], ks = Object.keys(LX_P), R = LX_ATLAS.capas.mouth;
+      const sprite = { d: new Uint8ClampedArray(R.sw * R.sh * 4).fill(210), w: R.sw, h: R.sh };
       for (const a of ks) for (const b of ks) for (const u of [0, .25, .5, .75, 1, 1.12]) {          // 1.12 = rebote del resorte
         const p = {}; for (const k in LX_P[a]) p[k] = LX_P[a][k] + (LX_P[b][k] - LX_P[a][k]) * u;
-        revisar(lxAttrs(p, 3.3, true, { blink: .03, gx: 1, gy: -1 }), a + '>' + b + '@' + u);
+        const q = lxPose(p, 3.3, true, { blink: .6, talk: 1, hr: 3.4, hx: 4.2, hy: 1.8 }), ex = [q.hr, q.hx, q.hy, q.resp];
+        if (ex.some((v) => !Number.isFinite(v)) || Math.abs(q.hr) > 6.5 + 1e-9 || Math.abs(q.hx) > 5 + 1e-9) malos.push([a, b, u, 'pose', ex]);
+        for (const oj of [LX_OJOS.L, LX_OJOS.R]) { const g = lxParpados(oj, lxClamp(p.eo, 0, 1.2) * (1 - q.blink), p.ec, p.eq); if ([...g.yu, ...g.yl, ...g.ya].some((v) => !Number.isFinite(v))) malos.push([a, b, u, 'parpados']); }
+        const g = lxBoca(p); if ([...g.x, ...g.yU, ...g.yL].some((v) => !Number.isFinite(v))) malos.push([a, b, u, 'boca']);
+        for (let j = 0; j < R.sw; j += 6) { const c = lxBocaCol(p, R.dx + j); if (!(c.cut >= 3 && c.cut <= R.sh - 3) || !Number.isFinite(c.dyU) || !Number.isFinite(c.dyL)) malos.push([a, b, u, 'col', j]); }
+        const out = { d: new Uint8ClampedArray(LX_REGBOCA.w * LX_REGBOCA.h * 4), w: LX_REGBOCA.w, h: LX_REGBOCA.h }, n = lxBocaWarp(sprite, p, 1, out);
+        if (!(n > 200)) malos.push([a, b, u, 'warp', n]);                                          // la boca deformada siempre deja píxeles (nunca desaparece)
       }
       return malos.slice(0, 5);
-    })()""")
+    })()""", prelude=True)
     assert r == [], r
 
 
-def test_lo_que_dibuja_la_cara_y_lo_que_el_motor_mueve_coinciden():
-    """Cada pieza que el motor actualiza tiene que existir en el dibujo (data-k) y viceversa; si no, algo quedaría quieto o se perdería."""
+def test_el_dibujo_corre_completo_con_un_contexto_de_mentira_y_solo_pide_lo_que_hay_en_el_atlas():
     r = _cara_js("""(() => {
-      const claves = Object.keys(lxAttrs(LX_P.neutral, 0, true));
-      const svg = lexaFace('neutral', 'sm', true);
-      const dib = [...new Set([...svg.matchAll(/data-k="(\\w+)"/g)].map((x) => x[1]))];
-      return { sinDibujo: claves.filter((k) => !dib.includes(k)), sinMotor: dib.filter((k) => !claves.includes(k)) };
-    })()""")
-    assert r == {"sinDibujo": [], "sinMotor": []}, r
+      const malos = [], resumen = {}, R = LX_ATLAS.capas;
+      for (const m of Object.keys(LX_MOODS)) for (const sz of Object.keys(LX_TAM)) for (const live of [false, true]) {
+        const calls = [], niv = _niv(calls);
+        lxDibujar(_ctx(calls), niv, LX_TAM[sz] * 2, LX_VISTA[sz], LX_P[m], 1.7, live, { blink: .4, talk: 1, hr: 2, hx: 1, hy: 0 });
+        const mal = calls.filter(([n, a]) => _malo(a));
+        const atlas = calls.filter(([n, a]) => n === 'drawImage' && a[0] === niv.c);
+        if (mal.length) malos.push([m, sz, live, 'NaN', mal[0][0]]);
+        if (atlas.some(([n, a]) => a[1] < 0 || a[2] < 0 || a[1] + a[3] > _AW + 1e-6 || a[2] + a[4] > _AH + 1e-6)) malos.push([m, sz, live, 'fuera del atlas']);
+        if (atlas.length < 7) malos.push([m, sz, live, 'faltan capas', atlas.length]);                  // cabeza, remera, pelo, 2 cejas y los párpados que haya
+        resumen[m + sz + live] = calls.length;
+      }
+      return { malos: malos.slice(0, 5), n: Object.keys(resumen).length };
+    })()""", prelude=True)
+    assert r["malos"] == [] and r["n"] == 8 * 4 * 2, r
 
 
-def test_un_animo_desconocido_cae_a_neutral_y_las_caras_no_comparten_ids():
-    d = _cara_js("[lexaFace('inventado'), lexaFace('feliz'), lexaFace('feliz')]")
-    assert 'data-m="neutral"' in d[0]
-    ids = [_re.search(r'<clipPath id="(\w+)"', x).group(1) for x in d]
-    assert len(set(ids)) == 3                                                          # cada cara su propio recorte circular
+def test_el_dibujo_pinta_los_adornos_de_cada_animo_y_la_boca_abierta():
+    r = _cara_js("""(() => {
+      const por = {};
+      for (const m of Object.keys(LX_MOODS)) {
+        const calls = [], niv = _niv(calls); lxDibujar(_ctx(calls), niv, 280, LX_VISTA.lg, LX_P[m], 1.7, true, {});
+        por[m] = { texto: calls.filter(([n]) => n === 'fillText').length, trazos: calls.filter(([n, a]) => n === 'stroke' || n === 'fill').length, elipses: calls.filter(([n]) => n === 'ellipse').length };
+      }
+      return por;
+    })()""", prelude=True)
+    assert r["no_se"]["texto"] == 1 and r["neutral"]["texto"] == 0               # la «?» solo aparece cuando no sabe
+    assert r["celebrando"]["trazos"] > r["neutral"]["trazos"] and r["sorprendida"]["trazos"] > r["neutral"]["trazos"]
+    assert r["celebrando"]["elipses"] >= 1                                       # con la boca bien abierta se ve la lengua
+
+
+def test_el_atlas_de_capas_existe_y_lo_que_usa_el_dibujo_esta_en_el():
+    import struct
+    html = _INDEX.read_text(encoding="utf-8")
+    atlas = _json.loads(_re.search(r"const LX_ATLAS = (\{.*?\});\n/\*LX_ATLAS:fin", html, _re.S).group(1))
+    png = _INDEX.with_name("lexa_capas.png").read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    w, h = struct.unpack(">II", png[16:24])
+    assert (atlas["W"], atlas["H"]) == (320, 320) and len(png) < 400_000                        # el atlas liviano: bajar la cara no pesa más que un logo
+    for nombre, r in atlas["capas"].items():
+        assert 0 <= r["sx"] and r["sx"] + r["sw"] <= w and 0 <= r["sy"] and r["sy"] + r["sh"] <= h, nombre
+        assert 0 <= r["dx"] and r["dx"] + r["sw"] <= 320 and 0 <= r["dy"] and r["dy"] + r["sh"] <= 320, nombre
+    usadas = set(_re.findall(r"lxCapa\(ctx, niv, '(\w+)'", html)) | set(_re.findall(r"capa: '(\w+)'", html)) | set(_re.findall(r"lxOjo\(ctx, niv, '(\w+)'", html))
+    assert usadas == set(atlas["capas"]), (usadas, set(atlas["capas"]))                       # ni falta ninguna capa ni sobra alguna
+    assert len(atlas["ojoL"]) >= 8 and len(atlas["ojoR"]) >= 8
+
+
+def test_la_imagen_de_capas_se_sirve_como_png_desde_static():
+    from app.main import static_file
+    r = static_file("lexa_capas.png")
+    assert r.status_code == 200 and r.media_type == "image/png"
+
+
+def test_el_script_de_capas_esta_y_no_se_sube_la_foto_original():
+    raiz = _INDEX.parent.parent.parent.parent
+    assert (raiz / "scripts" / "lexa_avatar" / "preparar_capas.py").exists()
+    html = _INDEX.read_text(encoding="utf-8")
+    assert "LX_ATLAS:inicio" in html and "LX_ATLAS:fin" in html
+    assert not list(raiz.glob("**/IMG_9684*")) and not list(raiz.glob("**/referencia*.jp*g"))        # la foto de referencia no va al repositorio
 
 
 def test_la_pantalla_no_pisa_la_clase_live_del_reloj_de_cronos():
