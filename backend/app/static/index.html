@@ -335,230 +335,114 @@ function ordersTable(list) {
   return `<div style="overflow:auto"><table><thead><tr><th>#</th><th>Pedido</th><th>Estado</th><th>Lo pidió</th><th>Cuándo</th></tr></thead><tbody>${list.map((o) => `<tr class="click" data-go="pedidos/${o.id}"><td class="muted">${o.id}</td><td><div class="tcell">${orderChip(o)}<div><b>${esc(title(o))}</b>${o.summary ? `<div class="muted small">${pl(o.summary.cells, 'celda')} en ${pl(o.summary.files, 'archivo')}</div>` : ''}</div></div></td><td>${pill(o.status)}</td><td>${esc(nameOf(o.created_by))}</td><td class="small">${fdate(o.created_at)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
-/* ---- Lexa: la cara (la foto 3D de referencia cortada en capas y animada en un <canvas>; el ánimo se cambia con data-m). Se genera con scripts/lexa_avatar/preparar_capas.py ---- */
+/* ---- Lexa: la cara (imágenes quietas, una por ánimo, que se mezclan y se mueven en un <canvas>; el ánimo se cambia con data-m). La imagen se arma con scripts/lexa_avatar/preparar_hoja.py ---- */
 const LX_MOODS = { neutral: 'Lexa', feliz: 'Lexa, contenta', celebrando: 'Lexa, festejando', pensando: 'Lexa, pensando', no_se: 'Lexa, no sabe cómo resolver eso', empatica: 'Lexa, con empatía', sorprendida: 'Lexa, sorprendida', guino: 'Lexa, te guiña un ojo' };
-/*LX_ATLAS:inicio (lo escribe scripts/lexa_avatar/preparar_capas.py)*/
-const LX_ATLAS = {"v":"1","W":320,"H":320,"capas":{"head":{"sx":0,"sy":0,"sw":199,"sh":247,"dx":40,"dy":23},"tee":{"sx":204,"sy":0,"sw":218,"sh":113,"dx":58,"dy":207},"hairF":{"sx":0,"sy":252,"sw":163,"sh":61,"dx":74,"dy":195},"mouth":{"sx":168,"sy":252,"sw":61,"sh":31,"dx":120,"dy":167},"browR":{"sx":236,"sy":252,"sw":53,"sh":25,"dx":153,"dy":104},"browL":{"sx":296,"sy":252,"sw":40,"sh":21,"dx":101,"dy":108},"lidR":{"sx":340,"sy":252,"sw":35,"sh":21,"dx":160,"dy":126},"lidL":{"sx":380,"sy":252,"sw":37,"sh":20,"dx":107,"dy":129}},"ojoL":[[111.3,136.5],[112.3,134.6],[115,133.2],[120,132.9],[126,132.9],[131,133.3],[134,134.4],[137.5,136.5],[139,139.2],[137.8,142],[134,143.6],[129,144],[124,143.9],[119,144.2],[115,144.4],[112.6,142.2],[111.3,139.5]],"ojoR":[[164.8,137.2],[166,133.5],[168.5,131.2],[173,130.3],[179,130.1],[185,130.2],[188.6,130.9],[190.4,133.5],[190.8,136.5],[189.2,139.8],[186,141.8],[180,142.8],[174,142.8],[169,142.2],[166,140.5]]};
+/*LX_ATLAS:inicio (lo escribe scripts/lexa_avatar/preparar_hoja.py)*/
+const LX_ATLAS = {"v":"2","W":1200,"H":640,"T":300,"tiles":{"neutral":[0,0],"feliz":[300,0],"celebrando":[600,0],"pensando":[900,0],"no_se":[0,300],"empatica":[300,300],"sorprendida":[600,300]},"A":{"feliz":[1.00165,0.03878,-0.07585,0.95278,10.65768,1.43602],"celebrando":[1.03182,0.01425,-0.08216,0.94128,2.20594,10.57616],"pensando":[1.02637,0.09663,-0.09137,0.97106,7.36816,-12.07793],"no_se":[0.95909,-0.2296,0.21195,0.95862,-22.51089,38.49222],"empatica":[0.98757,0.09569,-0.12171,0.9988,16.74935,-14.64597],"sorprendida":[1.0053,-0.07581,0.0283,0.88077,-7.00287,30.46447]},"ojos":{"neutral":{"L":{"sx":0,"sy":600,"sw":48,"sh":32,"dx":94,"dy":118},"R":{"sx":52,"sy":600,"sw":52,"sh":32,"dx":160,"dy":112}},"feliz":{"L":{"sx":108,"sy":600,"sw":44,"sh":28,"dx":94,"dy":119},"R":{"sx":156,"sy":600,"sw":52,"sh":32,"dx":159,"dy":109}},"pensando":{"L":{"sx":212,"sy":600,"sw":48,"sh":32,"dx":94,"dy":120},"R":{"sx":264,"sy":600,"sw":52,"sh":32,"dx":163,"dy":109}},"no_se":{"L":{"sx":320,"sy":600,"sw":44,"sh":32,"dx":96,"dy":110},"R":{"sx":368,"sy":600,"sw":56,"sh":32,"dx":161,"dy":119}},"empatica":{"L":{"sx":428,"sy":600,"sw":44,"sh":28,"dx":95,"dy":122},"R":{"sx":476,"sy":600,"sw":52,"sh":32,"dx":160,"dy":110}},"sorprendida":{"L":{"sx":532,"sy":600,"sw":44,"sh":32,"dx":98,"dy":112},"R":{"sx":580,"sy":600,"sw":52,"sh":36,"dx":163,"dy":107}}}};
 /*LX_ATLAS:fin*/
-/* La cara es la foto 3D de referencia cortada en capas (pelo y cabeza, cejas, remera) más ojos y boca que se dibujan por código; todo se mueve con canvas 2D.
-   Cada ánimo es un conjunto de números (no un dibujo distinto): la cara se redibuja entre uno y otro con resortes, por eso los cambios son fluidos. Las unidades son píxeles de la foto (320×320).
-   eo apertura de ojos (1 = la de la foto) · ec ojos felices en arco · lw guiño (ojo derecho) · eq párpado de abajo que sube (ojos entrecerrados al sonreír)
-   bl/br cejas: altura (negativo = arriba) · tl/tr cejas: la punta de adentro sube (grados) · ms curva de la sonrisa (1 = la de la foto) · mo apertura de boca (3 = la de la foto)
-   mp boca en «o» · mw ancho de boca · mx boca corrida · wv boca ondulada · hr/hx/hy inclinación y desplazamiento de la cabeza · bs rubor · xd..xo adornos */
-const LX_D = { eo: 1, ec: 0, lw: 0, eq: 0, bl: 0, br: 0, tl: 0, tr: 0, ms: 1, mo: 3, mp: 0, mw: 1, mx: 0, wv: 0, hr: 0, hx: 0, hy: 0, bs: 0, xd: 0, xq: 0, xf: 0, xh: 0, xs: 0, xo: 0 };
-const LX_P = {
-  neutral: {},
-  feliz: { eo: .92, eq: .3, bl: -1.4, br: -1.4, ms: 1.4, mo: 4.8, mw: 1.08, hr: 1.8, bs: .5 },
-  celebrando: { ec: 1, bl: -2.8, br: -2.8, ms: 1.75, mo: 9, mw: 1.16, hy: -1.2, bs: .65, xf: 1 },
-  pensando: { bl: 1.2, br: -3.4, tr: 2, eq: .1, ms: .25, mo: 1.8, mp: .5, mw: .62, mx: 6, hr: -3.6, hx: -1.5, xd: 1 },
-  no_se: { bl: -3.2, br: 1.6, tl: 3, tr: -4, ms: -.4, mo: 1.6, wv: 1, mw: .88, hr: 4.6, xq: 1 },
-  empatica: { tl: 6.5, tr: 6.5, bl: -.4, br: -.4, eq: .12, ms: .55, mo: 1.2, mw: .8, hr: -3, bs: .45, xh: 1 },
-  sorprendida: { bl: -4.6, br: -4.6, ms: .3, mo: 11, mw: .7, hy: -1.2, xo: 1 },
-  guino: { lw: 1, eq: .2, br: -2, ms: 1.35, mo: 4, mw: 1.1, hr: 3.2, bs: .55, xs: 1 },
-};
-Object.keys(LX_P).forEach((k) => { LX_P[k] = { ...LX_D, ...LX_P[k] }; });
+/* Cada ánimo usa una imagen quieta de la hoja (t). «guino» no tiene la suya: es «feliz» con el ojo derecho cerrado por código (gu).
+   Adornos (se dibujan afuera del círculo): xd puntitos de «pensando» · xq «?» · xf confeti · xh corazón · xs destello · xo rayitas de sorpresa.
+   Cada cara guarda un peso por ánimo (suman 1). Entre un ánimo y otro los pesos viajan con un resorte y las dos imágenes se cruzan alineadas por los anteojos (LX_ATLAS.A),
+   así se ve moverse la cabeza y no dos fotos encimadas. Las imágenes son las originales: acá solo se mueven, se mezclan y se les cierran los ojos. */
+const LX_E = { neutral: { t: 'neutral' }, feliz: { t: 'feliz' }, celebrando: { t: 'celebrando', xf: 1 }, pensando: { t: 'pensando', xd: 1 }, no_se: { t: 'no_se', xq: 1 }, empatica: { t: 'empatica', xh: 1 }, sorprendida: { t: 'sorprendida', xo: 1 }, guino: { t: 'feliz', xs: 1, gu: 1 } };
+const LX_NOMBRES = Object.keys(LX_MOODS);
 const lxClamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lxMix = (a, b, u) => a + (b - a) * u;
-const LX_PIVOTE = { x: 150, y: 238 };                    // la cabeza gira apoyada en la base del cuello
-const LX_CEJAS = { L: { c: [122, 118.5], capa: 'browL' }, R: { c: [178, 115], capa: 'browR' } };
-/* Vistas: qué parte de la foto se ve dentro del círculo según el tamaño (las chicas se acercan a la cara) */
-const LX_VISTA = { xs: { cx: 153, cy: 148, R: 104 }, sm: { cx: 153, cy: 148, R: 112 }, md: { cx: 152, cy: 150, R: 124 }, lg: { cx: 152, cy: 150, R: 136 } };
+const LX_RAD = Math.PI / 180, LX_VUELTA = Math.PI * 2;
+const LX_PIVOTE = { x: 150, y: 290 };                    // la figura se inclina apoyada en el pecho: la cabeza se mueve más que los hombros
+/* Vistas: qué parte del cuadro de 300 px se ve dentro del círculo según el tamaño (las chicas se acercan a la cara) */
+const LX_VISTA = { xs: { cx: 152, cy: 116, R: 88 }, sm: { cx: 150, cy: 118, R: 100 }, md: { cx: 150, cy: 122, R: 112 }, lg: { cx: 150, cy: 136, R: 132 } };
 const LX_TAM = { xs: 26, sm: 38, md: 50, lg: 140 };
 
-/* Los ojos: de cada polígono de la foto se sacan, a lo ancho, el borde de arriba y el de abajo; el párpado se arma con eso */
-function lxOjoCols(poly, n = 16) {
-  const xs = poly.map((q) => q[0]), x0 = Math.min(...xs), x1 = Math.max(...xs), cols = { x: [], top: [], bot: [] };
-  for (let i = 0; i <= n; i++) {
-    const x = lxClamp(x0 + (x1 - x0) * i / n, x0 + .01, x1 - .01), ys = [];
-    for (let j = 0; j < poly.length; j++) {
-      const a = poly[j], b = poly[(j + 1) % poly.length];
-      if ((a[0] <= x && b[0] > x) || (b[0] <= x && a[0] > x)) ys.push(a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]));
-    }
-    cols.x.push(x0 + (x1 - x0) * i / n); cols.top.push(Math.min(...ys)); cols.bot.push(Math.max(...ys));
-  }
-  return cols;
+/* matrices de canvas [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f. lxMul(m, n) aplica primero n y después m */
+const lxMul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+function lxInv(m) {
+  const det = m[0] * m[3] - m[1] * m[2], a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
+  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
 }
-const LX_OJOS = { L: lxOjoCols(LX_ATLAS.ojoL), R: lxOjoCols(LX_ATLAS.ojoR) };
-/* Párpados de un ojo. e = apertura (1 abierto, 0 cerrado) · ec = arco feliz · eq = párpado de abajo que sube.
-   Devuelve, por columna: yu (borde del párpado de arriba), yl (borde del de abajo) y ya (el arco). */
-function lxParpados(oj, e, ec, eq) {
-  const n = oj.x.length, r = { x: oj.x, top: oj.top, bot: oj.bot, yu: [], yl: [], ya: [] };
-  const x0 = oj.x[0], x1 = oj.x[n - 1], ym = (oj.top[0] + oj.bot[0] + oj.top[n - 1] + oj.bot[n - 1]) / 4;
-  for (let i = 0; i < n; i++) {
-    const u = (oj.x[i] - (x0 + x1) / 2) / ((x1 - x0) / 2), h = oj.bot[i] - oj.top[i];
-    const ya = ym + 1.2 - 4.4 * (1 - u * u);
-    const yu = oj.top[i] + (1 - lxClamp(e, 0, 1)) * h, yl = oj.bot[i] - eq * .34 * h;
-    r.yu.push(lxMix(yu, ya, ec)); r.yl.push(lxMix(yl, ya + .4, ec)); r.ya.push(ya);
-  }
-  return r;
-}
+const LX_A = Object.assign({ neutral: [1, 0, 0, 1, 0, 0] }, LX_ATLAS.A);          // imagen de cada ánimo → imagen de «neutral» (calculada sobre los anteojos)
+const LX_AI = {}; Object.keys(LX_A).forEach((k) => { LX_AI[k] = lxInv(LX_A[k]); });
 
-/* La boca: es la de la foto (pixel por pixel), deformada por código: curva de la sonrisa, ancho, apertura y ondas. Así los labios conservan las luces y
-   la textura de la foto. Las comisuras de la foto son (125.5, 173.5) y (173.5, 175.5): centro en x = 149.5 y medio ancho de 24 px.
-   El sprite se parte en dos (labio de arriba con los dientes / labio de abajo) por una línea que pasa justo debajo de los dientes; al abrir la boca, el de abajo baja. */
-const LX_BOCA = { cx: 149.5, y0: 174.5, hw: 24, incl: .0417, corte: 3 };
-const LX_REGBOCA = { x0: 100, y0: 156, w: 100, h: 62 };                         // zona de la foto donde se dibuja la boca deformada
-/* qué le pasa a cada columna del sprite (xs = x en la foto): dónde se corta y cuánto se mueve cada labio */
-function lxBocaCol(p, xs) {
-  const B = LX_BOCA, R = LX_ATLAS.capas.mouth, u = (xs - B.cx) / B.hw, b = Math.max(0, 1 - u * u), bx = Math.pow(b, .75 - .25 * p.mp);
-  const yc = B.y0 + B.incl * (xs - B.cx) + 6.5 * b;                              // línea donde se juntan los labios, en la foto
-  const dy = (p.ms - 1) * 6.5 * b + p.wv * 1.7 * Math.sin(u * 3.1 + .3) * (.25 + .75 * b);
-  const dU = dy - p.mp * Math.max(0, p.mo - 3) / 2 * bx;                          // en la «o» el labio de arriba se arquea hacia arriba y el de abajo hacia abajo
-  return { cut: lxClamp(yc + B.corte * Math.pow(b, .9) - R.dy, 3, R.sh - 3), dyU: dU, dyL: dU + (p.mo - 3) * bx };
+/* pesos de los ánimos → pesos de las imágenes (w), adornos y guiño (p) */
+const lxUno = (mood) => LX_NOMBRES.map((k) => (k === mood ? 1 : 0));
+function lxEstado(m) {
+  const w = {}, p = { xd: 0, xq: 0, xf: 0, xh: 0, xs: 0, xo: 0, gu: 0 }; let s = 0;
+  LX_NOMBRES.forEach((k, i) => {
+    const q = Math.max(0, m[i] || 0); if (!q) return;
+    const e = LX_E[k]; w[e.t] = (w[e.t] || 0) + q; s += q;
+    for (const c in p) p[c] += q * (e[c] || 0);
+  });
+  if (s <= 0) { w.neutral = 1; s = 1; }
+  for (const t in w) w[t] /= s;
+  for (const c in p) p[c] /= s;
+  return { w, p };
 }
-const lxBocaAncho = (p) => p.mw * (1 - .5 * p.mp);
-const lxBocaNeutra = (p) => Math.abs(p.ms - 1) < .02 && Math.abs(p.mo - 3) < .12 && Math.abs(p.mw - 1) < .01 && Math.abs(p.mx) < .1 && p.mp < .02 && Math.abs(p.wv) < .02;
-/* bordes de la boca columna por columna (x en la foto, borde de abajo del labio de arriba y borde de arriba del de abajo): sirven para pintar el interior */
-function lxBoca(p) {
-  const R = LX_ATLAS.capas.mouth, mw = lxBocaAncho(p), g = { n: R.sw, x: [], yU: [], yL: [] };
-  for (let j = 0; j < R.sw; j++) {
-    const xs = R.dx + j + .5, c = lxBocaCol(p, xs);
-    g.x.push(LX_BOCA.cx + p.mx + (xs - LX_BOCA.cx) * mw); g.yU.push(R.dy + c.cut + c.dyU); g.yL.push(R.dy + c.cut + c.dyL);
+/* Qué dibujar y cómo: una lámina por imagen con peso (de más a menos peso), cada una con su matriz M y su opacidad a (para que la suma dé el promedio exacto).
+   Todas se llevan a la misma pose B = Σ peso·(pose natural de cada imagen): con un solo ánimo (peso 1) la imagen queda tal cual es; a mitad de camino las dos
+   coinciden en los anteojos y la cabeza se desplaza de una pose a la otra. */
+function lxLaminas(w) {
+  const l = [], B = [0, 0, 0, 0, 0, 0]; let s = 0;
+  for (const t in w) {
+    if (!(w[t] >= .004) || !LX_A[t]) continue;
+    l.push({ t, p: w[t] }); s += w[t];
+    for (let i = 0; i < 6; i++) B[i] += w[t] * LX_AI[t][i];
   }
-  return g;
+  if (!l.length) { l.push({ t: 'neutral', p: 1 }); s = 1; B.splice(0, 6, ...LX_AI.neutral); }
+  for (let i = 0; i < 6; i++) B[i] /= s;
+  l.sort((a, b) => b.p - a.p);
+  let acum = 0;
+  l.forEach((c) => { acum += c.p; c.p /= s; c.a = c.p * s / acum; c.M = lxMul(B, LX_A[c.t]); });
+  return l;
 }
-/* Deforma el sprite de la boca píxel por píxel (mapeo inverso con interpolación): pix = {d: RGBA del sprite, w, h}; out = {d, w, h} con rs píxeles por píxel de la foto.
-   Devuelve cuántos píxeles quedaron con algo. */
-function lxBocaWarp(pix, p, rs, out) {
-  const R = LX_ATLAS.capas.mouth, G = LX_REGBOCA, mw = lxBocaAncho(p), cx = LX_BOCA.cx, d = out.d, sd = pix.d, W = pix.w, H = pix.h;
-  d.fill(0); let n = 0;
-  for (let ix = 0; ix < out.w; ix++) {
-    const X = G.x0 + (ix + .5) / rs, xs = cx + (X - cx - p.mx) / mw, j = xs - R.dx;
-    if (j < 0 || j > R.sw) continue;
-    const c = lxBocaCol(p, xs), fxp = j - .5, x0 = Math.floor(fxp), tx = fxp - x0, xa = lxClamp(x0, 0, W - 1), xb = lxClamp(x0 + 1, 0, W - 1);
-    for (let iy = 0; iy < out.h; iy++) {
-      const Y = G.y0 + (iy + .5) / rs - R.dy;                                      // fila dentro del sprite
-      let yy;
-      const yl = Y - c.dyL;
-      if (yl >= c.cut) yy = yl;
-      else { const yu = Y - c.dyU; if (yu < c.cut) yy = yu; else continue; }
-      if (yy < 0 || yy > H) continue;
-      const fy = yy - .5, y0 = Math.floor(fy), ty = fy - y0, ya = lxClamp(y0, 0, H - 1), yb = lxClamp(y0 + 1, 0, H - 1);
-      const i00 = (ya * W + xa) * 4, i10 = (ya * W + xb) * 4, i01 = (yb * W + xa) * 4, i11 = (yb * W + xb) * 4;
-      const w00 = (1 - tx) * (1 - ty) * sd[i00 + 3], w10 = tx * (1 - ty) * sd[i10 + 3], w01 = (1 - tx) * ty * sd[i01 + 3], w11 = tx * ty * sd[i11 + 3], A = w00 + w10 + w01 + w11;
-      if (A < .5) continue;
-      const o = (iy * out.w + ix) * 4;
-      d[o] = (w00 * sd[i00] + w10 * sd[i10] + w01 * sd[i01] + w11 * sd[i11]) / A; d[o + 1] = (w00 * sd[i00 + 1] + w10 * sd[i10 + 1] + w01 * sd[i01 + 1] + w11 * sd[i11 + 1]) / A;
-      d[o + 2] = (w00 * sd[i00 + 2] + w10 * sd[i10 + 2] + w01 * sd[i01 + 2] + w11 * sd[i11 + 2]) / A; d[o + 3] = A; n++;
-    }
-  }
-  return n;
-}
-
-/* Movimiento de la cabeza (todo en px / grados de la foto) a partir de los números del ánimo, el tiempo y los extras (ex: mouse, parpadeo, charla) */
+/* Movimiento de la figura (px del cuadro de 300 y grados) a partir de los adornos del ánimo, el tiempo y los extras (ex: mouse, gestos, rebote, charla) */
 function lxPose(p, t, live, ex) {
-  const K = live ? 1 : 0, e = ex || {}, rp = K * Math.sin(t * 1.45);
+  const K = live ? 1 : 0, e = ex || {};
   return {
-    hr: lxClamp(p.hr + K * (.9 * Math.sin(t * .7) + .55 * Math.sin(t * 1.9 + 1) + 1.7 * p.xd * Math.sin(t * 1.3)) + (e.hr || 0), -6.5, 6.5),     // tope: más girada, el pelo se despega de la remera
-    hx: lxClamp(p.hx + K * 1.1 * Math.sin(t * .53 + .5) + (e.hx || 0), -5, 5),
-    hy: p.hy + K * (.7 * Math.sin(t * 1.45 + .4) - 3.2 * p.xf * Math.abs(Math.sin(t * 6))) + (e.hy || 0),
-    resp: .9 * rp,                                       // la remera sube y baja al respirar
-    blink: e.blink || 0,
-    talk: e.talk || 0,
+    hr: lxClamp(K * (.9 * Math.sin(t * .7) + .55 * Math.sin(t * 1.9 + 1) + 1.7 * p.xd * Math.sin(t * 1.3)) + (e.hr || 0), -4.6, 4.6),
+    hx: lxClamp(K * 1.2 * Math.sin(t * .53 + .5) + (e.hx || 0), -6, 6),
+    hy: lxClamp(K * (.8 * Math.sin(t * 1.45 + .4) - 3.2 * p.xf * Math.abs(Math.sin(t * 6))) + (e.hy || 0), -7, 6),
+    es: lxClamp(1 + K * .004 * Math.sin(t * 1.45) + (e.es || 0), .97, 1.05),             // la respiración: la figura sube y baja de tamaño apenas
   };
 }
-/* ---- dibujo: recibe el contexto 2D y la imagen de capas; no toca la pantalla ni el DOM (se puede probar en node con un contexto de mentira) ---- */
-const LX_RAD = Math.PI / 180, LX_VUELTA = Math.PI * 2;
-function lxCapa(ctx, niv, nombre, dx, dy) {
-  const r = LX_ATLAS.capas[nombre];
-  ctx.drawImage(niv.c, r.sx * niv.fx, r.sy * niv.fy, r.sw * niv.fx, r.sh * niv.fy, r.dx + (dx || 0), r.dy + (dy || 0), r.sw, r.sh);
+function lxPosM(o) {
+  const c = Math.cos(o.hr * LX_RAD) * o.es, s = Math.sin(o.hr * LX_RAD) * o.es, px = LX_PIVOTE.x, py = LX_PIVOTE.y;
+  return [c, s, -s, c, px - c * px + s * py + o.hx, py - s * px - c * py + o.hy];
 }
-function lxCabeza(ctx, o) {
-  ctx.translate(LX_PIVOTE.x + o.hx, LX_PIVOTE.y + o.hy); ctx.rotate(o.hr * LX_RAD); ctx.translate(-LX_PIVOTE.x, -LX_PIVOTE.y);
+/* resorte críticamente amortiguado (llega sin rebotar, la suma de los pesos se conserva): devuelve [posición, velocidad] */
+function lxResorte(x, v, meta, w, dt) {
+  const a = x - meta, b = v + w * a, e = Math.exp(-w * dt);
+  return [meta + (a + b * dt) * e, (b - w * (a + b * dt)) * e];
 }
-/* traza una curva suave por los puntos (pasa por el medio de cada tramo) */
-function lxSuave(ctx, xs, ys, desde, hasta, sentido) {
-  const i0 = sentido > 0 ? desde : hasta, i1 = sentido > 0 ? hasta : desde;
-  for (let i = i0 + sentido; i !== i1; i += sentido) ctx.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[i + sentido]) / 2, (ys[i] + ys[i + sentido]) / 2);
-  ctx.lineTo(xs[i1], ys[i1]);
+/* guiño: cierra rápido, aguanta, abre; se repite mientras el ánimo siga siendo «guino» */
+function lxGuino(u) {
+  if (u < 0) return 0;
+  u %= 4.8;
+  return u < .16 ? Math.sin(u / .16 * Math.PI / 2) : u < 1.3 ? 1 : u < 1.56 ? Math.cos((u - 1.3) / .26 * Math.PI / 2) : 0;
 }
-function lxFranja(ctx, xs, arriba, abajo) {
-  const n = xs.length - 1;
-  ctx.beginPath(); ctx.moveTo(xs[0], arriba[0]); lxSuave(ctx, xs, arriba, 0, n, 1);
-  ctx.lineTo(xs[n], abajo[n]); lxSuave(ctx, xs, abajo, 0, n, -1); ctx.closePath();
+/* hacia dónde mira la cabeza grande: de -1 a 1 en cada eje según dónde esté el mouse respecto de su centro; sin mouse (o si salió de la ventana, o con el dedo) queda al centro */
+const lxMira = (ptr, cx, cy) => ptr && ptr.ok ? [lxClamp((ptr.x - cx) / 420, -1, 1), lxClamp((ptr.y - cy) / 420, -1, 1)] : [0, 0];
+/* ---- dibujo: recibe el contexto 2D y la imagen del atlas; no toca la pantalla ni el DOM (se puede probar en node con un contexto de mentira) ---- */
+function lxTile(ctx, niv, nombre) {
+  const q = LX_ATLAS.tiles[nombre], T = LX_ATLAS.T;
+  ctx.drawImage(niv.c, q[0] * niv.fx, q[1] * niv.fy, T * niv.fx, T * niv.fy, 0, 0, T, T);
 }
-/* un ojo: parche de piel que baja desde arriba (y sube desde abajo) más la pestaña oscura en el borde del párpado */
-function lxOjo(ctx, niv, capa, oj, e, ec, eq) {
-  const g = lxParpados(oj, e, ec, eq), n = g.x.length, X = g.x.slice();
-  X[0] -= 1.3; X[n - 1] += 1.3;                                           // los costados del ojo también quedan tapados
-  const arriba = g.top.map((v) => v - 5), abajo = g.bot.map((v) => v + 5);
-  let baja = false, sube = false;
-  for (let i = 0; i < n; i++) { if (g.yu[i] > g.top[i] + .05) baja = true; if (g.yl[i] < g.bot[i] - .05) sube = true; }
-  if (baja) { ctx.save(); lxFranja(ctx, X, arriba, g.yu); ctx.clip(); lxCapa(ctx, niv, capa); ctx.restore(); }
-  if (sube) { ctx.save(); lxFranja(ctx, X, g.yl, abajo); ctx.clip(); lxCapa(ctx, niv, capa); ctx.restore(); }
-  const c = Math.max(1 - lxClamp(e, 0, 1), ec);
-  if (c > .05) {
-    const a = lxClamp(c * 2.4 - .15, 0, 1), sup = [], inf = [];
-    for (let i = 0; i < n; i++) {
-      const w = (.45 + 2.1 * Math.pow(Math.sin(Math.PI * i / (n - 1)), .8)) * (1 - .12 * ec) / 2;
-      sup.push(g.yu[i] - w); inf.push(g.yu[i] + w);
-    }
-    ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = '#2B1611'; lxFranja(ctx, g.x, sup, inf); ctx.fill(); ctx.restore();
-  }
+/* parche de ojo cerrado (piel con la línea de pestañas) por encima de la imagen: con opacidad creciente es el párpado que baja */
+function lxParche(ctx, niv, r, a) {
+  if (!r || !(a >= .02)) return;
+  ctx.globalAlpha = lxClamp(a, 0, 1);
+  ctx.drawImage(niv.c, r.sx * niv.fx, r.sy * niv.fy, r.sw * niv.fx, r.sh * niv.fy, r.dx, r.dy, r.sw, r.sh);
 }
-/* la boca: la sonrisa de la foto deformada píxel por píxel; lo que se abre entre los labios (interior oscuro, dientes, lengua) se pinta por código */
-function lxBocaDibujar(ctx, niv, p, esc) {
-  if (lxBocaNeutra(p)) { lxCapa(ctx, niv, 'mouth'); return; }
-  const G = LX_REGBOCA, rs = esc > .7 ? 2 : 1, w = G.w * rs, h = G.h * rs;
-  if (!niv.bw || niv.bw.rs !== rs) {
-    const A = niv.fab(w, h), B = niv.fab(w, h);
-    niv.bw = { rs, A, B, ga: A.getContext('2d'), gb: B.getContext('2d'), im: A.getContext('2d').createImageData(w, h) };
-  }
-  const K = niv.bw, g = lxBoca(p), n = g.n;
-  lxBocaWarp(niv.px.mouth, p, rs, { d: K.im.data, w, h });
-  K.ga.putImageData(K.im, 0, 0);
-  const gb = K.gb; gb.setTransform(1, 0, 0, 1, 0, 0); gb.clearRect(0, 0, w, h); gb.setTransform(rs, 0, 0, rs, -G.x0 * rs, -G.y0 * rs);
-  let abre = 0; for (let j = 0; j < n; j++) abre = Math.max(abre, g.yL[j] - g.yU[j]);
-  if (abre > .35) {
-    let j0 = n, j1 = -1; for (let j = 0; j < n; j++) if (g.yL[j] - g.yU[j] > .3) { if (j < j0) j0 = j; j1 = j; }
-    j0 = Math.max(0, j0 - 2); j1 = Math.min(n - 1, j1 + 2);                    // solo donde la boca está abierta de verdad
-    const X = [], sup = [], inf = [], hueco = [];
-    for (let j = j0; j <= j1; j++) { X.push(g.x[j] + lxBocaAncho(p) / 2); sup.push(g.yU[j] - .6); inf.push(Math.max(g.yL[j] + .6, g.yU[j] + .1)); hueco.push(g.yL[j] - g.yU[j]); }
-    const m = X.length, ymin = Math.min(...sup), ymax = Math.max(...inf);
-    gb.save(); lxFranja(gb, X, sup, inf); gb.clip();
-    const gi = gb.createLinearGradient(0, ymin, 0, ymax); gi.addColorStop(0, '#5C2120'); gi.addColorStop(1, '#8F3B37'); gb.fillStyle = gi; gb.fillRect(X[0] - 2, ymin, X[m - 1] - X[0] + 4, ymax - ymin);
-    const dientes = 1 - lxClamp(p.mp * 1.5, 0, 1);
-    if (dientes > .01) {                                                      // dientes de arriba: solo se ven en el medio de la boca, los labios los tapan hacia las comisuras
-      const xm = (X[0] + X[m - 1]) / 2, mitad = (X[m - 1] - X[0]) / 2, alto = [];
-      for (let j = 0; j < m; j++) { const v = lxClamp((Math.abs(X[j] - xm) / mitad - .5) / .4, 0, 1); alto.push(Math.min(3.1, hueco[j] * .62) * lxClamp((hueco[j] - .3) / 1.2, 0, 1) * (1 - v * v * (3 - 2 * v))); }
-      const s0 = sup.map((v) => v + .4), s1 = s0.map((v, j) => v + alto[j]), s2 = s0.map((v, j) => v + alto[j] * .62);
-      gb.globalAlpha = dientes; gb.fillStyle = '#F6EFE4'; lxFranja(gb, X, s0, s1); gb.fill();
-      gb.globalAlpha = dientes * .55; gb.fillStyle = '#C9B0A2'; lxFranja(gb, X, s2, s1); gb.fill(); gb.globalAlpha = 1;
-    }
-    const lengua = lxClamp((abre - 3.4) / 3, 0, 1);
-    if (lengua > .01) { gb.globalAlpha = lengua; gb.fillStyle = '#D0645F'; gb.beginPath(); gb.ellipse((X[0] + X[m - 1]) / 2, ymax - .6, (X[m - 1] - X[0]) * .22, Math.max(.2, abre * .3), 0, 0, LX_VUELTA); gb.fill(); gb.globalAlpha = 1; }
-    gb.restore();
-  }
-  gb.setTransform(1, 0, 0, 1, 0, 0); gb.drawImage(K.A, 0, 0);
-  ctx.drawImage(K.B, 0, 0, w, h, G.x0, G.y0, G.w, G.h);
-}
-function lxRubor(ctx, x, y, a) {
-  if (a < .01) return;
-  ctx.save(); ctx.translate(x, y); ctx.scale(1.45, 1); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 9);
-  g.addColorStop(0, 'rgba(238,104,98,' + (.38 * a).toFixed(3) + ')'); g.addColorStop(1, 'rgba(238,104,98,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 9, 0, LX_VUELTA); ctx.fill(); ctx.restore();
-}
-/* la figura entera en coordenadas de la foto */
-function lxFigura(ctx, niv, p, t, live, ex, esc) {
-  const o = lxPose(p, t, live, ex), c = o.blink;
-  // cabeza
-  ctx.save(); lxCabeza(ctx, o);
-  lxCapa(ctx, niv, 'head');
-  lxRubor(ctx, 117, 168, p.bs); lxRubor(ctx, 184, 165, p.bs);
-  [['L', p.bl, -p.tl], ['R', p.br, p.tr]].forEach(([k, dy, ang]) => {
-    const q = LX_CEJAS[k], d = dy + .9 * c;
-    ctx.save(); ctx.translate(q.c[0], q.c[1] + d); ctx.rotate(ang * LX_RAD); ctx.translate(-q.c[0], -q.c[1]); lxCapa(ctx, niv, q.capa); ctx.restore();
-  });
-  const eo = lxClamp(p.eo, 0, 1.2);
-  lxOjo(ctx, niv, 'lidL', LX_OJOS.L, eo * (1 - c), p.ec, p.eq);
-  lxOjo(ctx, niv, 'lidR', LX_OJOS.R, eo * (1 - c) * (1 - lxClamp(p.lw, 0, 1)), p.ec, p.eq);
-  const q = Object.assign({}, p);
-  if (o.talk > 0) { q.mo = p.mo + o.talk * (2 + 3.6 * Math.abs(Math.sin(t * 9.3) * Math.sin(t * 3.7 + 1))); q.ms = p.ms * (1 - .2 * o.talk); }
-  lxBocaDibujar(ctx, niv, q, esc);
+/* la figura entera en coordenadas del cuadro de 300 px. ex.blink: ojos cerrados (0 a 1) · ex.wink: guiño (0 a 1, solo cuenta si el ánimo es «guino») */
+function lxFigura(ctx, niv, S, t, live, ex) {
+  const o = lxPose(S.p, t, live, ex), e = ex || {};
+  ctx.transform(...lxPosM(o));
+  const capas = lxLaminas(S.w);
+  capas.forEach((c) => { ctx.save(); ctx.transform(...c.M); ctx.globalAlpha = c.a; lxTile(ctx, niv, c.t); ctx.restore(); });
+  const d = capas[0], oj = (LX_ATLAS.ojos || {})[d.t];
+  if (!oj || d.p < .97) return;                                    // en pleno cambio de ánimo no se parpadea; «celebrando» ya tiene los ojos cerrados
+  const parp = lxClamp(e.blink || 0, 0, 1), gu = lxClamp((e.wink || 0) * S.p.gu, 0, 1);
+  ctx.save(); ctx.transform(...d.M);
+  lxParche(ctx, niv, oj.L, parp); lxParche(ctx, niv, oj.R, Math.max(parp, gu));
   ctx.restore();
-  // remera (respira) y, por delante de ella, el pelo que cae sobre los hombros
-  lxCapa(ctx, niv, 'tee', 0, o.resp);
-  ctx.save(); lxCabeza(ctx, o); lxCapa(ctx, niv, 'hairF'); ctx.restore();
 }
 /* adornos de cada ánimo: se dibujan afuera del círculo, en las esquinas */
 const LX_CONFETI = [[8, '#0A8FB5', -6], [20, '#F2B01E', 4], [32, '#1B7F46', -3], [66, '#E8660A', 5], [78, '#0A8FB5', -4], [90, '#F2B01E', 6]];
@@ -587,18 +471,18 @@ function lxAdornos(ctx, p, t, live) {
     ctx.translate(0, live ? -1.2 * Math.sin(t * 9) : 0); ctx.strokeStyle = '#0A8FB5'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.stroke(new Path2D('M85 12L90 6M92 22L99 20M80 6L81 -1'));
   });
 }
-/* una cara completa dentro de un contexto de px×px píxeles: insignia redonda con la foto adentro y los adornos afuera */
-function lxDibujar(ctx, niv, px, vista, p, t, live, ex) {
+/* una cara completa dentro de un contexto de px×px píxeles: insignia redonda con la imagen adentro y los adornos afuera */
+function lxDibujar(ctx, niv, px, vista, S, t, live, ex) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, px, px);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.scale(px / 100, px / 100);
   ctx.save(); ctx.beginPath(); ctx.arc(50, 50, 48, 0, LX_VUELTA); ctx.clip();
   ctx.fillStyle = '#DDF1F7'; ctx.fillRect(0, 0, 100, 100);
   const k = 48 / vista.R; ctx.translate(50, 50); ctx.scale(k, k); ctx.translate(-vista.cx, -vista.cy);
-  lxFigura(ctx, niv, p, t, live, ex, px / 100 * k);
+  lxFigura(ctx, niv, S, t, live, ex);
   ctx.restore();
   ctx.beginPath(); ctx.arc(50, 50, 47.4, 0, LX_VUELTA); ctx.strokeStyle = '#B9DCE8'; ctx.lineWidth = 1.4; ctx.stroke();
-  lxAdornos(ctx, p, t, live);
+  lxAdornos(ctx, S.p, t, live);
 }
 /* la cara como HTML: un <canvas> que el motor (más abajo) dibuja; data-m = ánimo, data-from = ánimo con el que arranca (para que se vea la transición) */
 function lexaFace(mood = 'neutral', size = 'md', live = false, deco = true, from = null) {
@@ -619,50 +503,55 @@ function lxHeadMood(m, relax) {
   cv.dataset.m = mm; cv.setAttribute('aria-label', LX_MOODS[mm]);
   if (relax && mm !== 'neutral') S.lxRelax = setTimeout(() => lxHeadMood('neutral'), 12000);
 }
-/* ---- motor de movimiento: resortes entre ánimos, parpadeo, respiración y cabeza que sigue al mouse (solo caras «lxlive»); las demás se dibujan una vez ---- */
-/* gestos chicos que se le escapan de vez en cuando (se suman al ánimo y los resortes los suavizan): cejas, inclinar la cabeza, sonreír un poco más… */
-const LX_GESTOS = [{ bl: -2, br: -2 }, { br: -2.6, tr: 2 }, { hr: 2.6, hx: 1.2, eq: .08 }, { hr: -2.6, hx: -1.2 }, { ms: .35, mo: .9, bs: .2, eq: .12 }, { eo: -.1, hy: .8 }];
-const LX_ST = new WeakMap(); let lxRaf = 0, lxLast = 0, lxNiv = null, lxCarga = null; const lxPtr = { x: -9999, y: -9999 };
+/* ---- motor de movimiento: resortes entre ánimos, parpadeo, guiño, respiración y cabeza que sigue al mouse (solo caras «lxlive»); las demás se dibujan una vez ---- */
+/* gestos chicos que se le escapan de vez en cuando: inclinar la cabeza, asentir (px del cuadro de 300 y grados; los suaviza un resorte) */
+const LX_GESTOS = [{ hr: 1.7, hx: 1.3 }, { hr: -1.7, hx: -1.3 }, { hy: -1.6 }, { hy: 1.3, hr: .6 }, { hr: 2.3, hx: 1.7, hy: -.7 }, { hr: -2.3, hx: -1.7, hy: -.5 }];
+/* el «golpecito» con que cada ánimo arranca: cuánto se mueve (px del cuadro de 300, grados, escala) antes de asentarse */
+const LX_IMPULSO = { neutral: { y: 1.2 }, feliz: { y: -2.6, r: 1.3 }, celebrando: { y: -5, r: -1.2 }, pensando: { r: -1.9 }, no_se: { r: 2.2, x: 1.8 }, empatica: { r: -1.7, y: 1.4 }, sorprendida: { y: -1.8, s: .024 }, guino: { r: 1.8, x: 1.4 } };
+const LX_ST = new WeakMap(); let lxRaf = 0, lxLast = 0, lxNiv = null, lxCarga = null, lxIntentos = 0, lxCosto = 0;
+const lxPtr = { x: 0, y: 0, ok: false };                              // ok: el mouse está dentro de la ventana (sin mouse, o si salió, la cabeza queda al centro)
 const lxReducido = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-/* la imagen de capas se baja una vez; para caras chicas se arman copias a la mitad y al cuarto (bajar de golpe 4 veces el tamaño deja bordes escalonados) */
+/* la imagen se baja una vez; para caras chicas se arman copias a la mitad y al cuarto (bajar de golpe 4 veces el tamaño deja bordes escalonados) */
 function lxNiveles(img) {
   const fab = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const base = fab(img.width, img.height).getContext('2d'); base.drawImage(img, 0, 0);
-  const r = LX_ATLAS.capas.mouth, im = base.getImageData(r.sx, r.sy, r.sw, r.sh), px = { mouth: { d: im.data, w: im.width, h: im.height } };      // los píxeles de la boca, para deformarlos por código
-  const N = [{ c: img, fx: 1, fy: 1, px, fab }]; let prev = img;
+  const N = [{ c: img, fx: 1, fy: 1 }]; let prev = img;
   for (let n = 1; n <= 2; n++) {
     const c = fab(Math.max(1, Math.round(prev.width / 2)), Math.max(1, Math.round(prev.height / 2)));
     const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(prev, 0, 0, c.width, c.height);
-    N.push({ c, fx: c.width / img.width, fy: c.height / img.height, px, fab }); prev = c;
+    N.push({ c, fx: c.width / img.width, fy: c.height / img.height }); prev = c;
   }
   return N;
 }
 function lxCargar() {
-  if (lxCarga) return;
-  lxCarga = new Image();
-  lxCarga.onload = () => {
-    lxNiv = lxNiveles(lxCarga);
+  if (lxCarga || lxNiv) return;
+  const img = lxCarga = new Image();
+  img.onload = () => {
+    lxNiv = lxNiveles(img);
     document.querySelectorAll('canvas.lx').forEach((c) => { const st = LX_ST.get(c); if (st) st.sucia = true; });
     lxBarrer();
   };
-  lxCarga.src = '/static/lexa_capas.png?v=' + LX_ATLAS.v;
+  img.onerror = () => {                                              // sin red o archivo caído: reintenta unas veces; mientras tanto queda el círculo celeste de fondo
+    lxCarga = null;
+    if (++lxIntentos <= 3) setTimeout(lxCargar, 1500 * lxIntentos * lxIntentos);
+  };
+  img.src = '/static/lexa_caras.webp?v=' + LX_ATLAS.v + (lxIntentos ? '&r=' + lxIntentos : '');
 }
 function lxPreparar(cv) {
   const sz = (cv.className.match(/\b(xs|sm|md|lg)\b/) || [])[1] || 'md', vista = LX_VISTA[sz];
   const css = cv.clientWidth || LX_TAM[sz], px = Math.max(16, Math.round(css * Math.min(window.devicePixelRatio || 1, 2)));
   if (cv.width !== px) { cv.width = px; cv.height = px; }
-  const base = LX_P[cv.dataset.from] || LX_P[cv.dataset.m] || LX_P.neutral, cur = { ...base }, vel = {};
-  Object.keys(base).forEach((k) => { vel[k] = 0; });
-  const ahora = performance.now() / 1000;
-  const st = { vista, px, cur, vel, sucia: true, siguiente: ahora + 1.6 + Math.random() * 2.6, parp: -1, gesto: null, proximo: ahora + 2.5 + Math.random() * 3, gx: 0, gy: 0, habla: cv.dataset.from === 'pensando' ? ahora + 2.4 : 0, vive: cv.classList.contains('lxlive') };
-  st.nivel = lxClamp(Math.floor(Math.log2(1 / (px / 100 * 48 / vista.R))), 0, 2);        // qué copia de la imagen alcanza para este tamaño
+  const ini = LX_MOODS[cv.dataset.from] ? cv.dataset.from : (LX_MOODS[cv.dataset.m] ? cv.dataset.m : 'neutral'), ahora = performance.now() / 1000;
+  const st = { vista, px, mood: ini, m: lxUno(ini), mv: LX_NOMBRES.map(() => 0), pop: { x: 0, y: 0, r: 0, s: 0, vx: 0, vy: 0, vr: 0, vs: 0 },
+    sucia: true, siguiente: ahora + 1.6 + Math.random() * 2.6, parp: -1, gesto: null, proximo: ahora + 2.5 + Math.random() * 3, gx: 0, gy: 0, gu0: -1,
+    habla: cv.dataset.from === 'pensando' ? ahora + 2.4 : 0, vive: cv.classList.contains('lxlive') };
+  st.nivel = lxClamp(Math.floor(Math.log2(1 / (px / 100 * 48 / vista.R)) + .1), 0, 2);        // qué copia de la imagen alcanza para este tamaño
   LX_ST.set(cv, st); cv.dataset.ok = '1';
   return st;
 }
 function lxPintar(cv, st, t, ex) {
   if (!lxNiv) return;
-  const anim = st.vive && !lxReducido(), p = anim ? st.cur : (LX_P[cv.dataset.m] || LX_P.neutral);
-  lxDibujar(cv.getContext('2d'), lxNiv[st.nivel], st.px, st.vista, p, t, anim, ex);
+  const anim = st.vive && !lxReducido(), m = LX_MOODS[cv.dataset.m] ? cv.dataset.m : 'neutral';
+  lxDibujar(cv.getContext('2d'), lxNiv[st.nivel], st.px, st.vista, lxEstado(anim ? st.m : lxUno(m)), t, anim, anim ? ex : { wink: 1 });      // quieta: el guiño queda hecho
   st.sucia = false; cv.dataset.pintada = '1';
 }
 /* prepara y dibuja las caras nuevas (y las quietas que esperaban la imagen); las vivas las dibuja lxTick */
@@ -678,46 +567,57 @@ function lxTick(now) {
   const caras = document.querySelectorAll('canvas.lx.lxlive[data-ok]');
   if (!caras.length) { lxLast = 0; return; }
   lxRaf = requestAnimationFrame(lxTick);
-  if (now - lxLast < 30) return;                                     // ~30 cuadros por segundo alcanzan y gastan poco
+  if (now - lxLast < (lxCosto > 8 ? 30 : 12)) return;                // al ritmo de la pantalla (hasta ~60 cuadros por segundo); si la máquina va justa, baja a ~30
   const dt = lxLast ? Math.min(.05, (now - lxLast) / 1000) : .033; lxLast = now;
-  const t = now / 1000, red = lxReducido();
+  const t = now / 1000, red = lxReducido(), gi = LX_NOMBRES.indexOf('guino'), c0 = performance.now();
   caras.forEach((cv) => {
     const st = LX_ST.get(cv); if (!st || !lxNiv) return;
-    let tgt = LX_P[cv.dataset.m] || LX_P.neutral;
-    if (!red) {
-      if (!st.gesto && t > st.proximo) st.gesto = { g: LX_GESTOS[Math.floor(Math.random() * LX_GESTOS.length)], t0: t, dur: 1.3 + Math.random() * .9 };
-      if (st.gesto) {
-        const u = (t - st.gesto.t0) / st.gesto.dur;
-        if (u >= 1) { st.gesto = null; st.proximo = t + 3.2 + Math.random() * 4.5; }
-        else {
-          const env = Math.pow(Math.sin(Math.PI * u), 2), peso = cv.dataset.m === 'neutral' || cv.dataset.m === 'feliz' ? 1 : .55;      // con otro ánimo en marcha, más suave
-          tgt = { ...tgt }; for (const k in st.gesto.g) tgt[k] += st.gesto.g[k] * env * peso;
-        }
+    const mood = LX_MOODS[cv.dataset.m] ? cv.dataset.m : 'neutral', meta = LX_NOMBRES.indexOf(mood);
+    if (mood !== st.mood) {                                          // cambió el ánimo: el cuerpo da un golpecito antes de asentarse
+      st.mood = mood;
+      if (!red) { const im = LX_IMPULSO[mood] || {}; for (const k in im) st.pop['v' + k] += im[k] * 23; }
+    }
+    if (red) {                                                       // sin animaciones: el ánimo cambia de golpe y solo se vuelve a dibujar si algo cambió
+      if (st.sucia || st.m[meta] !== 1) { st.m = lxUno(mood); lxPintar(cv, st, t, {}); }
+      return;
+    }
+    for (let k = 0; k < st.m.length; k++) { const r = lxResorte(st.m[k], st.mv[k], k === meta ? 1 : 0, 15, dt); st.m[k] = r[0]; st.mv[k] = r[1]; }
+    const P = st.pop, ex = {};
+    ['x', 'y', 'r', 's'].forEach((k) => { P['v' + k] += (-190 * P[k] - 12 * P['v' + k]) * dt; P[k] += P['v' + k] * dt; });      // resorte con rebote
+    ex.hx = P.x; ex.hy = P.y; ex.hr = P.r; ex.es = P.s;
+    if (!st.gesto && t > st.proximo) st.gesto = { g: LX_GESTOS[Math.floor(Math.random() * LX_GESTOS.length)], t0: t, dur: 1.3 + Math.random() * .9 };
+    if (st.gesto) {
+      const u = (t - st.gesto.t0) / st.gesto.dur;
+      if (u >= 1) { st.gesto = null; st.proximo = t + 3.2 + Math.random() * 4.5; }
+      else {
+        const env = Math.pow(Math.sin(Math.PI * u), 2), peso = mood === 'neutral' || mood === 'feliz' ? 1 : .55;      // con otro ánimo en marcha, más suave
+        for (const k in st.gesto.g) ex[k] = (ex[k] || 0) + st.gesto.g[k] * env * peso;
       }
     }
-    if (red) Object.assign(st.cur, tgt);
-    else Object.keys(tgt).forEach((k) => { st.vel[k] += (140 * (tgt[k] - st.cur[k]) - 15 * st.vel[k]) * dt; st.cur[k] += st.vel[k] * dt; });   // resorte: llega con un leve rebote
-    const ex = {};
-    if (!red) {
-      if (st.parp < 0 && t > st.siguiente) st.parp = t;
-      if (st.parp >= 0) {
-        const u = (t - st.parp) / .2;
-        if (u >= 1) { st.parp = -1; st.siguiente = t + (Math.random() < .18 ? .25 : 2.4 + Math.random() * 4); }       // a veces parpadea dos veces seguidas
-        else ex.blink = u < .38 ? Math.sin(u / .38 * Math.PI / 2) : Math.cos((u - .38) / .62 * Math.PI / 2);
-      }
-      if (cv.classList.contains('lg')) {                             // la cara grande gira apenas hacia donde está el mouse
-        const r = cv.getBoundingClientRect();
-        st.gx += (lxClamp((lxPtr.x - (r.left + r.width / 2)) / 420, -1, 1) - st.gx) * .1; st.gy += (lxClamp((lxPtr.y - (r.top + r.height / 2)) / 420, -1, 1) - st.gy) * .1;
-        const libre = Math.max(0, 1 - (Math.abs(tgt.hr) + Math.abs(tgt.hx)) / 6);     // si el ánimo ya inclina la cabeza, el mouse pesa menos
-        ex.hr = 3.4 * st.gx * libre; ex.hx = 4.2 * st.gx * libre; ex.hy = 1.8 * st.gy * libre;
-      }
-      if (st.habla > t) ex.talk = lxClamp((st.habla - t) / .35, 0, 1);
+    if (st.parp < 0 && t > st.siguiente) st.parp = t;
+    if (st.parp >= 0) {
+      const u = (t - st.parp) / .2;
+      if (u >= 1) { st.parp = -1; st.siguiente = t + (Math.random() < .18 ? .25 : 2.4 + Math.random() * 4); }       // a veces parpadea dos veces seguidas
+      else ex.blink = u < .38 ? Math.sin(u / .38 * Math.PI / 2) : Math.cos((u - .38) / .62 * Math.PI / 2);
     }
+    if (st.m[gi] > .5) { if (st.gu0 < 0) st.gu0 = t + .15; ex.wink = lxGuino(t - st.gu0); } else if (st.m[gi] < .1) st.gu0 = -1;
+    if (cv.classList.contains('lg')) {                               // la cara grande se inclina apenas hacia donde está el mouse (sin mouse, vuelve al centro)
+      const r = cv.getBoundingClientRect(), k = 1 - Math.exp(-dt / .3);
+      const [ox, oy] = lxMira(lxPtr, r.left + r.width / 2, r.top + r.height / 2);
+      st.gx += (ox - st.gx) * k; st.gy += (oy - st.gy) * k;
+      ex.hr += 3 * st.gx; ex.hx += 3.5 * st.gx; ex.hy += 1.4 * st.gy;
+    }
+    if (st.habla > t) { const h = lxClamp((st.habla - t) / .35, 0, 1); ex.hy += h * 1.7 * Math.abs(Math.sin(t * 9.3)) * (.6 + .4 * Math.sin(t * 3.7)); ex.hr += h * .8 * Math.sin(t * 5.1); }      // «hablando»: asiente al ritmo de las palabras
     lxPintar(cv, st, t, ex);
   });
+  if (!red) lxCosto += (performance.now() - c0 - lxCosto) * .1;
 }
 function lxArrancar() {
-  document.addEventListener('mousemove', (e) => { lxPtr.x = e.clientX; lxPtr.y = e.clientY; }, { passive: true });
+  let toque = -1e9;
+  document.addEventListener('mousemove', (e) => { if (performance.now() - toque < 800) return; lxPtr.x = e.clientX; lxPtr.y = e.clientY; lxPtr.ok = true; }, { passive: true });
+  document.addEventListener('touchstart', () => { toque = performance.now(); lxPtr.ok = false; }, { passive: true });        // con el dedo no hay «mouse»: la cabeza queda al centro
+  document.documentElement.addEventListener('mouseleave', () => { lxPtr.ok = false; });
+  window.addEventListener('blur', () => { lxPtr.ok = false; });
   new MutationObserver(lxBarrer).observe(document.body, { childList: true, subtree: true });     // se dibuja en el mismo cuadro en que aparece la cara (sin parpadeo vacío)
   lxCargar(); lxBarrer();
 }

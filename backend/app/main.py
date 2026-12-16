@@ -125,4 +125,6 @@ def reloj():
 @app.get("/static/{name}")
 def static_file(name: str):
     f = STATIC / Path(name).name
-    return FileResponse(f) if f.exists() else JSONResponse({"detail": "No existe."}, status_code=404)
+    if not f.exists():
+        return JSONResponse({"detail": "No existe."}, status_code=404)
+    return FileResponse(f, media_type="image/webp") if f.suffix == ".webp" else FileResponse(f)        # .webp: no depender de la tabla de tipos de Windows

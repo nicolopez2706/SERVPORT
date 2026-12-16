@@ -203,36 +203,44 @@ from pathlib import Path as _Path
 _INDEX = _Path(__file__).resolve().parent.parent / "app" / "static" / "index.html"
 
 
+_WEBP = _INDEX.with_name("lexa_caras.webp")
+
+
+def _webp_tam(ruta):
+    """ancho y alto del WebP leídos de la cabecera (VP8X, que es lo que escribe Pillow cuando la imagen tiene transparencia); sin depender de Pillow"""
+    b = ruta.read_bytes()
+    assert b[:4] == b"RIFF" and b[8:12] == b"WEBP" and b[12:16] == b"VP8X", "no es un WebP con transparencia"
+    return int.from_bytes(b[24:27], "little") + 1, int.from_bytes(b[27:30], "little") + 1
+
+
 # Un contexto 2D de mentira: anota cada llamada y deja correr el dibujo sin pantalla (el motor de dibujo no toca el DOM)
 _PRELUDIO_JS = r"""
 globalThis.Path2D = class { constructor(d) { this.d = d; } };
-const _AW = __AW__, _AH = __AH__;                                      // el tamaño real del PNG (se lee del archivo)
+const _AW = __AW__, _AH = __AH__;                                      // el tamaño real del WebP (se lee del archivo)
 function _ctx(calls) {
   const c = {};
-  ['setTransform', 'clearRect', 'scale', 'save', 'restore', 'beginPath', 'arc', 'clip', 'fillRect', 'translate', 'rotate', 'drawImage', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fill', 'stroke', 'ellipse', 'rect', 'fillText', 'putImageData']
-    .forEach((m) => { c[m] = (...a) => { calls.push([m, a]); }; });
-  c.createLinearGradient = c.createRadialGradient = (...a) => { calls.push(['grad', a]); return { addColorStop() {} }; };
-  c.createImageData = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h });
+  ['setTransform', 'transform', 'clearRect', 'scale', 'save', 'restore', 'beginPath', 'arc', 'clip', 'fillRect', 'translate', 'rotate', 'drawImage', 'fill', 'stroke', 'rect', 'fillText']
+    .forEach((m) => { c[m] = (...a) => { calls.push([m, a, c.globalAlpha]); }; });
+  c.globalAlpha = 1;
   return c;
 }
-function _niv(calls) {
-  const R = LX_ATLAS.capas.mouth, d = new Uint8ClampedArray(R.sw * R.sh * 4).fill(200);
-  return { c: { width: _AW, height: _AH }, fx: 1, fy: 1, px: { mouth: { d, w: R.sw, h: R.sh } }, fab: (w, h) => ({ width: w, height: h, getContext: () => _ctx(calls) }) };
-}
+const _niv = () => ({ c: { width: _AW, height: _AH }, fx: 1, fy: 1 });
 const _malo = (a) => a.some((v) => typeof v === 'number' && !Number.isFinite(v));
+const _T = LX_ATLAS.T, _esTile = (c) => c[0] === 'drawImage' && c[1][3] === _T && c[1][4] === _T;          // dibuja una imagen entera de un ánimo
+const _esParche = (c) => c[0] === 'drawImage' && !(c[1][3] === _T && c[1][4] === _T);
+const _mezcla = (a, b, u) => LX_NOMBRES.map((k) => (k === a ? 1 - u : 0) + (k === b ? u : 0));
 """
 
 
 def _cara_js(expr, prelude=False):
-    """Corre en node el código puro de la cara del index.html (ánimos, geometría, dibujo, lexaFace) y devuelve lo que imprime `expr` (JSON)."""
+    """Corre en node el código puro de la cara del index.html (ánimos, matrices, resortes, dibujo, lexaFace) y devuelve lo que imprime `expr` (JSON)."""
     if not _shutil.which("node"):
         pytest.skip("node no está instalado")
     html = _INDEX.read_text(encoding="utf-8")
     a, b = html.index("const LX_MOODS"), html.index("/* «pensando…» honesto")
     pre = ""
     if prelude:
-        import struct
-        w, h = struct.unpack(">II", _INDEX.with_name("lexa_capas.png").read_bytes()[16:24])
+        w, h = _webp_tam(_WEBP)
         pre = _PRELUDIO_JS.replace("__AW__", str(w)).replace("__AH__", str(h))
     prog = html[a:b] + pre + "\nconsole.log(JSON.stringify(" + expr + "));"
     r = _subprocess.run(["node", "-e", prog], capture_output=True, text=True, timeout=60)
@@ -246,15 +254,14 @@ def test_la_cara_tiene_todos_los_animos_que_acepta_el_portal():
     assert set(moods) == set(lexa.ANIMOS), (moods, lexa.ANIMOS)          # lo que Lexa puede pedir y lo que se sabe dibujar no se desfasan
 
 
-def test_cada_animo_tiene_sus_numeros_y_se_distingue_del_neutral():
-    r = _cara_js("""(() => {
-      const ks = Object.keys(LX_D), res = {};
-      for (const m of Object.keys(LX_MOODS)) res[m] = { claves: Object.keys(LX_P[m]).sort().join() === ks.slice().sort().join(), distintos: ks.filter((k) => LX_P[m][k] !== LX_P.neutral[k]).length };
-      return res;
-    })()""")
-    for m, v in r.items():
-        assert v["claves"], m                                                          # ningún ánimo se queda sin algún número (todos parten de LX_D)
-        assert (v["distintos"] > 0) == (m != "neutral"), (m, v)                        # cada ánimo cambia de verdad algún rasgo (ojos, cejas, boca…)
+def test_cada_animo_usa_una_imagen_del_atlas_y_el_guino_es_feliz_con_un_ojo_cerrado():
+    r = _cara_js("({ e: LX_E, moods: Object.keys(LX_MOODS), tiles: Object.keys(LX_ATLAS.tiles), A: Object.keys(LX_ATLAS.A), ojos: Object.keys(LX_ATLAS.ojos) })")
+    assert set(r["e"]) == set(r["moods"])
+    assert all(v["t"] in r["tiles"] for v in r["e"].values())                          # ningún ánimo apunta a una imagen que no existe
+    assert set(v["t"] for v in r["e"].values()) == set(r["tiles"])                     # y no sobra ninguna imagen
+    assert r["e"]["guino"]["t"] == "feliz" and r["e"]["guino"]["gu"] == 1 and sum(1 for v in r["e"].values() if v.get("gu")) == 1
+    assert sorted(r["A"] + ["neutral"]) == sorted(r["tiles"])                          # cada imagen (menos «neutral», la de referencia) trae cómo alinearla
+    assert sorted(r["ojos"]) == sorted(t for t in r["tiles"] if t != "celebrando")     # «celebrando» ya tiene los ojos cerrados: no tiene parche
 
 
 def test_lexaface_es_un_canvas_accesible_y_un_animo_desconocido_cae_a_neutral():
@@ -269,86 +276,198 @@ def test_lexaface_es_un_canvas_accesible_y_un_animo_desconocido_cae_a_neutral():
     assert 'data-m="neutral"' in d[0] and "data-from" not in d[1] and 'data-from="pensando"' in d[2]       # el ánimo del que arranca solo vale si existe
 
 
-def test_los_numeros_de_cada_animo_dan_formas_validas_tambien_a_mitad_de_camino():
-    """La cara se transforma interpolando números: cualquier punto intermedio entre dos ánimos (con rebote del resorte, parpadeo, charla y mouse) tiene que dar geometría válida."""
+def test_con_un_solo_animo_la_imagen_queda_tal_cual_y_en_el_cruce_los_anteojos_coinciden():
+    """La imagen de un ánimo se dibuja sin deformar (matriz identidad). Al pasar de uno a otro, las dos imágenes se llevan a la misma pose: el mismo punto de la cara cae en el mismo lugar."""
     r = _cara_js("""(() => {
-      const malos = [], ks = Object.keys(LX_P), R = LX_ATLAS.capas.mouth;
-      const sprite = { d: new Uint8ClampedArray(R.sw * R.sh * 4).fill(210), w: R.sw, h: R.sh };
-      for (const a of ks) for (const b of ks) for (const u of [0, .25, .5, .75, 1, 1.12]) {          // 1.12 = rebote del resorte
-        const p = {}; for (const k in LX_P[a]) p[k] = LX_P[a][k] + (LX_P[b][k] - LX_P[a][k]) * u;
-        const q = lxPose(p, 3.3, true, { blink: .6, talk: 1, hr: 3.4, hx: 4.2, hy: 1.8 }), ex = [q.hr, q.hx, q.hy, q.resp];
-        if (ex.some((v) => !Number.isFinite(v)) || Math.abs(q.hr) > 6.5 + 1e-9 || Math.abs(q.hx) > 5 + 1e-9) malos.push([a, b, u, 'pose', ex]);
-        for (const oj of [LX_OJOS.L, LX_OJOS.R]) { const g = lxParpados(oj, lxClamp(p.eo, 0, 1.2) * (1 - q.blink), p.ec, p.eq); if ([...g.yu, ...g.yl, ...g.ya].some((v) => !Number.isFinite(v))) malos.push([a, b, u, 'parpados']); }
-        const g = lxBoca(p); if ([...g.x, ...g.yU, ...g.yL].some((v) => !Number.isFinite(v))) malos.push([a, b, u, 'boca']);
-        for (let j = 0; j < R.sw; j += 6) { const c = lxBocaCol(p, R.dx + j); if (!(c.cut >= 3 && c.cut <= R.sh - 3) || !Number.isFinite(c.dyU) || !Number.isFinite(c.dyL)) malos.push([a, b, u, 'col', j]); }
-        const out = { d: new Uint8ClampedArray(LX_REGBOCA.w * LX_REGBOCA.h * 4), w: LX_REGBOCA.w, h: LX_REGBOCA.h }, n = lxBocaWarp(sprite, p, 1, out);
-        if (!(n > 200)) malos.push([a, b, u, 'warp', n]);                                          // la boca deformada siempre deja píxeles (nunca desaparece)
+      const ts = Object.keys(LX_ATLAS.tiles), solos = {}, malos = [], dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+      const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+      const idm = (M) => Math.max(...M.map((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i])));
+      for (const t of ts) { const l = lxLaminas({ [t]: 1 }); solos[t] = { n: l.length, a: l[0].a, p: l[0].p, id: idm(l[0].M) }; }
+      // un peso despreciable (menos de 0,4 %) se descarta, y lo que queda se vuelve a normalizar: la imagen no se agranda ni se achica en ese instante
+      for (const t of ts) { const l = lxLaminas({ [t]: .997, neutral: t === 'neutral' ? 0 : .003 }); if (l.length !== 1 || idm(l[0].M) > 1e-9 || Math.abs(l[0].p - 1) > 1e-9) malos.push([t, 'peso chico', l.length, idm(l[0].M)]); }
+      for (const a of ts) for (const b of ts) if (a !== b) for (const u of [.1, .25, .5, .75, .9]) {
+        const l = lxLaminas({ [a]: 1 - u, [b]: u }); if (l.length !== 2) { malos.push([a, b, u, 'capas', l.length]); continue; }
+        const La = l.find((c) => c.t === a), Lb = l.find((c) => c.t === b);
+        for (const pto of [[154, 121], [110, 125], [200, 120], [150, 170]]) {            // puente de la nariz, ojo, ojo, boca (en la imagen de «neutral»)
+          const pa = ap(La.M, ...ap(LX_AI[a], ...pto)), pb = ap(Lb.M, ...ap(LX_AI[b], ...pto));
+          if (dist(pa, pb) > 1e-6) malos.push([a, b, u, 'no coinciden', dist(pa, pb)]);
+        }
+        // el promedio exacto: lo que queda de cada capa tras dibujar las que van encima es su peso
+        const sp = l.reduce((s, c) => s + c.p, 0); let resto = 1; const fin = {};
+        for (let i = l.length - 1; i >= 0; i--) { fin[l[i].t] = l[i].a * resto; resto *= 1 - l[i].a; }
+        if (Math.abs(sp - 1) > 1e-9 || Math.abs(fin[a] - (1 - u)) > 1e-9 || Math.abs(fin[b] - u) > 1e-9) malos.push([a, b, u, 'pesos', fin]);
       }
-      return malos.slice(0, 5);
+      return { solos, malos: malos.slice(0, 5) };
+    })()""")
+    for t, v in r["solos"].items():
+        assert v["n"] == 1 and v["a"] == 1 and v["p"] == 1 and v["id"] < 1e-9, (t, v)
+    assert r["malos"] == [], r["malos"]
+
+
+def test_los_pesos_viajan_con_un_resorte_que_no_se_pasa_y_siempre_suman_uno():
+    r = _cara_js("""(() => {
+      const malos = [], dt = 1 / 30, w = 15, tiempos = {};
+      for (const [a, b] of [['neutral', 'sorprendida'], ['celebrando', 'pensando'], ['feliz', 'guino'], ['no_se', 'neutral']]) {
+        const m = lxUno(a), v = LX_NOMBRES.map(() => 0), ia = LX_NOMBRES.indexOf(a), ib = LX_NOMBRES.indexOf(b); let t = 0, llego = -1, ant = 0;
+        for (let i = 0; i < 90; i++) {
+          if (i === 20) ant = m[ib];                                                      // un cambio de idea a mitad de camino también tiene que portarse bien
+          for (let k = 0; k < m.length; k++) { const q = lxResorte(m[k], v[k], k === ib ? 1 : 0, w, dt); m[k] = q[0]; v[k] = q[1]; }
+          t += dt;
+          const suma = m.reduce((s, x) => s + x, 0);
+          if (Math.abs(suma - 1) > 1e-9) malos.push([a, b, i, 'suma', suma]);
+          if (m.some((x) => x < -1e-9 || x > 1 + 1e-9)) malos.push([a, b, i, 'se pasó', m.slice()]);
+          if (i > 0 && m[ib] + 1e-12 < ant && i > 20) malos.push([a, b, i, 'volvió atrás']);
+          if (llego < 0 && m[ib] > .99) llego = t;
+        }
+        tiempos[a + '>' + b] = llego;
+      }
+      // el estado mezclado conserva los adornos y los pesos de las imágenes
+      const e = lxEstado(_mezcla('guino', 'celebrando', .5));
+      return { malos: malos.slice(0, 5), tiempos, e };
     })()""", prelude=True)
-    assert r == [], r
+    assert r["malos"] == [], r["malos"]
+    assert all(0.2 < t < 0.6 for t in r["tiempos"].values()), r["tiempos"]            # cambia de ánimo en una fracción de segundo, no en un parpadeo ni en una eternidad
+    assert abs(r["e"]["w"]["feliz"] - .5) < 1e-9 and abs(r["e"]["w"]["celebrando"] - .5) < 1e-9
+    assert abs(r["e"]["p"]["gu"] - .5) < 1e-9 and abs(r["e"]["p"]["xf"] - .5) < 1e-9 and abs(r["e"]["p"]["xs"] - .5) < 1e-9
+
+
+def test_el_movimiento_es_finito_y_no_deja_ver_el_borde_de_la_imagen():
+    """Con el movimiento normal (respiración, balanceo, mouse, rebote) la vista nunca sale de la parte buena de la imagen (más allá de ~146 px del centro el atlas repite el borde)."""
+    r = _cara_js("""(() => {
+      const out = {}, malos = [];
+      const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+      const reposo = [], con_mouse = [];
+      for (let t = 0; t < 60; t += .37) {
+        reposo.push(lxPose({ xd: 1, xf: 1 }, t, true, {}));
+        for (const m of [-1, 1]) con_mouse.push(lxPose({ xd: 1, xf: 1 }, t, true, { hr: 3 * m + 1.7, hx: 3.5 * m + 1.3, hy: 1.4 * m + 1.6, es: .024 }));
+      }
+      for (const sz of Object.keys(LX_VISTA)) {
+        const V = LX_VISTA[sz]; let a = 0, b = 0;
+        for (const [lista, k] of [[reposo, 0], [con_mouse, 1]]) for (const o of lista) {
+          if (![o.hr, o.hx, o.hy, o.es].every(Number.isFinite)) malos.push([sz, 'pose', o]);
+          const Gi = lxInv(lxPosM(o));
+          for (let i = 0; i < 48; i++) {
+            const q = ap(Gi, ...[V.cx + V.R * Math.cos(i * Math.PI / 24), V.cy + V.R * Math.sin(i * Math.PI / 24)]), d = Math.hypot(q[0] - 150, q[1] - 150);
+            if (k) b = Math.max(b, d); else a = Math.max(a, d);
+          }
+        }
+        out[sz] = [+a.toFixed(1), +b.toFixed(1)];
+      }
+      // la figura se apoya en el pecho: con la misma inclinación la cabeza se mueve bastante más que los hombros
+      const M = lxPosM({ hr: 3, hx: 0, hy: 0, es: 1 }), mov = (y) => Math.hypot(...ap(M, 150, y).map((v, i) => v - [150, y][i]));
+      const cabeza = mov(40), hombros = mov(250);
+      // los topes de la pose se cumplen aunque se pida de más
+      const ex = lxPose({ xd: 1, xf: 1 }, 5, true, { hr: 99, hx: 99, hy: 99, es: 9 }), ey = lxPose({ xd: 1, xf: 1 }, 5, true, { hr: -99, hx: -99, hy: -99, es: -9 });
+      return { out, malos, ex, ey, cabeza, hombros };
+    })()""", prelude=True)
+    assert r["malos"] == []
+    for sz, (reposo, mouse) in r["out"].items():
+        assert reposo <= 152 and mouse <= 160, (sz, reposo, mouse)
+    assert r["cabeza"] > 2.5 * r["hombros"] > 0, (r["cabeza"], r["hombros"])
+    assert r["ex"]["hr"] == 4.6 and r["ex"]["hx"] == 6 and r["ex"]["hy"] == 6 and r["ex"]["es"] == 1.05
+    assert r["ey"]["hr"] == -4.6 and r["ey"]["hx"] == -6 and r["ey"]["hy"] == -7 and r["ey"]["es"] == .97
+
+
+def test_la_cabeza_solo_sigue_al_mouse_si_hay_mouse_y_si_no_queda_al_centro():
+    """Defecto que había: sin ningún movimiento de mouse (o en el celular) la cabeza grande quedaba torcida hacia arriba a la izquierda."""
+    r = _cara_js("""({
+      sin: lxMira({ x: 0, y: 0, ok: false }, 300, 200), nulo: lxMira(null, 300, 200), centro: lxMira({ x: 300, y: 200, ok: true }, 300, 200),
+      derecha: lxMira({ x: 300 + 210, y: 200, ok: true }, 300, 200), lejos: lxMira({ x: 99999, y: -99999, ok: true }, 300, 200), izq: lxMira({ x: -50, y: 200 + 84, ok: true }, 300, 200)
+    })""")
+    assert r["sin"] == [0, 0] and r["nulo"] == [0, 0] and r["centro"] == [0, 0]
+    assert r["derecha"] == [.5, 0] and r["lejos"] == [1, -1]                        # a 210 px a la derecha, la mitad; muy lejos, el tope
+    assert abs(r["izq"][0] + 350 / 420) < 1e-9 and abs(r["izq"][1] - .2) < 1e-9
+    html = _INDEX.read_text(encoding="utf-8")
+    assert "lxPtr = { x: 0, y: 0, ok: false }" in html and "lxPtr.ok = true" in html and "lxPtr.ok = false" in html            # arranca sin mouse y se apaga al salir de la ventana o al tocar
+    assert "lxMira(lxPtr," in html and "-9999" not in html                          # el motor usa la función de arriba (ya no queda el valor «muy a la izquierda»)
+
+
+def test_el_motor_reintenta_la_imagen_y_no_repinta_de_mas_con_movimiento_reducido():
+    html = _INDEX.read_text(encoding="utf-8")
+    assert "img.onerror" in html and "lxIntentos" in html and "lexa_caras.webp?v=" in html            # si la imagen no baja, reintenta (queda el círculo celeste mientras tanto)
+    assert "lxCosto" in html and "lxReducido()" in html and "if (st.sucia || st.m[meta] !== 1)" in html
 
 
 def test_el_dibujo_corre_completo_con_un_contexto_de_mentira_y_solo_pide_lo_que_hay_en_el_atlas():
     r = _cara_js("""(() => {
-      const malos = [], resumen = {}, R = LX_ATLAS.capas;
-      for (const m of Object.keys(LX_MOODS)) for (const sz of Object.keys(LX_TAM)) for (const live of [false, true]) {
-        const calls = [], niv = _niv(calls);
-        lxDibujar(_ctx(calls), niv, LX_TAM[sz] * 2, LX_VISTA[sz], LX_P[m], 1.7, live, { blink: .4, talk: 1, hr: 2, hx: 1, hy: 0 });
-        const mal = calls.filter(([n, a]) => _malo(a));
-        const atlas = calls.filter(([n, a]) => n === 'drawImage' && a[0] === niv.c);
-        if (mal.length) malos.push([m, sz, live, 'NaN', mal[0][0]]);
-        if (atlas.some(([n, a]) => a[1] < 0 || a[2] < 0 || a[1] + a[3] > _AW + 1e-6 || a[2] + a[4] > _AH + 1e-6)) malos.push([m, sz, live, 'fuera del atlas']);
-        if (atlas.length < 7) malos.push([m, sz, live, 'faltan capas', atlas.length]);                  // cabeza, remera, pelo, 2 cejas y los párpados que haya
-        resumen[m + sz + live] = calls.length;
+      const malos = [], moods = Object.keys(LX_MOODS), n = { corridas: 0 };
+      const estados = [...moods.map((m) => lxUno(m)), _mezcla('neutral', 'sorprendida', .5), _mezcla('celebrando', 'guino', .3), _mezcla('feliz', 'no_se', .96)];
+      for (const m of estados) for (const sz of Object.keys(LX_TAM)) for (const live of [false, true]) for (const ex of [{}, { blink: 1, wink: 1, hr: 2, hx: 1, hy: -1, es: .01 }, { blink: .4 }]) {
+        const calls = [], niv = _niv(); lxDibujar(_ctx(calls), niv, LX_TAM[sz] * 2, LX_VISTA[sz], lxEstado(m), 1.7, live, ex); n.corridas++;
+        if (calls.some(([nom, a]) => _malo(a))) malos.push([sz, live, 'NaN']);
+        const dib = calls.filter((c) => c[0] === 'drawImage');
+        if (dib.some(([nom, a]) => a[1] < 0 || a[2] < 0 || a[1] + a[3] > _AW + 1e-6 || a[2] + a[4] > _AH + 1e-6)) malos.push([sz, live, 'fuera del atlas']);
+        if (!dib.some(_esTile)) malos.push([sz, live, 'no dibuja ninguna imagen']);
+        if (calls.some((c) => c[2] !== undefined && !(c[2] >= 0 && c[2] <= 1))) malos.push([sz, live, 'opacidad fuera de rango']);
       }
-      return { malos: malos.slice(0, 5), n: Object.keys(resumen).length };
+      return { malos: malos.slice(0, 5), n: n.corridas };
     })()""", prelude=True)
-    assert r["malos"] == [] and r["n"] == 8 * 4 * 2, r
+    assert r["malos"] == [] and r["n"] == 11 * 4 * 2 * 3, r
 
 
-def test_el_dibujo_pinta_los_adornos_de_cada_animo_y_la_boca_abierta():
+def test_parpadeo_y_guino_cierran_los_ojos_solo_cuando_corresponde():
     r = _cara_js("""(() => {
-      const por = {};
-      for (const m of Object.keys(LX_MOODS)) {
-        const calls = [], niv = _niv(calls); lxDibujar(_ctx(calls), niv, 280, LX_VISTA.lg, LX_P[m], 1.7, true, {});
-        por[m] = { texto: calls.filter(([n]) => n === 'fillText').length, trazos: calls.filter(([n, a]) => n === 'stroke' || n === 'fill').length, elipses: calls.filter(([n]) => n === 'ellipse').length };
-      }
-      return por;
+      const dib = (m, ex) => { const calls = [], niv = _niv(); lxDibujar(_ctx(calls), niv, 280, LX_VISTA.lg, lxEstado(m), 1, true, ex); return { t: calls.filter(_esTile).length, p: calls.filter(_esParche).map((c) => c[2]) }; };
+      const out = {};
+      for (const m of Object.keys(LX_MOODS)) out[m] = [dib(lxUno(m), {}), dib(lxUno(m), { blink: 1 }), dib(lxUno(m), { wink: 1 }), dib(lxUno(m), { blink: .5, wink: 1 })];
+      out.cruce = [dib(_mezcla('neutral', 'feliz', .5), { blink: 1, wink: 1 }), dib(_mezcla('neutral', 'feliz', .02), { blink: 1 })];
+      out.medio = dib(lxUno('feliz'), { blink: .01 });
+      return out;
     })()""", prelude=True)
-    assert r["no_se"]["texto"] == 1 and r["neutral"]["texto"] == 0               # la «?» solo aparece cuando no sabe
-    assert r["celebrando"]["trazos"] > r["neutral"]["trazos"] and r["sorprendida"]["trazos"] > r["neutral"]["trazos"]
-    assert r["celebrando"]["elipses"] >= 1                                       # con la boca bien abierta se ve la lengua
+    for m, (reposo, parp, gui, ambos) in ((k, v) for k, v in r.items() if k in ("neutral", "feliz", "pensando", "no_se", "empatica", "sorprendida", "guino")):
+        assert reposo["p"] == [], m                                                    # con los ojos abiertos no se dibuja ningún parche
+        assert parp["p"] == [1, 1], m                                                  # parpadeo: los dos ojos (L y R) con la opacidad pedida
+        if m == "guino":
+            assert gui["p"] == [0, 1] or gui["p"] == [1] or len(gui["p"]) == 1, (m, gui)  # guiño: solo el ojo derecho
+            assert ambos["p"] == [.5, 1], (m, ambos)                                   # parpadeo y guiño juntos: el izquierdo a medias, el derecho cerrado
+        else:
+            assert gui["p"] == [], (m, gui)                                            # el guiño solo existe en el ánimo «guino»
+    assert r["celebrando"][1]["p"] == [] and r["celebrando"][0]["t"] == 1              # sus ojos ya están cerrados
+    assert r["cruce"][0]["p"] == [] and r["cruce"][0]["t"] == 2                        # en pleno cambio de ánimo se mezclan dos imágenes y no se parpadea
+    assert r["cruce"][1]["p"] == [1, 1] and r["cruce"][1]["t"] == 2                    # casi sin cambio vuelve a valer el ánimo que domina
 
 
-def test_el_atlas_de_capas_existe_y_lo_que_usa_el_dibujo_esta_en_el():
-    import struct
+def test_las_imagenes_y_los_parches_estan_en_el_atlas_y_el_atlas_es_liviano():
     html = _INDEX.read_text(encoding="utf-8")
     atlas = _json.loads(_re.search(r"const LX_ATLAS = (\{.*?\});\n/\*LX_ATLAS:fin", html, _re.S).group(1))
-    png = _INDEX.with_name("lexa_capas.png").read_bytes()
-    assert png[:8] == b"\x89PNG\r\n\x1a\n"
-    w, h = struct.unpack(">II", png[16:24])
-    assert (atlas["W"], atlas["H"]) == (320, 320) and len(png) < 400_000                        # el atlas liviano: bajar la cara no pesa más que un logo
-    for nombre, r in atlas["capas"].items():
-        assert 0 <= r["sx"] and r["sx"] + r["sw"] <= w and 0 <= r["sy"] and r["sy"] + r["sh"] <= h, nombre
-        assert 0 <= r["dx"] and r["dx"] + r["sw"] <= 320 and 0 <= r["dy"] and r["dy"] + r["sh"] <= 320, nombre
-    usadas = set(_re.findall(r"lxCapa\(ctx, niv, '(\w+)'", html)) | set(_re.findall(r"capa: '(\w+)'", html)) | set(_re.findall(r"lxOjo\(ctx, niv, '(\w+)'", html))
-    assert usadas == set(atlas["capas"]), (usadas, set(atlas["capas"]))                       # ni falta ninguna capa ni sobra alguna
-    assert len(atlas["ojoL"]) >= 8 and len(atlas["ojoR"]) >= 8
+    w, h = _webp_tam(_WEBP)
+    assert (atlas["W"], atlas["H"]) == (w, h) and w % 4 == 0 and h % 4 == 0                  # múltiplos de 4: las copias a ½ y ¼ caen justo
+    assert _WEBP.stat().st_size < 300_000                                                     # bajar la cara pesa lo que un logo grande
+    T = atlas["T"]
+    assert set(atlas["tiles"]) == {"neutral", "feliz", "celebrando", "pensando", "no_se", "empatica", "sorprendida"}
+    for nombre, (x, y) in atlas["tiles"].items():
+        assert x % 4 == 0 and y % 4 == 0 and 0 <= x and x + T <= w and 0 <= y and y + T <= h, nombre
+    rects = [(x, y, T, T) for x, y in atlas["tiles"].values()]
+    for nombre, lados in atlas["ojos"].items():
+        assert set(lados) == {"L", "R"}, nombre
+        for lado, r in lados.items():
+            assert r["sx"] % 4 == 0 and r["sy"] % 4 == 0 and r["sw"] % 4 == 0 and r["sh"] % 4 == 0, (nombre, lado)
+            assert 0 <= r["sx"] and r["sx"] + r["sw"] <= w and 0 <= r["sy"] and r["sy"] + r["sh"] <= h, (nombre, lado)
+            assert 0 <= r["dx"] and r["dx"] + r["sw"] <= T and 0 <= r["dy"] and r["dy"] + r["sh"] <= T, (nombre, lado)          # el parche cae dentro de la imagen
+            rects.append((r["sx"], r["sy"], r["sw"], r["sh"]))
+    for i, (x, y, a, b) in enumerate(rects):                                                  # nada se pisa dentro del atlas
+        for (x2, y2, a2, b2) in rects[i + 1:]:
+            assert x + a <= x2 or x2 + a2 <= x or y + b <= y2 or y2 + b2 <= y, ((x, y, a, b), (x2, y2, a2, b2))
+    for nombre, m in atlas["A"].items():                                                      # la alineación es una deformación suave, no un salto
+        assert len(m) == 6 and all(abs(v) < 80 for v in m[4:]) and abs(m[0] - 1) < .2 and abs(m[3] - 1) < .2 and abs(m[1]) < .3 and abs(m[2]) < .3, (nombre, m)
+    assert atlas["T"] == 300 and html.count("lexa_caras.webp") == 1                           # un solo archivo de imagen, que el motor baja una vez
 
 
-def test_la_imagen_de_capas_se_sirve_como_png_desde_static():
+def test_la_imagen_de_la_cara_se_sirve_como_webp_desde_static():
     from app.main import static_file
-    r = static_file("lexa_capas.png")
-    assert r.status_code == 200 and r.media_type == "image/png"
+    r = static_file("lexa_caras.webp")
+    assert r.status_code == 200 and r.media_type == "image/webp"
+    assert static_file("lexa_capas.png").status_code == 404                                   # la cara vieja (cortada de la foto) ya no está
 
 
-def test_el_script_de_capas_esta_y_no_se_sube_la_foto_original():
+def test_el_script_de_la_hoja_esta_y_no_se_suben_ni_la_hoja_ni_la_foto_original():
     raiz = _INDEX.parent.parent.parent.parent
-    assert (raiz / "scripts" / "lexa_avatar" / "preparar_capas.py").exists()
+    assert (raiz / "scripts" / "lexa_avatar" / "preparar_hoja.py").exists()
+    assert not (raiz / "scripts" / "lexa_avatar" / "preparar_capas.py").exists()
     html = _INDEX.read_text(encoding="utf-8")
-    assert "LX_ATLAS:inicio" in html and "LX_ATLAS:fin" in html
-    assert not list(raiz.glob("**/IMG_9684*")) and not list(raiz.glob("**/referencia*.jp*g"))        # la foto de referencia no va al repositorio
+    assert "LX_ATLAS:inicio" in html and "LX_ATLAS:fin" in html and "preparar_hoja.py" in html
+    assert not list(raiz.glob("**/IMG_9684*")) and not list(raiz.glob("**/referencia*.jp*g")) and not list(raiz.glob("**/E0641324*"))        # ni la foto ni la hoja de origen van al repositorio
+    assert not [f for f in raiz.glob("**/*.png") if "hoja" in f.name.lower() or "avance_lexa" in f.name.lower()]
 
 
 def test_la_pantalla_no_pisa_la_clase_live_del_reloj_de_cronos():
