@@ -11,7 +11,7 @@ Estado de cada módulo, con honestidad:
 | Cronos | Tiempos, tareas del mes, grupos | En uso (probado) |
 | Pase a azul | Propone pasar pedidos de verde a azul según los colores de la lista; una persona autoriza | Hecho y con tests; **no probado con datos reales de Magnus** |
 | Aviso a Producción | Cuando un pedido pasa a azul en Magnus, mail a Producción + Slack | Hecho y con tests; **falta n8n real, Gmail y Slack** |
-| Agentes (n8n) | 6 agentes + orquestador | Hecho y con tests; **no se corrió en un n8n real** |
+| Lexa + agentes (n8n) | Lexa (asistente con personalidad y memoria por persona) + 6 subagentes, todo con Mistral | Hecho y con tests; **el flujo anterior respondió en el n8n real; lo nuevo de Lexa (charla rápida, memoria, contexto) todavía no se probó ahí** |
 | Asistente | Punto de unión: ayuda, estado de pedidos, números de Z, derivación | Hecho y con tests |
 | Derivar consultas | Mandar una consulta a una persona por Slack/mail | Hecho y con tests; **falta cargar correos y crear canales** |
 | Google (cuenta de servicio) | Leer/editar las listas que son accesos directos a Google Sheets | Hecho contra un Google simulado; **falta crear la cuenta de servicio** |

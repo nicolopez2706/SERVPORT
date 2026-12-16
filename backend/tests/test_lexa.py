@@ -189,3 +189,91 @@ def test_si_los_agentes_fallan_lexa_lo_dice_y_ofrece_derivar(env, monkeypatch):
     finally:
         con.close()
     assert "[falló]" in detalle and detalle.endswith(" s]")                             # queda cuánto tardó
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# La pantalla: la cara de Lexa y la memoria visible (index.html es un solo archivo; el JS se prueba con node)
+# ---------------------------------------------------------------------------------------------------------------------
+import json as _json
+import re as _re
+import shutil as _shutil
+import subprocess as _subprocess
+from pathlib import Path as _Path
+
+_INDEX = _Path(__file__).resolve().parent.parent / "app" / "static" / "index.html"
+
+
+def _cara_js(expr):
+    """Corre en node la función lexaFace del index.html y devuelve lo que imprime `expr` (JSON)."""
+    if not _shutil.which("node"):
+        pytest.skip("node no está instalado")
+    html = _INDEX.read_text(encoding="utf-8")
+    a, b = html.index("const LX_MOODS"), html.index("/* «pensando…» honesto")
+    prog = html[a:b] + "\nconsole.log(JSON.stringify(" + expr + "));"
+    r = _subprocess.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return _json.loads(r.stdout)
+
+
+def test_la_cara_tiene_todos_los_animos_que_acepta_el_portal():
+    from app import lexa
+    moods = _cara_js("Object.keys(LX_MOODS)")
+    assert set(moods) == set(lexa.ANIMOS), (moods, lexa.ANIMOS)          # lo que Lexa puede pedir y lo que se sabe dibujar no se desfasan
+
+
+def test_cada_animo_se_dibuja_completo_y_accesible():
+    svgs = _cara_js("Object.keys(LX_MOODS).map((m) => [m, lexaFace(m, 'sm', true, true), lexaFace(m, 'lg', false, false), lexaFace(m, 'sm')])")
+    neutral = svgs[0][3]
+    for m, viva, con_rol, quieta in svgs:
+        assert f'data-m="{m}"' in viva and "lxlive" in viva and 'aria-hidden="true"' in viva, m
+        assert 'role="img"' in con_rol and "aria-label=" in con_rol and "lxlive" not in con_rol, m
+        assert "undefined" not in viva and "NaN" not in viva and "Infinity" not in viva, m
+        if m != "neutral":
+            assert quieta.split("data-k=")[1:] != neutral.split("data-k=")[1:], m            # cada ánimo cambia de verdad algún rasgo (ojos, cejas, boca…)
+
+
+def test_los_numeros_de_cada_animo_dan_formas_validas_tambien_a_mitad_de_camino():
+    """La cara se transforma interpolando números: cualquier punto intermedio entre dos ánimos (y con el parpadeo) tiene que dibujar formas válidas."""
+    r = _cara_js("""(() => {
+      const malos = [], ks = Object.keys(LX_P); const num = /^[-0-9., MQCLZlmqcz]+$/;
+      const revisar = (A, que) => { for (const k in A) for (const a in A[k]) { const v = String(A[k][a]); if (/NaN|undefined|Infinity/.test(v)) malos.push(que + ' ' + k + '.' + a + '=' + v); if (a === 'd' && !num.test(v)) malos.push(que + ' ' + k + ' d=' + v); } };
+      for (const a of ks) for (const b of ks) for (const u of [0, .25, .5, .75, 1, 1.12]) {          // 1.12 = rebote del resorte
+        const p = {}; for (const k in LX_P[a]) p[k] = LX_P[a][k] + (LX_P[b][k] - LX_P[a][k]) * u;
+        revisar(lxAttrs(p, 3.3, true, { blink: .03, gx: 1, gy: -1 }), a + '>' + b + '@' + u);
+      }
+      return malos.slice(0, 5);
+    })()""")
+    assert r == [], r
+
+
+def test_lo_que_dibuja_la_cara_y_lo_que_el_motor_mueve_coinciden():
+    """Cada pieza que el motor actualiza tiene que existir en el dibujo (data-k) y viceversa; si no, algo quedaría quieto o se perdería."""
+    r = _cara_js("""(() => {
+      const claves = Object.keys(lxAttrs(LX_P.neutral, 0, true));
+      const svg = lexaFace('neutral', 'sm', true);
+      const dib = [...new Set([...svg.matchAll(/data-k="(\\w+)"/g)].map((x) => x[1]))];
+      return { sinDibujo: claves.filter((k) => !dib.includes(k)), sinMotor: dib.filter((k) => !claves.includes(k)) };
+    })()""")
+    assert r == {"sinDibujo": [], "sinMotor": []}, r
+
+
+def test_un_animo_desconocido_cae_a_neutral_y_las_caras_no_comparten_ids():
+    d = _cara_js("[lexaFace('inventado'), lexaFace('feliz'), lexaFace('feliz')]")
+    assert 'data-m="neutral"' in d[0]
+    ids = [_re.search(r'<clipPath id="(\w+)"', x).group(1) for x in d]
+    assert len(set(ids)) == 3                                                          # cada cara su propio recorte circular
+
+
+def test_la_pantalla_no_pisa_la_clase_live_del_reloj_de_cronos():
+    """Un setInterval global reescribe el texto de todo lo que tenga la clase «live» (el reloj de Cronos): la cara no puede llamarse así."""
+    html = _INDEX.read_text(encoding="utf-8")
+    assert ".lx.live" not in html and ".lx.lxlive" in html
+    assert " live' : ''}\" data-m" not in html
+
+
+def test_la_pantalla_trae_la_memoria_visible_y_el_modo_lexa():
+    html = _INDEX.read_text(encoding="utf-8")
+    for pieza in ("/api/lexa/memoria/borrar", "/api/lexa/memoria/ajuste", "data-act=\"lexamem\"", "lexamemdel", "lexamemall", "chatsend", "'sv_lexa'", "Lo que Lexa recuerda de mí", "thinkPhrase", "lxHeadMood"):
+        assert pieza in html, pieza
+    assert "['asistente', 'Lexa']" in html
+    assert "Agentes</label>" not in html                                              # el interruptor ya no se llama «Agentes»

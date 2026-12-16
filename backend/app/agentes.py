@@ -45,6 +45,7 @@ AGENTES = {
 }
 TIPOS_PROPUESTA = {"corregir_ldm": "propuesta_crear", "alta_magnus": "propuesta_crear"}
 MAX_POR_MINUTO = 120
+MAX_CONSULTAS_MIN = 12          # por persona: con Lexa se charla, así que el tope no puede ser corto (la vía de charla usa un modelo chico)
 MAX_FILAS = 400
 _ventanas, _LOCK = {}, threading.Lock()
 _cache = {"idx": None, "t": 0, "root": None, "magnus": None, "magnus_key": None}
@@ -556,7 +557,7 @@ def consultar(u, body):
     ahora = time.monotonic()
     with _LOCK:
         v = [t for t in _consultas.get(u["email"], []) if ahora - t < 60]
-        if len(v) >= 6:
+        if len(v) >= MAX_CONSULTAS_MIN:
             raise ValueError("Hiciste muchas consultas seguidas: esperá un minuto.")
         v.append(ahora)
         _consultas[u["email"]] = v

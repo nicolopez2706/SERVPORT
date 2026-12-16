@@ -129,6 +129,24 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .clip{display:inline-flex;align-items:center;gap:6px;border:1.5px dashed var(--line);border-radius:10px;padding:7px 11px;font-size:14px;color:var(--ink2);cursor:pointer;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis}
 .clip:hover{border-color:var(--teal);color:var(--teal-d)}.clip.dis{opacity:.45;cursor:not-allowed}.clip.has{border-style:solid;border-color:var(--teal);background:var(--teal-bg);color:var(--teal-d);font-weight:600}
 .chathint{font-size:13px;color:var(--mute);margin:8px 2px 0}
+/* ===== Lexa: la cara se dibuja y se anima desde JS (lxAttrs + motor de resortes); acá solo tamaños ===== */
+.lx{width:var(--lx,44px);height:var(--lx,44px);display:block;flex:none;overflow:visible}
+.lx.xs{--lx:26px}.lx.sm{--lx:38px}.lx.md{--lx:50px}.lx.lg{--lx:104px}
+@keyframes lxdot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+.lxhero{display:flex;gap:18px;align-items:center;margin:0 0 18px;flex-wrap:wrap}
+.lxhero .lxtxt{flex:1 1 280px;min-width:0}.lxhero h1{font-size:27px}.lxhero p{margin:5px 0 0;color:var(--ink2);max-width:62ch}
+.lxface{min-width:104px;min-height:104px;display:grid;place-items:center}
+.mrow{display:flex;gap:10px;align-items:flex-end;align-self:flex-start;max-width:min(780px,97%)}
+.mrow .msg{max-width:none;min-width:0}.mrow>.lx{margin-bottom:2px}
+.msg.think{display:flex;align-items:center;gap:10px;color:var(--ink2)}
+.tdots{display:inline-flex;gap:4px}.tdots i{width:7px;height:7px;border-radius:50%;background:var(--btn);animation:lxdot 1.2s ease-in-out infinite}.tdots i:nth-child(2){animation-delay:.18s}.tdots i:nth-child(3){animation-delay:.36s}
+.mnote{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:9px}.mnote button{background:none;border:0;color:var(--teal-d);font:inherit;font-weight:700;cursor:pointer;padding:0;text-decoration:underline}
+.mmeta{font-size:12px;color:var(--mute);margin-top:6px}
+.lxstrip{display:flex;gap:14px;align-items:center;padding:14px 18px;border:1px solid #F3C9A6;background:linear-gradient(120deg,var(--orange-bg),#fff 72%);border-radius:var(--r);text-decoration:none;color:var(--ink);margin:0 0 20px;box-shadow:var(--sh);transition:transform .15s,box-shadow .15s}
+.lxstrip:hover{transform:translateY(-1px);box-shadow:var(--sh-h)}.lxstrip b{display:block;font-size:16px}.lxstrip .d{color:var(--ink2);font-size:14px}.lxstrip>.ic{margin-left:auto;color:var(--btn)}
+.lxmem{list-style:none;margin:12px 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:38vh;overflow:auto}
+.lxmem li{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}.lxmem li span{min-width:0;overflow-wrap:anywhere}
+aside a .ni.lxni{background:var(--orange-bg)}aside a.on .ni.lxni{background:#fff;box-shadow:inset 0 0 0 2px var(--btn)}
 /* ===== SERVPORT: marca, selector de módulos y Cronos ===== */
 .brand{display:flex;flex-direction:column;gap:10px}.brand img{align-self:flex-start;width:auto;height:38px;max-width:100%;object-fit:contain}.pname{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-left:2px}.pname b{font:800 19px/1 var(--display);letter-spacing:.06em;color:var(--ink)}.pname b i{font-style:normal;color:var(--orange)}.pname span{font-size:12.5px;color:var(--mute);font-weight:600}
 aside .home{margin-top:10px}
@@ -221,7 +239,7 @@ const codeTag = (c) => `<span class="code">${esc(c)}</span>`;
 const nameOf = (email) => (S.names && S.names[email]) || email;
 
 /* ====================== ingreso ====================== */
-function logout() { localStorage.removeItem('sv_token'); S.token = null; S.user = null; S.perms = []; S.names = null; S.chat = []; S.cr = null; location.hash = ''; render(); }
+function logout() { localStorage.removeItem('sv_token'); S.token = null; S.user = null; S.perms = []; S.names = null; S.chat = []; S.cr = null; S.lexa = null; S.agSes = null; thinkStop(); clearTimeout(S.lxRelax); location.hash = ''; render(); }
 function loginView(msg) {
   $('#root').innerHTML = `<div class="loginwrap solo"><div class="lform"><div class="login"><img class="lg-m" src="/static/logo.png" alt="SERVELEC"><h2>Ingresá</h2>
   <p class="muted" style="margin:4px 0 18px">Usá tu correo de la empresa.</p>${msg ? `<div class="notice bad">${esc(msg)}</div>` : ''}
@@ -233,7 +251,7 @@ function loginView(msg) {
 /* ====================== estructura ====================== */
 const MODS = {
   docs: { label: 'Códigos y documentación', short: 'Documentación', icon: 'file', perm: 'view', home: 'pedidos', nav: [
-    ['Trabajo', [['asistente', 'Asistente'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['produccion', 'Aviso a Producción', 'produccion_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
+    ['Trabajo', [['asistente', 'Lexa'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['produccion', 'Aviso a Producción', 'produccion_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
     ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['listas-colores', 'Listas: naranja y amarillo', 'zstats_exportar'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
   cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
     ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
@@ -252,7 +270,7 @@ function shell(route, inner) {
   if (!mods.includes(cur)) cur = mods[0];
   if (modOf(route) && cur) { S.mod = cur; localStorage.setItem('sv_mod', cur); }
   const navR = NAV_PARENT[route] || route;
-  const link = (i, cls = '') => `<a href="#/${i[0]}" class="${cls} ${navR === i[0] ? 'on' : ''}"${navR === i[0] ? ' aria-current="page"' : ''}><span class="ni">${ic(ICON[i[0]])}</span><span>${esc(i[1])}</span>${i[0] === 'pedidos' && S.badge ? `<span class="bd">${S.badge}</span>` : ''}${i[0] === 'solicitudes' && S.badgeReq ? `<span class="bd">${S.badgeReq}</span>` : ''}${i[0] === 'cr-tablero' && S.cr && S.cr.tareas.length ? `<span class="bd">${S.cr.tareas.length}</span>` : ''}</a>`;
+  const link = (i, cls = '') => `<a href="#/${i[0]}" class="${cls} ${navR === i[0] ? 'on' : ''}"${navR === i[0] ? ' aria-current="page"' : ''}><span class="ni${i[0] === 'asistente' ? ' lxni' : ''}">${i[0] === 'asistente' ? lexaFace('neutral', 'xs') : ic(ICON[i[0]])}</span><span>${esc(i[1])}</span>${i[0] === 'pedidos' && S.badge ? `<span class="bd">${S.badge}</span>` : ''}${i[0] === 'solicitudes' && S.badgeReq ? `<span class="bd">${S.badgeReq}</span>` : ''}${i[0] === 'cr-tablero' && S.cr && S.cr.tareas.length ? `<span class="bd">${S.cr.tareas.length}</span>` : ''}</a>`;
   const sw = mods.length > 1 ? `<div class="modsw" role="tablist" aria-label="Módulo">${mods.map((k) => `<a href="#/${MODS[k].home}" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'on' : ''}">${ic(MODS[k].icon, 'sm')}${MODS[k].short}</a>`).join('')}</div>` : '';
   const modNav = cur ? `<div class="modt">${ic(MODS[cur].icon, 'sm')}${esc(MODS[cur].label)}</div>` + MODS[cur].nav.map(([g, items]) => {
     const vis = items.filter((i) => !i[2] || can(i[2]));
@@ -292,6 +310,7 @@ V.inicio = async () => {
   if (docs && !can('approve')) stats.push([myOpen, 'pedidos míos en espera']);
   if (docs && can('codegen') && reqs.length) frases.push(`Hay ${pl(reqs.length, 'aviso')} de códigos que faltan.`);
   let h = `<div class="hero"><div class="hmain"><h1>${sal}, ${esc(S.user.name.split(' ')[0])}</h1><p>${frases.join(' ') || 'Bienvenido al SERVPORT.'}</p></div><div class="stats">${stats.map((x) => `<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
+  if (docs) h += `<a class="lxstrip" href="#/asistente">${lexaFace('feliz', 'md')}<span><b>¿Te doy una mano, ${esc(S.user.name.split(' ')[0])}?</b><span class="d">Soy Lexa. Charlá conmigo para buscar un código, revisar una lista o saber cómo se hace algo.</span></span>${ic('arrow-right')}</a>`;
   const mods = [];
   if (docs) mods.push(`<a class="mod" href="#/pedidos">${chip('file', 't-or')}<span><b>Códigos y documentación</b><span class="d">Cambiar códigos en las planillas, armar códigos nuevos, revisiones, accesos directos y control contra Magnus.</span><span class="k"><span><b>${pend.length}</b> para decidir</span><span><b>${myOpen}</b> míos en espera</span>${can('codegen') || can('request') ? `<span><b>${reqs.length}</b> avisos abiertos</span>` : ''}</span></span></a>`);
   if (cr) mods.push(`<a class="mod" href="#/cr-tablero">${chip('timer', 't-gr')}<span><b>Cronos · Tiempos y tareas</b><span class="d">Cronometrá cada tarea, seguí tus proyectos y las tareas del mes, y derivá trabajo dentro de tu grupo.</span><span class="k"><span><b>${fdur(cr.totales.semana)}</b> esta semana</span><span><b>${cr.tareas.length}</b> tareas a tu cargo</span><span><b>${cr.grupos}</b> ${cr.grupos === 1 ? 'grupo' : 'grupos'}</span></span></span></a>`);
@@ -315,35 +334,263 @@ function ordersTable(list) {
   return `<div style="overflow:auto"><table><thead><tr><th>#</th><th>Pedido</th><th>Estado</th><th>Lo pidió</th><th>Cuándo</th></tr></thead><tbody>${list.map((o) => `<tr class="click" data-go="pedidos/${o.id}"><td class="muted">${o.id}</td><td><div class="tcell">${orderChip(o)}<div><b>${esc(title(o))}</b>${o.summary ? `<div class="muted small">${pl(o.summary.cells, 'celda')} en ${pl(o.summary.files, 'archivo')}</div>` : ''}</div></div></td><td>${pill(o.status)}</td><td>${esc(nameOf(o.created_by))}</td><td class="small">${fdate(o.created_at)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
-/* ---- Asistente: chat que arma el pedido; solo propone, la persona confirma ---- */
+/* ---- Lexa: la cara (SVG en línea, sin imágenes; el ánimo se cambia con data-m) ---- */
+const LX_MOODS = { neutral: 'Lexa', feliz: 'Lexa, contenta', celebrando: 'Lexa, festejando', pensando: 'Lexa, pensando', no_se: 'Lexa, no sabe cómo resolver eso', empatica: 'Lexa, con empatía', sorprendida: 'Lexa, sorprendida', guino: 'Lexa, te guiña un ojo' };
+/* Cada ánimo es un conjunto de números (no un dibujo distinto): la cara se redibuja entre uno y otro con resortes, por eso los cambios son fluidos.
+   eo apertura de ojos · ec ojo feliz (arco) · lw guiño · gx/gy mirada · bl/br cejas (alto) · tl/tr inclinación de cejas · ms sonrisa · mo apertura de boca
+   mp boca en «o» · mw ancho de boca · mx boca corrida · wv boca ondulada · hr/hy inclinación y altura de la cabeza · bs rubor · xd..xo adornos */
+const LX_PELO = { base: '#4B2A20', medio: '#6A3B2C', luz: '#A06A50' };          // para cambiarle el color de pelo: solo estos tres colores
+const LX_D = { eo: 1, ec: 0, lw: 0, gx: 0, gy: 0, bl: 0, br: 0, tl: 0, tr: 0, ms: .5, mo: 0, mp: 0, mw: 1, mx: 0, wv: 0, hr: 0, hy: 0, bs: .3, xd: 0, xq: 0, xf: 0, xh: 0, xs: 0, xo: 0 };
+const LX_P = {
+  neutral: { ms: .65 },
+  feliz: { ms: 1, mo: 2.1, mw: 1.1, eo: .92, bl: -.8, br: -.8, bs: .5 },
+  celebrando: { ec: 1, ms: 1.25, mo: 3.2, mw: 1.22, bl: -1.4, br: -1.4, bs: .62, xf: 1 },
+  pensando: { gx: 1.7, gy: -1.6, bl: .4, br: -2.6, ms: .1, mp: .55, mw: .7, mx: 2.2, mo: 1.1, hr: -4, xd: 1 },
+  no_se: { gx: -1.1, gy: .8, bl: -2.4, br: 1.2, tr: -1.4, ms: -.3, wv: 1, mw: .95, hr: 5, xq: 1 },
+  empatica: { tl: 2.6, tr: 2.6, bl: .2, br: .2, ms: .6, mw: .85, eo: .95, gy: .4, hr: -3, bs: .42, xh: 1 },
+  sorprendida: { eo: 1.14, bl: -3.4, br: -3.4, mp: 1, mo: 5, mw: .9, ms: 0, xo: 1 },
+  guino: { lw: 1, ms: .95, mo: .5, mw: 1.1, br: -1.2, hr: 3, bs: .45, xs: 1 },
+};
+Object.keys(LX_P).forEach((k) => { LX_P[k] = { ...LX_D, ...LX_P[k] }; });
+const lxClamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lxF = (n) => Math.round(n * 100) / 100;
+/* Todo lo que cambia en la cara, como atributos SVG, a partir de los números del ánimo (p), el tiempo (t) y extras de movimiento (ex). */
+function lxAttrs(p, t, live, ex = {}) {
+  const f = lxF, A = {}, K = live ? 1 : 0;
+  const blink = ex.blink === undefined ? 1 : ex.blink;
+  const gx = p.gx + (ex.gx || 0), gy = p.gy + (ex.gy || 0);
+  const ojo = (s, x, d, eoBase) => {
+    const ec = p.ec, eo = eoBase * blink;
+    const ox = x + d * 6.3, ix = x - d * 5.8, oy = 47.4 + 1.2 * ec, iy = 47.8 + .8 * ec;
+    const ty = (1 - ec) * (47.2 - 8.4 * eo) + ec * 43.2;
+    const by = (1 - ec) * (47.2 + 8 * Math.max(eo, 0)) + ec * (ty + 2);
+    const sc = `M${f(ox)} ${f(oy)}Q${f(x)} ${f(ty)} ${f(ix)} ${f(iy)}Q${f(x)} ${f(by)} ${f(ox)} ${f(oy)}Z`;
+    const vis = f(lxClamp(eo * 5, 0, 1) * (1 - ec));
+    A['e' + s + 'W'] = { d: sc, opacity: vis };
+    A['e' + s + 'C'] = { d: sc };
+    A['e' + s + 'I'] = { transform: `translate(${f(gx)} ${f(gy)})`, opacity: vis };
+    A['e' + s + 'L'] = { d: `M${f(ox)} ${f(oy)}Q${f(x)} ${f(ty - .5)} ${f(ix)} ${f(iy)}` };
+    A['e' + s + 'F'] = { d: `M${f(ox)} ${f(oy)}l${f(d * 1.9)} -1.4` };
+  };
+  ojo('L', 41, -1, p.eo);
+  ojo('R', 59, 1, p.eo + (-.64 - p.eo) * p.lw);
+  const ceja = (s, x, d, dy, tilt) => { A['b' + s] = { d: `M${f(x + d * 5.6)} ${f(38.8 + dy + tilt * .5)}Q${f(x + d * .4)} ${f(35.2 + dy)} ${f(x - d * 5)} ${f(37.4 + dy - tilt)}` }; };
+  ceja('L', 41, -1, p.bl, p.tl);
+  ceja('R', 59, 1, p.br, p.tr);
+  // boca: dos bordes cúbicos entre las comisuras; la sonrisa sube las comisuras, la apertura baja el borde de abajo, «o» redondea todo
+  const cx = 50 + p.mx, cy = 64.8, hw = 6.5 * p.mw * (1 - .58 * p.mp), yc = cy - 2.3 * p.ms, xL = cx - hw, xR = cx + hw;
+  const q = cy + 4.2 * p.ms, up = p.mp * 2.6, dn = p.mo, w = 2.6 * p.wv;
+  const ct = (qy) => [lxF(xL + (cx - xL) * (2 / 3) * (1 - p.mp)), lxF(yc + (qy - yc) * (2 / 3) - w), lxF(xR - (xR - cx) * (2 / 3) * (1 - p.mp)), lxF(yc + (qy - yc) * (2 / 3) + w)];
+  const ida = (qy) => { const c = ct(qy); return `C${c[0]} ${c[1]} ${c[2]} ${c[3]} ${f(xR)} ${f(yc)}`; };
+  const vuelta = (qy) => { const c = ct(qy); return `C${c[2]} ${c[3]} ${c[0]} ${c[1]} ${f(xL)} ${f(yc)}`; };
+  const M0 = `M${f(xL)} ${f(yc)}`;
+  const qa = q - 2 * up, qb = q + 2 * dn;
+  A.mLips = { d: `${M0}${ida(q - 3.4 - 2 * up)}${vuelta(q + 2 * dn + 4.6)}Z` };
+  A.mIn = { d: `${M0}${ida(qa)}${vuelta(qb)}Z`, opacity: f(lxClamp(dn * 1.4 + up * .6, 0, 1)) };
+  A.mLine = { d: `${M0}${ida(q)}`, opacity: f(1 - lxClamp(dn / 1.1, 0, 1)) };
+  const th = lxClamp(dn * .62, 0, 2.2) * (1 - p.mp);
+  A.mTeeth = { d: `${M0}${ida(qa)}${vuelta(qa + 2 * th)}Z`, opacity: f(lxClamp((dn - .5) * 1.5, 0, 1) * (1 - p.mp)) };
+  const ym = (yc + q) / 2;
+  A.mTongue = { cx: f(cx), cy: f(ym + dn * .8), rx: f(Math.max(.1, hw * .5)), ry: f(Math.max(.1, dn * .2)), opacity: f(lxClamp((dn - 1.5) * .8, 0, 1) * (1 - p.mp)) };
+  A.mGloss = { cx: f(cx), cy: f(ym + dn + 1.1), rx: f(Math.max(.1, hw * .32)), opacity: f(.3 * (1 - lxClamp(p.mp, 0, 1))) };
+  A.kL = { opacity: f(p.bs) }; A.kR = { opacity: f(p.bs) };
+  // cabeza: respira, se inclina y (si festeja) rebota; los números de ánimo mandan, el movimiento suelto es un extra
+  const hr = p.hr + K * (.5 * Math.sin(t * .7) + 1.6 * p.xd * Math.sin(t * 1.3));
+  const hy = p.hy + K * (.45 * Math.sin(t * 1.5) - 3.2 * p.xf * Math.abs(Math.sin(t * 6)));
+  A.head = { transform: `translate(0 ${f(hy)}) rotate(${f(hr)} 50 62)` };
+  // adornos (afuera del círculo)
+  const tt = live ? t : .9;
+  [0, 1, 2].forEach((i) => { A['xd' + i] = { opacity: f(p.xd * (live ? .3 + .7 * Math.max(0, Math.sin(t * 5 - i * .8)) : .85)), transform: `translate(0 ${f(live ? -2.6 * Math.max(0, Math.sin(t * 5 - i * .8)) : 0)})` }; });
+  A.xq = { opacity: f(p.xq), transform: `translate(0 ${f(-3 * Math.sin(tt * 3))}) rotate(${f(7 * Math.sin(tt * 3))} 88 20)` };
+  [[8, '#0A8FB5', -6], [20, '#F2B01E', 4], [32, '#1B7F46', -3], [66, '#E8660A', 5], [78, '#0A8FB5', -4], [90, '#F2B01E', 6]].forEach(([, , dx], i) => {
+    const u = live ? (tt * .6 + i * .17) % 1 : .3 + i * .05;
+    A['xf' + i] = { opacity: f(p.xf * lxClamp(u < .12 ? u / .12 : 1 - (u - .12) / .88, 0, 1)), transform: `translate(${f(dx * u)} ${f(-4 + 34 * u)}) rotate(${f(300 * u)} ${[11, 23, 35, 69, 81, 93][i]} ${6 + (i % 3) * 3})` };
+  });
+  const uh = live ? (tt * .4) % 1 : .4;
+  A.xh = { opacity: f(p.xh * Math.sin(Math.PI * uh)), transform: `translate(0 ${f(6 - 14 * uh)})` };
+  A.xs = { opacity: f(p.xs * (live ? .35 + .65 * (.5 + .5 * Math.sin(t * 4)) : 1)), transform: `translate(0 0)` };
+  A.xo = { opacity: f(p.xo), transform: `translate(0 ${f(live ? -1.2 * Math.sin(t * 9) : 0)})` };
+  return A;
+}
+let LX_N = 0;
+function lexaFace(mood = 'neutral', size = 'md', live = false, deco = true, from = null) {
+  const m = LX_MOODS[mood] ? mood : 'neutral';
+  const id = 'lxk' + (++LX_N), A = lxAttrs(LX_P[from && LX_P[from] ? from : m], 0, false);
+  const at = (k) => Object.entries(A[k]).map(([a, v]) => `${a}="${v}"`).join(' ') + ` data-k="${k}"`;
+  const lin = (d, w, c, o = 1) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
+  const P = LX_PELO, TINTA = '#2B1810';
+  const ojo = (s, x, d) => `<g><path ${at('e' + s + 'W')} fill="#fff"/>`
+    + `<g clip-path="url(#${id}c${s})"><ellipse cx="${x}" cy="42.2" rx="8" ry="2.4" fill="#B58A76" opacity=".28"/>`
+    + `<g ${at('e' + s + 'I')}><circle cx="${x}" cy="47.6" r="3.7" fill="#6B4129"/><circle cx="${x}" cy="47.6" r="3.7" fill="none" stroke="#2B1810" stroke-width=".8"/><circle cx="${x}" cy="48.4" r="2.2" fill="#8A5A3C" opacity=".55"/><circle cx="${x}" cy="47.6" r="1.8" fill="#140B08"/><circle cx="${x - 1.3}" cy="46.2" r="1.15" fill="#fff"/><circle cx="${x + 1.2}" cy="49.1" r=".55" fill="#fff" opacity=".85"/></g></g>`
+    + `<path ${at('e' + s + 'L')} fill="none" stroke="${TINTA}" stroke-width="1.8" stroke-linecap="round"/><path ${at('e' + s + 'F')} fill="none" stroke="${TINTA}" stroke-width="1.4" stroke-linecap="round"/></g>`;
+  const anteojo = (x) => `<rect x="${x - 7.9}" y="41" width="15.8" height="13.2" rx="5" fill="#BFE6F2" fill-opacity=".1" stroke="#2A2530" stroke-width="1.7"/>${lin(`M${x - 5} 52.2L${x} 43`, 1.1, '#fff', .35)}`;
+  return `<svg class="lx ${size}${live ? ' lxlive' : ''}" data-m="${m}"${from && LX_P[from] ? ` data-from="${from}"` : ''} viewBox="0 0 100 100" ${deco ? 'aria-hidden="true" focusable="false"' : `role="img" aria-label="${LX_MOODS[m]}"`}>`
+    + `<defs><clipPath id="${id}"><circle cx="50" cy="50" r="48"/></clipPath><clipPath id="${id}cL"><path ${at('eLC')}/></clipPath><clipPath id="${id}cR"><path ${at('eRC')}/></clipPath>`
+    + `<radialGradient id="${id}s" cx=".42" cy=".34" r=".75"><stop offset="0" stop-color="#FFE7D5"/><stop offset=".6" stop-color="#F6CBB0"/><stop offset="1" stop-color="#E6AC8C"/></radialGradient>`
+    + `<linearGradient id="${id}h" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${P.medio}"/><stop offset=".6" stop-color="${P.base}"/><stop offset="1" stop-color="${P.base}"/></linearGradient>`
+    + `<radialGradient id="${id}b"><stop offset="0" stop-color="#F08C7A"/><stop offset="1" stop-color="#F08C7A" stop-opacity="0"/></radialGradient></defs>`
+    + `<circle cx="50" cy="50" r="48" fill="#DDF1F7"/><g clip-path="url(#${id})"><g ${at('head')}><g transform="translate(5 4) scale(.9)">`
+    // pelo de atrás, ondulado hasta los hombros
+    + `<path d="M50 11C31 11 19 27 21 48C22 59 18 67 15 75C13 80 18 83 24 81C31 79 36 74 39 69L61 69C64 74 69 79 76 81C82 83 87 80 85 75C82 67 78 59 79 48C81 27 69 11 50 11Z" fill="url(#${id}h)"/>`
+    // ropa: mangas rojas, chaleco gris y remera clara
+    + '<path d="M2 100V94C5 85 22 80 36 78L64 78C78 80 95 85 98 94V100Z" fill="#C9412A"/>'
+    + '<path d="M36 77Q50 90 64 77L68 100L32 100Z" fill="#F2F4F6"/>'
+    + '<path d="M24 82C29 79.4 34 78.4 37.5 78.4L43 100L22 100C21 93 21.5 87 24 82Z" fill="#3A4550"/><path d="M76 82C71 79.4 66 78.4 62.5 78.4L57 100L78 100C79 93 78.5 87 76 82Z" fill="#3A4550"/>'
+    + lin('M37.5 78.4L43 100M62.5 78.4L57 100', 1, '#586673')
+    // cuello con sombra bajo el mentón
+    + `<path d="M43.5 62L43.5 77Q50 83 56.5 77L56.5 62Z" fill="#EDBA9C"/><ellipse cx="50" cy="73" rx="8" ry="3" fill="#C98C70" opacity=".3"/>`
+    // cara 3D: degradé, rubor, brillos y sombras suaves
+    + `<path d="M27 45C27 31 37 23.5 50 23.5S73 31 73 45C73 59 64.5 72 50 73.5C35.5 72 27 59 27 45Z" fill="url(#${id}s)"/>`
+    + `<circle ${at('kL')} cx="34.5" cy="58" r="6.4" fill="url(#${id}b)"/><circle ${at('kR')} cx="65.5" cy="58" r="6.4" fill="url(#${id}b)"/>`
+    + '<ellipse cx="37" cy="55" rx="3.2" ry="2" fill="#fff" opacity=".16"/><ellipse cx="63" cy="55" rx="3.2" ry="2" fill="#fff" opacity=".16"/>'
+    + lin('M50.4 50Q51.5 55 49.2 57.3', 1, '#D79F82', .5) + lin('M47.6 58.4Q50 60.2 52.4 58.4', .9, '#C98C70', .8) + '<ellipse cx="50" cy="70.6" rx="4.2" ry="1.4" fill="#D79F82" opacity=".22"/>'
+    + ojo('L', 41, -1) + ojo('R', 59, 1)
+    + `<path ${at('bL')} fill="none" stroke="#3A2118" stroke-width="2.1" stroke-linecap="round"/><path ${at('bR')} fill="none" stroke="#3A2118" stroke-width="2.1" stroke-linecap="round"/>`
+    // anteojos
+    + anteojo(41) + anteojo(59) + lin('M48.7 46.4Q50 45 51.3 46.4', 1.5, '#2A2530') + lin('M33.3 45L28.6 44.2M66.7 45L71.4 44.2', 1.5, '#2A2530')
+    // boca
+    + `<path ${at('mLips')} fill="#CF5F58"/><path ${at('mIn')} fill="#6E1F25"/><path ${at('mTeeth')} fill="#FBFBFB"/><ellipse ${at('mTongue')} fill="#E4756F"/><path ${at('mLine')} fill="none" stroke="#8F332F" stroke-width=".8" stroke-linecap="round"/><ellipse ${at('mGloss')} ry=".7" fill="#fff"/>`
+    // pelo de adelante: flequillo barrido hacia un lado, con volumen y brillos
+    + `<path d="M22 52C16 29 30 9 50 9C71 9 84 29 78 53C76 44 72 36 63 29.5C53 33 42 32 32 41L29.5 50C27 54 24 54 22 52Z" fill="url(#${id}h)"/>`
+    + lin('M63 29.5C53 33 42 32 32 41', 1.1, '#2E1812', .7) + lin('M36 16Q52 8 68 17', 2.4, P.luz, .55) + lin('M30 33Q33 24 41 19M70 24C74 31 75 38 74 45', 1.5, P.luz, .5) + lin('M24 58C22 64 20 70 19 76M78 58C80 64 82 70 83 76', 1.1, P.luz, .45)
+    + '</g></g></g>'
+    + '<circle cx="50" cy="50" r="47.4" fill="none" stroke="#B9DCE8" stroke-width="1.4"/><g>'
+    + [0, 1, 2].map((i) => `<circle ${at('xd' + i)} cx="${72 + i * 10}" cy="9" r="3.2" fill="#0A8FB5"/>`).join('')
+    + `<text ${at('xq')} x="88" y="26" text-anchor="middle" font-size="28" font-weight="800" fill="#0A8FB5" font-family="Segoe UI,system-ui,sans-serif">?</text>`
+    + [[8, '#0A8FB5'], [20, '#F2B01E'], [32, '#1B7F46'], [66, '#E8660A'], [78, '#0A8FB5'], [90, '#F2B01E']].map(([x, c], i) => `<rect ${at('xf' + i)} x="${x}" y="${3 + (i % 3) * 3}" width="6" height="6" rx="1.4" fill="${c}"/>`).join('')
+    + `<path ${at('xh')} d="M88 22C79 15 82 7 88 11.5C94 7 97 15 88 22Z" fill="#E5484D"/><path ${at('xs')} d="M86 30L88 36L94 38L88 40L86 46L84 40L78 38L84 36Z" fill="#F2B01E"/>`
+    + `<path ${at('xo')} d="M85 12L90 6M92 22L99 20M80 6L81 -1" stroke="#0A8FB5" stroke-width="3" stroke-linecap="round" fill="none"/>`
+    + '</g></svg>';
+}
+/* «pensando…» honesto: cambia según cuánto tarda de verdad */
+let thinkTimer = null;
+const thinkPhrase = (s) => s < 6 ? 'Pensando…' : s < 16 ? 'Sigo en eso…' : s < 35 ? 'Esto tarda más de lo normal, pero sigo acá.' : 'Tarda bastante. Podés esperar un poco más o derivarlo a una persona.';
+function thinkStop() { if (thinkTimer) clearInterval(thinkTimer); thinkTimer = null; }
+function thinkStart() { thinkStop(); S.thinkT0 = Date.now(); thinkTimer = setInterval(() => { const el = $('#thinktxt'); if (el) el.textContent = thinkPhrase((Date.now() - S.thinkT0) / 1000); }, 1000); }
+/* la cara grande del encabezado acompaña el ánimo de la conversación (se transforma sin reemplazarse) y vuelve sola a neutral */
+function lxHeadMood(m, relax) {
+  const el = $('#lxface'); if (!el) return;
+  clearTimeout(S.lxRelax);
+  let sv = el.querySelector('svg.lx'); const mm = LX_MOODS[m] ? m : 'neutral';
+  if (!sv) { el.innerHTML = lexaFace(mm, 'lg', true, false); sv = el.querySelector('svg.lx'); }
+  sv.dataset.m = mm; sv.setAttribute('aria-label', LX_MOODS[mm]);
+  if (relax && mm !== 'neutral') S.lxRelax = setTimeout(() => lxHeadMood('neutral'), 12000);
+}
+/* ---- motor de movimiento: resortes entre ánimos, parpadeo, respiración y mirada que sigue al mouse (solo caras «lxlive») ---- */
+const LX_ST = new WeakMap(); let lxRaf = 0, lxLast = 0; const lxPtr = { x: -9999, y: -9999 };
+const lxReducido = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function lxIniciar(svg) {
+  const el = {}; svg.querySelectorAll('[data-k]').forEach((n) => { (el[n.dataset.k] = el[n.dataset.k] || []).push(n); });
+  const base = LX_P[svg.dataset.from] || LX_P[svg.dataset.m] || LX_P.neutral, cur = { ...base }, vel = {};
+  Object.keys(base).forEach((k) => { vel[k] = 0; });
+  return { el, cur, vel, last: {}, nextBlink: performance.now() / 1000 + 1.5 + Math.random() * 3, blinkT: -1, gx: 0, gy: 0 };
+}
+function lxTick(now) {
+  lxRaf = 0;
+  const caras = document.querySelectorAll('svg.lx.lxlive');
+  if (!caras.length) { lxLast = 0; return; }
+  lxRaf = requestAnimationFrame(lxTick);
+  if (now - lxLast < 30) return;                                     // ~30 cuadros por segundo alcanzan y gastan poco
+  const dt = lxLast ? Math.min(.05, (now - lxLast) / 1000) : .033; lxLast = now;
+  const t = now / 1000, red = lxReducido();
+  caras.forEach((svg) => {
+    let st = LX_ST.get(svg); if (!st) { st = lxIniciar(svg); LX_ST.set(svg, st); }
+    const tgt = LX_P[svg.dataset.m] || LX_P.neutral;
+    if (red) Object.assign(st.cur, tgt);
+    else Object.keys(tgt).forEach((k) => { st.vel[k] += (140 * (tgt[k] - st.cur[k]) - 15 * st.vel[k]) * dt; st.cur[k] += st.vel[k] * dt; });   // resorte: llega con un leve rebote
+    let blink = 1, gx = 0, gy = 0;
+    if (!red) {
+      if (st.blinkT < 0 && t > st.nextBlink) st.blinkT = t;
+      if (st.blinkT >= 0) { const u = (t - st.blinkT) / .17; if (u >= 1) { st.blinkT = -1; st.nextBlink = t + 2.5 + Math.random() * 4; } else blink = 1 - Math.sin(Math.PI * u) * .97; }
+      gx = .25 * Math.sin(t * .9) + .15 * Math.sin(t * 2.3); gy = .18 * Math.sin(t * 1.1);
+      if (svg.classList.contains('lg')) {
+        const r = svg.getBoundingClientRect();
+        st.gx += (lxClamp((lxPtr.x - (r.left + r.width / 2)) / 400, -1, 1) - st.gx) * .12; st.gy += (lxClamp((lxPtr.y - (r.top + r.height / 2)) / 400, -1, 1) - st.gy) * .12;
+        const libre = Math.max(0, 1 - (Math.abs(tgt.gx) + Math.abs(tgt.gy)) / 2);   // si el ánimo ya manda la mirada (pensando), el mouse pesa menos
+        gx += st.gx * 1.3 * libre; gy += st.gy * libre;
+      }
+    }
+    const A = lxAttrs(st.cur, t, !red, { blink, gx, gy });
+    for (const k in A) {
+      const nodes = st.el[k]; if (!nodes) continue;
+      for (const a in A[k]) { const v = String(A[k][a]), key = k + a; if (st.last[key] !== v) { st.last[key] = v; nodes.forEach((n) => n.setAttribute(a, v)); } }
+    }
+  });
+}
+function lxArrancar() {
+  document.addEventListener('mousemove', (e) => { lxPtr.x = e.clientX; lxPtr.y = e.clientY; }, { passive: true });
+  new MutationObserver(() => { if (!lxRaf) lxRaf = requestAnimationFrame(lxTick); }).observe(document.body, { childList: true, subtree: true });
+  lxRaf = requestAnimationFrame(lxTick);
+}
+const lxSub = () => !S.lexa || !S.lexa.disponible
+  ? 'Lexa todavía no está conectada (falta la configuración de n8n). Mientras tanto uso el modo simple: armo pedidos con reglas fijas, sin inteligencia artificial.'
+  : S.agMode
+    ? 'Soy Lexa, la asistente de SERVPORT. Charlamos, buscamos cosas y armamos propuestas. Yo no apruebo ni cambio nada en Magnus ni en las planillas: eso lo decide siempre una persona.'
+    : 'Estás en el modo simple: armo pedidos con reglas fijas, sin inteligencia artificial. Prendé «Lexa» para charlar y resolver consultas más complejas.';
+function lexaHello() {
+  const nm = (S.user.name || '').split(' ')[0]; const hr = new Date().getHours();
+  const sal = hr < 12 ? '¡Buen día' : hr < 20 ? '¡Buenas tardes' : '¡Buenas noches';
+  return { role: 'bot', reply: { lexa: true, animo: 'feliz', text: `${sal}${nm ? ', ' + nm : ''}! 👋 Soy Lexa, la asistente de SERVPORT. Te ayudo a buscar y cambiar códigos, revisar listas y encontrar cómo se hace cada cosa. Yo no escribo en Magnus ni en las planillas: propongo, y una persona aprueba. ¿Cómo viene tu día?`, send: ['¿Qué podés hacer por mí?', '¿Cómo paso un pedido a azul?', '¿Cómo funcionan las listas de colores?', 'Contame un chiste corto'] } };
+}
+async function lexaMemModal() {
+  const d = await api('GET', '/api/lexa/memoria');
+  modal(`${h2i('sparkles', 'Lo que Lexa recuerda de mí')}<p>Son notas cortas de trabajo (por ejemplo, cómo preferís que te conteste) para ayudarte mejor. <b>Son solo tuyas</b>: Lexa no las usa con nadie más. Guarda hasta ${d.maximo}.</p>
+    <div class="notice info">Cada vez que le escribís a Lexa, estas notas viajan a un servicio de inteligencia artificial externo (Mistral). Por eso solo anota cosas de trabajo: nunca claves, datos personales ni de salud.</div>
+    <label class="agtog"><input type="checkbox" id="lxmemon" class="sr" ${d.activa ? 'checked' : ''}>${ic('check-circle', 'sm')} Que Lexa recuerde cosas</label>
+    ${d.recuerdos.length ? `<ul class="lxmem">${d.recuerdos.map((r) => `<li><span>${esc(r.texto)}</span><button type="button" class="btn sm" data-act="lexamemdel" data-id="${r.id}" aria-label="Olvidar: ${esc(r.texto)}">${ic('trash', 'sm')} Olvidar</button></li>`).join('')}</ul>` : '<p class="empty">Todavía no anoté nada sobre vos.</p>'}
+    <div class="acts">${d.recuerdos.length ? `<button type="button" class="btn bad" data-act="lexamemall">${ic('trash', 'sm')} Olvidar todo</button>` : ''}<button type="button" class="btn" data-act="mclose">${ic('x')} Cerrar</button></div>`);
+}
+
+/* ---- Lexa / Asistente: chat que arma el pedido; solo propone, la persona confirma ---- */
 const chatHtml = () => S.chat.map((m, i) => {
   if (m.role === 'me') return `<div class="msg me">${esc(m.text)}</div>`;
-  if (m.pending) return '<div class="msg bot"><span class="spin"></span> Buscando…</div>';
+  if (m.pending) return m.lexa
+    ? `<div class="mrow">${lexaFace('pensando', 'sm', true)}<div class="msg bot think"><span class="tdots" aria-hidden="true"><i></i><i></i><i></i></span><span id="thinktxt" role="status">${esc(thinkPhrase((Date.now() - (S.thinkT0 || Date.now())) / 1000))}</span></div></div>`
+    : '<div class="msg bot"><span class="spin"></span> Buscando…</div>';
   const r = m.reply;
   const codes = r.codes ? `<div class="mcodes">${r.codes.map((c) => `<button type="button" class="btn sm" data-code="${esc(c.code)}" title="${esc(c.desc)}"><span class="mono">${esc(c.code)}</span>${c.desc ? ` <span class="muted">${esc(c.desc)}</span>` : ''}</button>`).join('')}</div>` : '';
   const acts = (r.actions || r.links) ? `<div class="macts">${(r.actions || []).map((a, j) => `<button type="button" class="btn sm ${a.style === 'primary' ? 'primary' : ''}" data-act="chatdo" data-m="${i}" data-a="${j}"${m.done ? ' disabled' : ''}>${ic('send', 'sm')} ${esc(a.label)}</button>`).join('')}${(r.links || []).map((l) => `<a class="btn sm" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>` : '';
   const sug = r.suggest ? `<div class="chatsug">${r.suggest.map((x) => `<button type="button" class="btn sm" data-act="chatfill" data-text="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
-  return `<div class="msg bot${r.error ? ' err' : ''}"><div>${esc(r.text)}</div>${r.bullets ? `<ul>${r.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${codes}${acts}${sug}</div>`;
+  const send = r.send ? `<div class="chatsug">${r.send.map((x) => `<button type="button" class="btn sm" data-act="chatsend" data-text="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
+  const mem = r.memoria || {}; const nota = (mem.anotadas || []).length
+    ? `<div class="mnote">${ic('check-circle', 'sm')}<span>Anoté: ${mem.anotadas.slice(0, 3).map((x) => `«${esc(x)}»`).join(' · ')}</span><button type="button" data-act="lexamem">Ver o borrar lo que recuerdo</button></div>`
+    : mem.olvidadas ? `<div class="mnote">${ic('trash', 'sm')}<span>Me olvidé de ${pl(mem.olvidadas, 'cosa')}.</span><button type="button" data-act="lexamem">Ver lo que recuerdo</button></div>` : '';
+  const meta = r.lexa && typeof r.segundos === 'number' && !r.error && (S.user.role === 'Sistemas' || r.segundos >= 5) ? `<div class="mmeta">Respondí en ${r.segundos < 1 ? 'menos de 1 s' : Math.round(r.segundos) + ' s'}</div>` : '';
+  const bubble = `<div class="msg bot${r.error ? ' err' : ''}"><div>${esc(r.text)}</div>${r.bullets ? `<ul>${r.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${codes}${acts}${sug}${send}${nota}${meta}</div>`;
+  return r.lexa ? `<div class="mrow">${lexaFace(r.error ? 'no_se' : r.animo, 'sm', i === S.chat.length - 1, true, r.fresh ? 'pensando' : null)}${bubble}</div>` : bubble;
 }).join('');
 function drawChat() { const el = $('#chat'); if (el) { el.innerHTML = chatHtml(); el.scrollTop = el.scrollHeight; } }
 async function chatAsk(body, shown) {
-  if (shown) S.chat.push({ role: 'me', text: shown });
-  S.chat.push({ role: 'bot', pending: true }); drawChat();
+  if (shown) { S.chat.forEach((m) => { if (m.reply && m.reply.send) delete m.reply.send; }); S.chat.push({ role: 'me', text: shown }); }
+  const lexa = !!body.__agentes; let mood = 'neutral';
+  S.chat.push({ role: 'bot', pending: true, lexa });
+  if (lexa) { thinkStart(); lxHeadMood('pensando'); }
+  drawChat();
   const slot = S.chat.length - 1; let ok = true;
   try {
-    if (body.__agentes) {
+    if (lexa) {
       const r = await api('POST', '/api/assistant/agentes', { message: body.message, session: S.agSes, attachment: body.attachment });
-      S.chat[slot] = { role: 'bot', reply: { text: r.respuesta, bullets: (r.pendientes || []).map((x) => 'Pendiente: ' + x), links: (r.acciones || []).filter((a) => a.enlace).map((a) => ({ label: a.descripcion || 'Abrir', href: a.enlace })) } };
-      if (r.opciones) S.chat.push({ role: 'bot', reply: r.opciones });       // «¿Querés derivarlo a una persona?» con botones por Slack / mail
+      mood = LX_MOODS[r.animo] ? r.animo : 'neutral';
+      S.chat[slot] = { role: 'bot', reply: { lexa: true, fresh: true, animo: mood, text: r.respuesta, memoria: r.memoria, segundos: r.segundos, bullets: (r.pendientes || []).map((x) => 'Pendiente: ' + x), links: (r.acciones || []).filter((a) => a.enlace).map((a) => ({ label: a.descripcion || 'Abrir', href: a.enlace })) } };
+      if (r.opciones) S.chat.push({ role: 'bot', reply: { ...r.opciones, lexa: true, animo: 'neutral' } });       // «¿Querés derivarlo a una persona?» con botones por Slack / mail
     } else S.chat[slot] = { role: 'bot', reply: await api('POST', '/api/assistant', body) };
   }
-  catch (e) { ok = false; S.chat[slot] = { role: 'bot', reply: { text: e.message, error: true } }; }
-  drawChat(); return ok;
+  catch (e) { ok = false; mood = 'no_se'; S.chat[slot] = { role: 'bot', reply: { text: e.message, error: true, lexa, fresh: lexa, animo: 'no_se' } }; }
+  thinkStop(); drawChat();
+  if (S.chat[slot] && S.chat[slot].reply) S.chat[slot].reply.fresh = false;          // el próximo redibujado ya no repite la transición
+  if (lexa) lxHeadMood(mood, true);
+  return ok;
 }
 V.asistente = async () => {
-  if (!S.chat.length) S.chat.push({ role: 'bot', reply: await api('POST', '/api/assistant', { message: 'ayuda' }) });
-  return head('asistente', 'Asistente', 'Escribí lo que necesitás con tus palabras. Te muestro qué haría y vos confirmás con un botón. El asistente no aprueba ni revierte nada: eso lo decide siempre una persona.') +
-    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con «Agentes» el pedido lo resuelven los agentes de n8n (solo leen y proponen: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}>${ic('sparkles', 'sm')} Agentes</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para el codificador (solo en modo Agentes)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="Por ejemplo: cambiar DIS206AA por DIS206BA" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si el Asistente no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button></p><p class="chathint" id="chathint">${S.agMode ? 'Modo Agentes: podés adjuntar un PDF o una foto (máx. 6 MB). Los agentes leen y proponen; nada se aplica sin que una persona lo apruebe.' : 'Escribí lo que necesitás. Con «Agentes» activado también podés adjuntar un PDF o una foto.'}</p></div>`;
+  try { S.lexa = await api('GET', '/api/lexa'); } catch (e) { S.lexa = { disponible: false, memoria: true, total: 0, maximo: 25 }; }
+  if (S.agMode === undefined) { let p = null; try { p = localStorage.getItem('sv_lexa'); } catch (e) { /* sin acceso al almacenamiento */ } S.agMode = p !== '0'; }
+  if (!S.lexa.disponible) S.agMode = false;
+  if (!S.chat.length) S.chat.push(S.agMode ? lexaHello() : { role: 'bot', reply: await api('POST', '/api/assistant', { message: 'ayuda' }) });
+  const nm = esc((S.user.name || '').split(' ')[0]); const hr = new Date().getHours();
+  const sal = hr < 12 ? 'Buen día' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
+  const pasa = S.lexa.disponible ? '' : ' disabled title="Lexa todavía no está conectada"';
+  return `<div class="lxhero"><div class="lxface" id="lxface">${lexaFace(S.agMode ? 'feliz' : 'neutral', 'lg', true, false, 'neutral')}</div><div class="lxtxt"><h1>${sal}${nm ? ', ' + nm : ''}</h1><p id="lxsub">${esc(lxSub())}</p></div>${S.lexa.disponible ? `<div><button type="button" class="btn sm" data-act="lexamem" title="Lo que Lexa anotó sobre vos: lo podés ver, borrar o apagar">${ic('eye', 'sm')} Lo que recuerda de mí</button></div>` : ''}</div>` +
+    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con Lexa el pedido lo resuelve la inteligencia artificial (solo lee y propone: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}${pasa}>${ic('sparkles', 'sm')} Lexa (IA)</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para Lexa (solo con Lexa prendida)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="${S.agMode ? 'Escribile a Lexa…' : 'Por ejemplo: cambiar DIS206AA por DIS206BA'}" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si Lexa no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button></p><p class="chathint" id="chathint">${S.agMode ? 'Lexa lee y propone; nada se aplica en Magnus ni en las planillas sin que una persona lo apruebe. Podés adjuntar un PDF o una foto (máx. 6 MB).' : 'Modo simple (sin IA). Prendé «Lexa» para charlar y adjuntar un PDF o una foto.'}</p></div>`;
 };
 
 V.pedidos = async (arg, q) => {
@@ -746,6 +993,13 @@ document.addEventListener('click', (e) => {
     if (a === 'docleanup') { const r = await api('POST', '/api/cleanup', { dry_run: false }); closeModal(); toast(`Listo: ${pl(r.moved.length, 'archivo')} a OBSOLETO`); return render(); }
     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
     if (a === 'usecode') { location.hash = t.dataset.href; return; }
+    if (a === 'lexamem') return lexaMemModal();
+    if (a === 'lexamemdel') { await api('POST', '/api/lexa/memoria/borrar', { id: Number(id) }); toast('Listo, lo olvidé'); return lexaMemModal(); }
+    if (a === 'lexamemall') {
+      if (!t.dataset.sure) { t.dataset.sure = '1'; t.innerHTML = ic('alert', 'sm') + ' ¿Seguro? Tocá de nuevo'; return; }
+      await api('POST', '/api/lexa/memoria/borrar', { todo: true }); toast('Listo, me olvidé de todo'); return lexaMemModal();
+    }
+    if (a === 'chatsend') { const tx = t.dataset.text; if (tx) { if (S.agMode && !S.agSes) S.agSes = 'c' + Date.now().toString(36); await chatAsk(S.agMode ? { message: tx, __agentes: true } : { message: tx }, tx); } return; }
     if (a === 'chatfill') { const i = $('#chatin'); if (i) { i.value = t.dataset.text; i.focus(); } return; }
     if (a === 'derivmodal') {
       const msgs = S.chat.filter((m) => m.role === 'me'); const bots = S.chat.filter((m) => m.role === 'bot' && m.reply && !m.reply.error && m.reply.text);
@@ -792,7 +1046,17 @@ document.addEventListener('change', (e) => {
     const f = inp && inp.files && inp.files[0];
     if (clip) { clip.classList.toggle('dis', !on); clip.classList.toggle('has', !!f); }
     if (nom) nom.textContent = f ? f.name : 'Adjuntar';
-    if (hint) hint.textContent = on ? 'Modo Agentes: podés adjuntar un PDF o una foto (máx. 6 MB). Los agentes leen y proponen; nada se aplica sin que una persona lo apruebe.' : 'Escribí lo que necesitás. Con «Agentes» activado también podés adjuntar un PDF o una foto.';
+    if (hint) hint.textContent = on ? 'Lexa lee y propone; nada se aplica en Magnus ni en las planillas sin que una persona lo apruebe. Podés adjuntar un PDF o una foto (máx. 6 MB).' : 'Modo simple (sin IA). Prendé «Lexa» para charlar y adjuntar un PDF o una foto.';
+    if (t.id === 'agmode' && e.isTrusted) {      // solo cuando la persona toca el interruptor (no cuando el envío lo restaura)
+      S.agMode = on; try { localStorage.setItem('sv_lexa', on ? '1' : '0'); } catch (err) { /* sin acceso al almacenamiento */ }
+      const sb = $('#lxsub'); if (sb) sb.textContent = lxSub();
+      const ci = $('#chatin'); if (ci) ci.placeholder = on ? 'Escribile a Lexa…' : 'Por ejemplo: cambiar DIS206AA por DIS206BA';
+      lxHeadMood(on ? 'feliz' : 'neutral');
+    }
+    return;
+  }
+  if (t.id === 'lxmemon') {
+    guard(async () => { const r = await api('POST', '/api/lexa/memoria/ajuste', { activa: t.checked }); toast(r.activa ? 'Lexa va a recordar cosas de trabajo' : 'Lexa ya no anota ni usa recuerdos'); });
     return;
   }
   if (t.dataset.pick !== undefined) { const o = window.__order; t.checked ? PICK[o.id].add(t.dataset.pick) : PICK[o.id].delete(t.dataset.pick); t.closest('.pickrow').classList.toggle('off', !t.checked); return pickCount(); }
@@ -1621,6 +1885,7 @@ document.addEventListener('submit', (e) => {
   });
 });
 
+lxArrancar();
 render();
 </script>
 </body>
