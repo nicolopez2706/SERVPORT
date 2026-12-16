@@ -45,12 +45,21 @@ y reparte el trabajo difícil a los subagentes de n8n. **Es una inteligencia art
 - **Pruebas:** `backend/tests/test_lexa.py` corre en node el código puro de la cara y comprueba: que los ánimos coinciden con los del portal; que cada ánimo tiene su imagen y su alineación; que con un solo ánimo la imagen queda intacta y en un cruce los anteojos coinciden; que el resorte no se pasa y los pesos suman 1; que el movimiento nunca muestra el borde de la imagen; que el dibujo completo corre con un contexto de mentira sin números inválidos ni pedir nada fuera del atlas; el parpadeo y el guiño; que la cabeza queda al centro si no hay mouse; y que la imagen se sirve como WebP.
 
 ## Cómo instalar y probar la cara (en una PC con el portal)
-1. Actualizar y reiniciar: `cd C:\servport` → `git pull` → `.\scripts\windows\iniciar_portal.ps1 -SoloEstaPC` (PowerShell común; si ya había un portal andando, pararlo antes con Ctrl+C) → en el navegador `Ctrl+F5`.
+1. Actualizar y reiniciar: `cd C:\servport` → `git pull` → `.\scripts\windows\iniciar_portal.ps1 -SoloEstaPC` (PowerShell común; si ya había un portal andando, pararlo antes con Ctrl+C) → en el navegador `Ctrl+F5` (por las dudas: desde ahora el portal le avisa solo al navegador cuando una pantalla cambió).
 2. Comprobar que la imagen llega: abrir `http://localhost:8000/static/lexa_caras.webp`; tiene que verse una hoja con las 7 caras y debajo los parches de los ojos.
 3. Entrar en «Lexa» (menú izquierdo) y mirar la cara grande: respira y se balancea, parpadea cada 2 a 6 s, y se inclina hacia donde esté el mouse (sin mouse, o con el mouse fuera de la ventana, queda al centro).
 4. Ver los 8 ánimos sin depender de n8n: abrir la consola del navegador (`F12` → Consola) y escribir `lxHeadMood('celebrando')` (también `neutral`, `feliz`, `pensando`, `no_se`, `empatica`, `sorprendida`, `guino`). Chrome y Edge piden escribir `allow pasting` la primera vez que se pega código.
 5. Con n8n conectado: escribirle a Lexa («Lexa (IA)» prendido). Mientras responde la cara de la burbuja piensa; al llegar la respuesta pasa al ánimo que pidió Lexa. El ánimo lo decide el modelo, así que no hay una frase que lo garantice.
 6. «Reducir movimiento» (Windows → Accesibilidad → Efectos visuales → Efectos de animación, apagado): la cara no se anima y cambia de ánimo de golpe. Es lo esperado.
+
+### Si algo no anda con la cara
+- **Aparece un círculo celeste vacío en lugar de la cara:** la imagen no llegó. Abrir `http://localhost:8000/static/lexa_caras.webp`: si dice «No existe», el `git pull` no trajo el archivo (revisar la rama con `git status`); si se ve, apretar `Ctrl+F5`. La cara reintenta sola hasta 3 veces.
+- **Se ve una cara vieja o deforme:** el portal viejo sigue andando o el navegador guardó la pantalla anterior. Parar el portal con `Ctrl+C`, volver a iniciarlo y `Ctrl+F5`.
+- **La cara está quieta:** Windows tiene apagados los «Efectos de animación», o la pestaña está en segundo plano (el navegador la pausa). Es lo esperado.
+- **«Lexa todavía no está conectada»:** falta `N8N_AGENTES_URL` en `backend\.env` (la dirección de producción del Webhook de n8n); reiniciar el portal después de cambiarla.
+- **«Los agentes respondieron con un error (403)»:** la clave del Webhook no coincide: la credencial `SERVPORT entrada agentes` de n8n tiene que tener el mismo valor que `N8N_AGENTES_SECRET` del `.env`.
+- **«No se pudo hablar con los agentes»:** n8n no está prendido o el flujo no está publicado («Publish»).
+- **El portal no arranca porque el puerto 8000 está ocupado:** quedó otro portal abierto. `Get-NetTCPConnection -LocalPort 8000 -State Listen` muestra qué proceso es.
 
 ## Cómo se genera e instala
 1. `python n8n_agentes/generar.py` (o `--verificar`) arma `workflows/servport-agentes.json` desde los prompts.
