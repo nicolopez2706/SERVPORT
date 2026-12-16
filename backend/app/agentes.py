@@ -17,7 +17,7 @@ from pathlib import Path
 import threading
 import time
 
-from . import ayuda as ayuda_mod, codificacion, derivaciones, google_drive, ldm, magnus, magnus_api, pase_azul, services, zstats
+from . import ayuda as ayuda_mod, codificacion, derivaciones, google_drive, ldm, lexa, magnus, magnus_api, pase_azul, services, zstats
 from .config import settings
 from .db import connect
 from .permissions import SERVICE_ROLE, PermissionDenied, require
@@ -34,7 +34,7 @@ SCOPES = {
     "z_leer": "Ver los números y las inconsistencias de las carpetas de Doc_Productos (calculados por el portal).",
     "derivar_areas": "Ver a qué áreas se puede derivar una consulta a una persona (sin correos).",
 }
-# agente -> (descripción, scopes). Es el mínimo para su tarea; el orquestador no tiene herramientas de datos propias.
+# agente -> (descripción, scopes). Es el mínimo para su tarea; Lexa (la orquestadora) no tiene herramientas de datos propias.
 AGENTES = {
     "corrector_ldm": ("Corrige los códigos de una lista de materiales contra Magnus.", ["producto_leer", "ldm_leer", "magnus_leer", "propuesta_crear"]),
     "cargador_magnus": ("Prepara altas de artículos en Magnus (solo propone; una persona aprueba).", ["magnus_leer", "codigos_leer", "propuesta_crear"]),
@@ -375,7 +375,7 @@ def derivar_areas(u):
 
 
 def derivacion_validada(d, usuario=None):
-    """Valida lo que el orquestador sugiere como derivación: área conocida (o vacía = que elija la persona), texto acotado."""
+    """Valida lo que Lexa sugiere como derivación: área conocida (o vacía = que elija la persona), texto acotado."""
     if not isinstance(d, dict):
         return None
     cat = derivaciones.catalogo()
@@ -543,7 +543,8 @@ _consultas = {}
 
 
 def consultar(u, body):
-    """Manda la consulta de una persona al orquestador de n8n y devuelve su respuesta. El portal valida antes y limita el ritmo."""
+    """Manda la consulta de una persona a Lexa (el flujo de n8n) y devuelve su respuesta. El portal valida antes, limita el ritmo, le pasa a Lexa lo que
+    recuerda de ESA persona (solo de ella) y, después, guarda lo que Lexa pidió anotar (filtrado otra vez acá)."""
     import urllib.error
     import urllib.request
     require(u, "view")
@@ -560,7 +561,7 @@ def consultar(u, body):
         v.append(ahora)
         _consultas[u["email"]] = v
     payload = {"mensaje": mensaje, "sesion": re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("session") or "general"))[:64] or "general",
-               "usuario": {"email": u["email"], "nombre": u["name"], "rol": u["role"]}}
+               "usuario": {"email": u["email"], "nombre": u["name"], "rol": u["role"]}, "memoria": lexa.textos(u)}
     adj = body.get("attachment")
     if adj:
         if not isinstance(adj, dict) or adj.get("mime") not in ("application/pdf", "image/png", "image/jpeg", "image/webp"):
@@ -573,6 +574,7 @@ def consultar(u, body):
                                  headers={"Content-Type": "application/json; charset=utf-8", "X-Portal-Token": settings.n8n_agentes_secret})
     falla = ""
     data = {}
+    t0 = time.monotonic()
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # n8n está en la red local: sin proxy
         with opener.open(req, timeout=180) as r:
@@ -585,23 +587,25 @@ def consultar(u, body):
         falla = detalle or f"Los agentes respondieron con un error ({e.code})."
     except Exception as e:
         falla = f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?"
+    seg = round(time.monotonic() - t0, 1)
     con = connect()
     try:
         con.execute("INSERT INTO audit(at,by,action,target,detail) VALUES(?,?,?,?,?)",
-                    (_ahora(), u["email"], "Consultó a los agentes", "", (mensaje[:100] + (" [falló]" if falla else ""))[:120]))
+                    (_ahora(), u["email"], "Consultó a los agentes", "", (mensaje[:85] + (" [falló]" if falla else "") + f" [{seg:g} s]")[:120]))
         con.commit()
     finally:
         con.close()
     if falla:
         # Una falla de los agentes no deja a la persona sin salida: se le ofrece derivar la consulta a Sistemas (o al área que prefiera).
         der = {"area": "sistemas", "motivo": "Los agentes no pudieron resolver esta consulta.", "mensaje": mensaje}
-        return {"respuesta": falla, "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
-                "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla)}
+        return {"respuesta": falla, "animo": "no_se", "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
+                "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla), "memoria": {"anotadas": [], "olvidadas": 0}, "segundos": seg}
     der = derivacion_validada(data.get("derivacion"))
     respuesta = str(data.get("respuesta", ""))[:4000]
-    return {"respuesta": respuesta, "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),
+    return {"respuesta": respuesta, "animo": lexa.animo(data.get("animo")), "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),
             "agentes_usados": data.get("agentes_usados", []), "limite_alcanzado": bool(data.get("limite_alcanzado")),
-            "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, respuesta) if der else None}
+            "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, respuesta) if der else None,
+            "memoria": lexa.aplicar(u, data), "segundos": seg}
 
 
 def _opciones_derivacion(u, der, mensaje, contexto):

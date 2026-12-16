@@ -316,6 +316,18 @@ CREATE TABLE IF NOT EXISTS agente_propuestas (
   nota TEXT NOT NULL DEFAULT '',
   resultado TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS lexa_memoria (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  creado TEXT NOT NULL,
+  UNIQUE(email, texto)
+);
+CREATE INDEX IF NOT EXISTS lexa_memoria_email ON lexa_memoria(email);
+CREATE TABLE IF NOT EXISTS lexa_ajustes (
+  email TEXT PRIMARY KEY,
+  memoria INTEGER NOT NULL DEFAULT 1
+);
 """
 
 

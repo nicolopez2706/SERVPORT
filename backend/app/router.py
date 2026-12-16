@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, magnus, pase_azul, produccion, services, zstats
+from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, lexa, magnus, pase_azul, produccion, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -62,6 +62,10 @@ ROUTES = [
     ("GET", r"/api/health", _health),
     ("POST", r"/api/events/test", lambda u, m, q, b: (require(u, "admin"), events.send_test(u["email"]))[1]),
     ("POST", r"/api/assistant/agentes", lambda u, m, q, b: agentes.consultar(u, b)),
+    ("GET", r"/api/lexa", lambda u, m, q, b: lexa.estado(u)),
+    ("GET", r"/api/lexa/memoria", lambda u, m, q, b: lexa.listar(u)),
+    ("POST", r"/api/lexa/memoria/borrar", lambda u, m, q, b: lexa.olvidar(u, b.get("id"), b.get("todo") is True)),
+    ("POST", r"/api/lexa/memoria/ajuste", lambda u, m, q, b: lexa.ajustar(u, b.get("activa"))),
     ("POST", r"/api/assistant", lambda u, m, q, b: assistant.handle(u, b)),
     ("GET", r"/api/people", lambda u, m, q, b: services.people(u)),
     ("GET", r"/api/codes", lambda u, m, q, b: services.catalog_list(u, q.get("q", ""))),
