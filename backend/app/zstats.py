@@ -12,9 +12,10 @@ import os
 import threading
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import codificacion, ldm
+from . import codificacion, ldm, progreso
 from .config import settings
 from .permissions import require
 
@@ -85,21 +86,33 @@ def escanear_ahora(raiz=None, limite=0):
     """Recorre las carpetas y guarda el resultado (bloquea hasta terminar: lo llama el segundo plano o las pruebas)."""
     raiz = raiz or settings.docs_root
     t0 = time.time()
-    prods, _ = ldm._productos(raiz, "")
+    progreso.iniciar("zstats", "Recorrido de las listas de materiales", etapa="Buscando carpetas de producto en " + str(raiz), vista="listas-colores")
+    try:
+        prods, _ = ldm._productos(raiz, "")
+    except BaseException as e:
+        progreso.fallar("zstats", f"{type(e).__name__}: {e}")
+        raise
     if limite:
         prods = prods[:limite]
     filas, incompleto = [], False
     with _LOCK:
         _est["en_curso"], _est["progreso"], _est["error"] = True, (0, len(prods)), ""
+    progreso.avanzar("zstats", hecho=0, total=len(prods), etapa="Leyendo las listas de cada carpeta")
     try:
-        for i, (fam, nom, carpeta) in enumerate(prods, 1):
-            filas.append(_registro(fam, nom, carpeta))
-            if i % 10 == 0 or i == len(prods):
-                with _LOCK:
-                    _est["progreso"] = (i, len(prods))
-            if time.time() - t0 > MAX_SEGUNDOS:
-                incompleto = True
-                break
+        ex = ThreadPoolExecutor(max_workers=ldm._hilos())          # varias carpetas a la vez: Z: es una unidad de red (ver ldm._hilos)
+        try:
+            for i, r in enumerate(ex.map(lambda x: _registro(*x), prods), 1):      # ex.map devuelve en el mismo orden que prods
+                filas.append(r)
+                if i % 5 == 0 or i == len(prods):
+                    progreso.avanzar("zstats", hecho=i, etapa=f"Leyendo {r['fam'].split('/')[-1]}")
+                if i % 10 == 0 or i == len(prods):
+                    with _LOCK:
+                        _est["progreso"] = (i, len(prods))
+                if time.time() - t0 > MAX_SEGUNDOS:
+                    incompleto = True
+                    break
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
         datos = {"version": 2, "raiz": str(raiz), "actualizado": time.strftime("%Y-%m-%dT%H:%M:%S"), "segundos": round(time.time() - t0, 1),
                  "incompleto": incompleto, "total_carpetas": len(prods), "productos": filas}
         tmp = _ruta().with_suffix(".tmp")
@@ -108,10 +121,13 @@ def escanear_ahora(raiz=None, limite=0):
         tmp.replace(_ruta())
         with _LOCK:
             _est["datos"], _est["cargado"] = datos, True
+        leidas = sum(1 for r in filas if r["est"] == "leida")
+        progreso.terminar("zstats", f"{leidas} de {len(filas)} carpetas con lista leída" + (" (recorrido cortado por tiempo)" if incompleto else ""))
         return datos
     except Exception as e:
         with _LOCK:
             _est["error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        progreso.fallar("zstats", _est["error"])
         raise
     finally:
         with _LOCK:

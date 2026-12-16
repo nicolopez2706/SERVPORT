@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import bom_colores, engine, google_drive, links as linkmod
@@ -30,7 +31,7 @@ def decision(r):
 
 # ------------------------------------------------------------------ recorrido
 def _es_obsoleto(nombre):
-    return nombre.lower() == "obsoleto" or nombre.lower().startswith("obsoleto")
+    return "obsolet" in nombre.lower()
 
 
 def _recorrer(carpeta):
@@ -74,36 +75,52 @@ def _hijos_dir(p):
         return []
 
 
+def _hilos():
+    """Z_HILOS = cuántas carpetas/archivos se consultan a la vez en Z: (por defecto 8; 1 = de a uno, como antes). Z: es una unidad de red: el
+    tiempo se va esperando la respuesta, no calculando, así que preguntar varias cosas a la vez acelera mucho."""
+    try:
+        return max(1, min(32, int(os.getenv("Z_HILOS", "8"))))
+    except ValueError:
+        return 8
+
+
 def _productos(raiz, filtro_familia=""):
     """[(familia, nombre_producto, carpeta)], con_marca. Producto = carpeta dentro de Productos_Catalogo / Productos_Especiales, que
     puede estar a cualquier profundidad (SISTEMAS_CC\\RC\\RIT\\Productos_Catalogo\\<producto>). La familia es la ruta hasta ahí
-    («SISTEMAS_CC/RC/RIT»). Si la raiz no tiene ese esquema, se usa familia/producto (dos niveles)."""
+    («SISTEMAS_CC/RC/RIT»). Si la raiz no tiene ese esquema, se usa familia/producto (dos niveles).
+    Recorre por niveles y consulta varias carpetas a la vez (ver _hilos); el resultado sale en el mismo orden de siempre (por ruta)."""
     raiz = Path(raiz)
     if not raiz.is_dir():
         raise SystemExit(f"No se puede leer {raiz}")
     res = []
-
-    def visitar(d, nivel, ruta):
-        for h in _hijos_dir(d):
-            if h.name.lower() in SALTEAR_CARPETAS:
+    with ThreadPoolExecutor(max_workers=_hilos()) as ex:
+        nivel_actual = [(raiz, [])]                                 # (carpeta, ruta de familia hasta ella)
+        for nivel in range(1, MAX_NIVEL + 1):
+            if not nivel_actual:
+                break
+            listados = list(ex.map(_hijos_dir, [d for d, _ in nivel_actual]))
+            siguiente, marcas = [], []
+            for (d, ruta), hijos in zip(nivel_actual, listados):
+                for h in hijos:
+                    if h.name.lower() in SALTEAR_CARPETAS:
+                        continue
+                    if h.name.lower() in MARCAS_PRODUCTO:
+                        fam = "/".join(ruta) or d.name
+                        if not filtro_familia or filtro_familia.lower() in fam.lower():
+                            marcas.append((fam, h))
+                    elif nivel < MAX_NIVEL:
+                        siguiente.append((h, ruta + [h.name]))
+            for (fam, _), prods in zip(marcas, ex.map(_hijos_dir, [h for _, h in marcas])):
+                res.extend((fam, prod.name, prod) for prod in prods if _es_producto(prod.name))
+            nivel_actual = siguiente
+        res.sort(key=lambda x: tuple(c.lower() for c in x[2].relative_to(raiz).parts))      # el orden de siempre (carpeta por carpeta)
+        if res:
+            return res, True
+        for fam in _hijos_dir(raiz):                                # sin carpetas de catálogo: familia/producto
+            if filtro_familia and filtro_familia.lower() not in fam.name.lower():
                 continue
-            if h.name.lower() in MARCAS_PRODUCTO:
-                fam = "/".join(ruta) or d.name
-                if filtro_familia and filtro_familia.lower() not in fam.lower():
-                    continue
-                for prod in _hijos_dir(h):
-                    if _es_producto(prod.name):
-                        res.append((fam, prod.name, prod))
-            elif nivel < MAX_NIVEL:
-                visitar(h, nivel + 1, ruta + [h.name])
-    visitar(raiz, 1, [])
-    if res:
-        return res, True
-    for fam in _hijos_dir(raiz):                                    # sin carpetas de catálogo: familia/producto
-        if filtro_familia and filtro_familia.lower() not in fam.name.lower():
-            continue
-        for prod in _hijos_dir(fam):
-            res.append((fam.name, prod.name, prod))
+            for prod in _hijos_dir(fam):
+                res.append((fam.name, prod.name, prod))
     return res, False
 
 

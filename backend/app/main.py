@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import engine, services
+from . import engine, progreso, services
 from .cabeceras import CabecerasSeguras
 from .config import settings
 from .db import init_db
@@ -24,11 +24,14 @@ def _calentar():
     t0 = time.monotonic()
     try:
         if settings.docs_root.exists():
+            progreso.iniciar("indice", "Preparando el índice de planillas", etapa="Leyendo las carpetas de documentos")
             engine.system_warnings(settings.docs_root, wait=False)
             data, _ = engine.scan(settings.docs_root, settings.scan_ttl or 30)
             print(f"[portal] indice listo: {len(data)} planillas en {time.monotonic() - t0:.1f}s", flush=True)
+            progreso.terminar("indice", f"{len(data)} planillas")
     except Exception as e:
         print(f"[portal] no se pudo preparar el indice: {e!r}", flush=True)
+        progreso.fallar("indice", f"{type(e).__name__}")
     cada = settings.scan_refresh
     if not cada:
         return
