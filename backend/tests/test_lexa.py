@@ -454,10 +454,39 @@ def test_las_imagenes_y_los_parches_estan_en_el_atlas_y_el_atlas_es_liviano():
 
 
 def test_la_imagen_de_la_cara_se_sirve_como_webp_desde_static():
-    from app.main import static_file
-    r = static_file("lexa_caras.webp")
-    assert r.status_code == 200 and r.media_type == "image/webp"
-    assert static_file("lexa_capas.png").status_code == 404                                   # la cara vieja (cortada de la foto) ya no está
+    from fastapi.testclient import TestClient
+    from app import main
+    c = TestClient(main.app)
+    r = c.get("/static/lexa_caras.webp")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+    assert r.content[:4] == b"RIFF" and r.content[8:12] == b"WEBP" and len(r.content) == _WEBP.stat().st_size            # llega entera y es WebP de verdad
+    assert "cache-control" not in r.headers                                           # se renueva con ?v= (LX_ATLAS.v): no hace falta revalidarla
+    assert c.get("/static/lexa_capas.png").status_code == 404                         # la cara vieja (cortada de la foto) ya no está
+    from starlette.requests import Request
+    pedido = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""})
+    for raro in ("..", ".", "", "nada.png"):                                          # carpetas y nombres que no existen: 404 limpio, nunca error 500
+        assert main.static_file(raro, pedido).status_code == 404, raro
+
+
+def test_las_pantallas_se_revalidan_y_tras_actualizar_nadie_queda_con_la_cara_vieja(tmp_path, monkeypatch):
+    """Las pantallas (html) llevan «no-cache» + ETag: si no cambiaron responde 304 sin cuerpo; si cambiaron (se actualizó el portal) baja la nueva."""
+    from fastapi.testclient import TestClient
+    from app import main
+    c = TestClient(main.app)
+    for ruta in ("/", "/reloj", "/static/index.html", "/static/reloj.html"):
+        r = c.get(ruta)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache" and r.headers["etag"], ruta
+        igual = c.get(ruta, headers={"If-None-Match": r.headers["etag"]})
+        assert igual.status_code == 304 and igual.content == b"" and igual.headers["cache-control"] == "no-cache", ruta
+        assert c.get(ruta, headers={"If-None-Match": "W/" + r.headers["etag"] + ', "otro"'}).status_code == 304, ruta     # varios valores y etiqueta débil
+        assert c.get(ruta, headers={"If-None-Match": '"viejo"'}).status_code == 200, ruta
+    # con otro contenido cambia la etiqueta y el navegador recibe la pantalla nueva
+    (tmp_path / "index.html").write_text("<!doctype html><title>v1</title>", encoding="utf-8")
+    monkeypatch.setattr(main, "STATIC", tmp_path)
+    e1 = c.get("/").headers["etag"]
+    (tmp_path / "index.html").write_text("<!doctype html><title>version 2</title>", encoding="utf-8")
+    r2 = c.get("/", headers={"If-None-Match": e1})
+    assert r2.status_code == 200 and r2.headers["etag"] != e1 and "version 2" in r2.text
 
 
 def test_el_script_de_la_hoja_esta_y_no_se_suben_ni_la_hoja_ni_la_foto_original():

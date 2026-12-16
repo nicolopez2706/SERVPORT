@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import engine, services
@@ -111,20 +111,36 @@ async def api(rest: str, request: Request):
     return JSONResponse(data, status_code=status)
 
 
+def _pantalla(request: Request, f: Path):
+    """Pantalla html: el navegador la revalida en cada visita; si no cambió, el portal responde 304 (sin cuerpo) y no se baja nada.
+    Así, tras actualizar el portal nadie se queda con la pantalla vieja (que podía pedir archivos que ya no existen, como la cara anterior de Lexa)."""
+    st = f.stat()
+    etag = '"%x-%x"' % (st.st_mtime_ns, st.st_size)
+    cab = {"Cache-Control": "no-cache", "ETag": etag}
+    previos = [(v.strip()[2:] if v.strip().startswith("W/") else v.strip()) for v in request.headers.get("if-none-match", "").split(",")]
+    if etag in previos:
+        return Response(status_code=304, headers=cab)
+    return FileResponse(f, headers=cab)
+
+
 @app.get("/")
-def index():
-    return FileResponse(STATIC / "index.html")
+def index(request: Request):
+    return _pantalla(request, STATIC / "index.html")
 
 
 @app.get("/reloj")
-def reloj():
+def reloj(request: Request):
     """Reloj de escritorio de Cronos (pantalla chica, estilo display): la abre el programa de escritorio o cualquier navegador."""
-    return FileResponse(STATIC / "reloj.html")
+    return _pantalla(request, STATIC / "reloj.html")
 
 
 @app.get("/static/{name}")
-def static_file(name: str):
+def static_file(name: str, request: Request):
     f = STATIC / Path(name).name
-    if not f.exists():
+    if not f.is_file():                                                  # también cubre «.» y «..» (carpetas): antes daban error 500
         return JSONResponse({"detail": "No existe."}, status_code=404)
-    return FileResponse(f, media_type="image/webp") if f.suffix == ".webp" else FileResponse(f)        # .webp: no depender de la tabla de tipos de Windows
+    if f.suffix == ".html":
+        return _pantalla(request, f)
+    if f.suffix == ".webp":
+        return FileResponse(f, media_type="image/webp")                 # no depender de la tabla de tipos de Windows
+    return FileResponse(f)
