@@ -453,15 +453,33 @@ def test_las_imagenes_y_los_parches_estan_en_el_atlas_y_el_atlas_es_liviano():
     assert atlas["T"] == 300 and html.count("lexa_caras.webp") == 1                           # un solo archivo de imagen, que el motor baja una vez
 
 
+def _pedir(app, ruta, cab=None):
+    """Pide una ruta directo a la aplicación (sin TestClient: no hace falta instalar httpx2). Devuelve (estado, encabezados en minúscula, cuerpo)."""
+    import asyncio
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http", "path": ruta, "raw_path": ruta.encode(),
+             "query_string": b"", "headers": [(b"host", b"x")] + [(k.lower().encode(), v.encode()) for k, v in (cab or {}).items()],
+             "client": ("127.0.0.1", 1), "server": ("x", 80), "root_path": ""}
+    out = {"st": None, "h": {}, "body": b""}
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["st"], out["h"] = m["status"], {k.decode().lower(): v.decode("latin-1") for k, v in m["headers"]}
+        elif m["type"] == "http.response.body":
+            out["body"] += m.get("body", b"")
+    asyncio.run(app(scope, receive, send))
+    return out["st"], out["h"], out["body"]
+
+
 def test_la_imagen_de_la_cara_se_sirve_como_webp_desde_static():
-    from fastapi.testclient import TestClient
     from app import main
-    c = TestClient(main.app)
-    r = c.get("/static/lexa_caras.webp")
-    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
-    assert r.content[:4] == b"RIFF" and r.content[8:12] == b"WEBP" and len(r.content) == _WEBP.stat().st_size            # llega entera y es WebP de verdad
-    assert "cache-control" not in r.headers                                           # se renueva con ?v= (LX_ATLAS.v): no hace falta revalidarla
-    assert c.get("/static/lexa_capas.png").status_code == 404                         # la cara vieja (cortada de la foto) ya no está
+    st, h, cuerpo = _pedir(main.app, "/static/lexa_caras.webp")
+    assert st == 200 and h["content-type"] == "image/webp"
+    assert cuerpo[:4] == b"RIFF" and cuerpo[8:12] == b"WEBP" and len(cuerpo) == _WEBP.stat().st_size            # llega entera y es WebP de verdad
+    assert "cache-control" not in h                                                   # se renueva con ?v= (LX_ATLAS.v): no hace falta revalidarla
+    assert _pedir(main.app, "/static/lexa_capas.png")[0] == 404                       # la cara vieja (cortada de la foto) ya no está
     from starlette.requests import Request
     pedido = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""})
     for raro in ("..", ".", "", "nada.png"):                                          # carpetas y nombres que no existen: 404 limpio, nunca error 500
@@ -470,23 +488,21 @@ def test_la_imagen_de_la_cara_se_sirve_como_webp_desde_static():
 
 def test_las_pantallas_se_revalidan_y_tras_actualizar_nadie_queda_con_la_cara_vieja(tmp_path, monkeypatch):
     """Las pantallas (html) llevan «no-cache» + ETag: si no cambiaron responde 304 sin cuerpo; si cambiaron (se actualizó el portal) baja la nueva."""
-    from fastapi.testclient import TestClient
     from app import main
-    c = TestClient(main.app)
     for ruta in ("/", "/reloj", "/static/index.html", "/static/reloj.html"):
-        r = c.get(ruta)
-        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache" and r.headers["etag"], ruta
-        igual = c.get(ruta, headers={"If-None-Match": r.headers["etag"]})
-        assert igual.status_code == 304 and igual.content == b"" and igual.headers["cache-control"] == "no-cache", ruta
-        assert c.get(ruta, headers={"If-None-Match": "W/" + r.headers["etag"] + ', "otro"'}).status_code == 304, ruta     # varios valores y etiqueta débil
-        assert c.get(ruta, headers={"If-None-Match": '"viejo"'}).status_code == 200, ruta
+        st, h, _ = _pedir(main.app, ruta)
+        assert st == 200 and h["cache-control"] == "no-cache" and h["etag"], ruta
+        st, h2, cuerpo = _pedir(main.app, ruta, {"If-None-Match": h["etag"]})
+        assert st == 304 and cuerpo == b"" and h2["cache-control"] == "no-cache", ruta
+        assert _pedir(main.app, ruta, {"If-None-Match": "W/" + h["etag"] + ', "otro"'})[0] == 304, ruta     # varios valores y etiqueta débil
+        assert _pedir(main.app, ruta, {"If-None-Match": '"viejo"'})[0] == 200, ruta
     # con otro contenido cambia la etiqueta y el navegador recibe la pantalla nueva
     (tmp_path / "index.html").write_text("<!doctype html><title>v1</title>", encoding="utf-8")
     monkeypatch.setattr(main, "STATIC", tmp_path)
-    e1 = c.get("/").headers["etag"]
+    e1 = _pedir(main.app, "/")[1]["etag"]
     (tmp_path / "index.html").write_text("<!doctype html><title>version 2</title>", encoding="utf-8")
-    r2 = c.get("/", headers={"If-None-Match": e1})
-    assert r2.status_code == 200 and r2.headers["etag"] != e1 and "version 2" in r2.text
+    st, h3, cuerpo = _pedir(main.app, "/", {"If-None-Match": e1})
+    assert st == 200 and h3["etag"] != e1 and b"version 2" in cuerpo
 
 
 def test_el_script_de_la_hoja_esta_y_no_se_suben_ni_la_hoja_ni_la_foto_original():
