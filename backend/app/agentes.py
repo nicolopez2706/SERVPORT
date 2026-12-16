@@ -381,6 +381,8 @@ def derivacion_validada(d, usuario=None):
         return None
     cat = derivaciones.catalogo()
     area = str(d.get("area") or "").strip().lower()
+    if usuario and area and area == _AREA_DE_ROL.get(usuario.get("role")):
+        return None                       # derivarle una consulta a la propia área de quien pregunta no tiene sentido: le toca a esa persona
     return {"area": area if area in cat else "", "motivo": re.sub(r"[\x00-\x1f]", " ", str(d.get("motivo") or ""))[:300].strip(),
             "mensaje": re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(d.get("mensaje") or ""))[:derivaciones.MAX_MENSAJE].strip()}
 
@@ -542,6 +544,44 @@ def decidir_propuesta(u, pid, aprobar, nota=""):
 # ------------------------------------------------------------------ puente: pestaña «Asistente» -> flujo multi-agente de n8n
 _consultas = {}
 
+# Hilo reciente de cada charla (por persona y sesión): solo en la memoria del portal, nunca en disco. Se manda a n8n para que las dos vías de Lexa
+# (la rápida y la completa, que tienen memorias separadas) se entiendan entre sí. Vence solo y se acota; con la memoria apagada no se usa.
+HIST_MENSAJES = 6
+HIST_LARGO = 400
+HIST_VENCE_SEG = 2 * 3600
+HIST_MAX_SESIONES = 200
+_historias = {}
+# Rol de la persona -> id de su área en el catálogo de derivaciones (derivarle algo a la propia área no tiene sentido).
+_AREA_DE_ROL = {"Abastecimiento": "abastecimiento", "Ingeniería": "ingenieria", "Gerencia": "gerencia", "Sistemas": "sistemas", "Administración": "administracion"}
+
+
+def _limpio(txt, largo=HIST_LARGO):
+    return re.sub(r"[\x00-\x1f\x7f\[\]]", " ", str(txt or "")).strip()[:largo].strip()
+
+
+def historial_de(u, sesion):
+    """Los últimos mensajes de esta charla como [{rol, texto}] (vacío si venció o no hay)."""
+    with _LOCK:
+        h = _historias.get((u["email"], sesion))
+        if not h or time.monotonic() - h["t"] > HIST_VENCE_SEG:
+            return []
+        return [{"rol": r, "texto": x} for r, x in h["msgs"]]
+
+
+def recordar_turno(u, sesion, mensaje, respuesta):
+    """Anota el último intercambio de la charla (acotado), descartando las charlas vencidas y las más viejas si hay demasiadas."""
+    ahora = time.monotonic()
+    nuevos = [("persona", _limpio(mensaje)), ("lexa", _limpio(respuesta))]
+    with _LOCK:
+        for k in [k for k, v in _historias.items() if ahora - v["t"] > HIST_VENCE_SEG]:
+            del _historias[k]
+        clave = (u["email"], sesion)
+        if clave not in _historias and len(_historias) >= HIST_MAX_SESIONES:
+            del _historias[min(_historias, key=lambda k: _historias[k]["t"])]
+        h = _historias.setdefault(clave, {"t": ahora, "msgs": []})
+        h["msgs"] = [m for m in h["msgs"] + nuevos if m[1]][-HIST_MENSAJES:]
+        h["t"] = ahora
+
 
 def consultar(u, body):
     """Manda la consulta de una persona a Lexa (el flujo de n8n) y devuelve su respuesta. El portal valida antes, limita el ritmo, le pasa a Lexa lo que
@@ -561,8 +601,11 @@ def consultar(u, body):
             raise ValueError("Hiciste muchas consultas seguidas: esperá un minuto.")
         v.append(ahora)
         _consultas[u["email"]] = v
-    payload = {"mensaje": mensaje, "sesion": re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("session") or "general"))[:64] or "general",
-               "usuario": {"email": u["email"], "nombre": u["name"], "rol": u["role"]}, "memoria": lexa.textos(u)}
+    sesion = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("session") or "general"))[:64] or "general"
+    con_hilo = lexa.memoria_activa(u)
+    payload = {"mensaje": mensaje, "sesion": sesion,
+               "usuario": {"email": u["email"], "nombre": u["name"], "rol": u["role"]}, "memoria": lexa.textos(u),
+               "historial": historial_de(u, sesion) if con_hilo else []}
     adj = body.get("attachment")
     if adj:
         if not isinstance(adj, dict) or adj.get("mime") not in ("application/pdf", "image/png", "image/jpeg", "image/webp"):
@@ -598,11 +641,14 @@ def consultar(u, body):
         con.close()
     if falla:
         # Una falla de los agentes no deja a la persona sin salida: se le ofrece derivar la consulta a Sistemas (o al área que prefiera).
-        der = {"area": "sistemas", "motivo": "Los agentes no pudieron resolver esta consulta.", "mensaje": mensaje}
+        # A quien es de Sistemas no se le ofrece derivarse a sí mismo: elige otra área.
+        der = {"area": "" if _AREA_DE_ROL.get(u["role"]) == "sistemas" else "sistemas", "motivo": "Los agentes no pudieron resolver esta consulta.", "mensaje": mensaje}
         return {"respuesta": falla, "animo": "no_se", "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
                 "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla), "memoria": {"anotadas": [], "olvidadas": 0}, "segundos": seg}
-    der = derivacion_validada(data.get("derivacion"))
+    der = derivacion_validada(data.get("derivacion"), u)
     respuesta = str(data.get("respuesta", ""))[:4000]
+    if con_hilo:
+        recordar_turno(u, sesion, mensaje + (f" [adjunto: {_limpio(payload['adjunto']['nombre'], 80)}]" if payload.get("adjunto") else ""), respuesta)
     return {"respuesta": respuesta, "animo": lexa.animo(data.get("animo")), "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),
             "agentes_usados": data.get("agentes_usados", []), "limite_alcanzado": bool(data.get("limite_alcanzado")),
             "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, respuesta) if der else None,

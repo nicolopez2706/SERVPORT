@@ -59,7 +59,13 @@ y reparte el trabajo difícil a los subagentes de n8n. **Es una inteligencia art
 - **«Lexa todavía no está conectada»:** falta `N8N_AGENTES_URL` en `backend\.env` (la dirección de producción del Webhook de n8n); reiniciar el portal después de cambiarla.
 - **«Los agentes respondieron con un error (403)»:** la clave del Webhook no coincide: la credencial `SERVPORT entrada agentes` de n8n tiene que tener el mismo valor que `N8N_AGENTES_SECRET` del `.env`.
 - **«No se pudo hablar con los agentes»:** n8n no está prendido o el flujo no está publicado («Publish»).
+- **Lexa dice «Authorization failed» o que las herramientas no tuvieron acceso:** el flujo llegó al portal, pero un subagente se presentó con un token que el portal no acepta (vencido, mal copiado o sin la palabra `Bearer `). En `backend`, con el entorno virtual activado: `python servicio_agentes.py --listar` muestra cada agente, si está activo y su **último uso**; los que figuran con «—» nunca lograron entrar. Para esos: `python servicio_agentes.py --agente <nombre>` imprime un token nuevo (una sola vez; no se pega en el chat), y en n8n la credencial `SERVPORT agente <nombre>` (tipo *Header Auth*, nombre `Authorization`) tiene que valer `Bearer <token>`. Los tokens duran 90 días: conviene renovarlos antes.
 - **El portal no arranca porque el puerto 8000 está ocupado:** quedó otro portal abierto. `Get-NetTCPConnection -LocalPort 8000 -State Listen` muestra qué proceso es.
+
+## Lo que Lexa recuerda de la charla
+- **Hilo reciente:** el portal guarda en su memoria (no en disco) los últimos 6 mensajes de cada charla, por persona y sesión, hasta 2 horas, y se los manda a n8n como dato (`historial`). Así la vía rápida y la completa, que tienen memorias separadas, saben qué se dijo antes (por ejemplo, que el «no lo entendí» era por un chiste). Con la memoria de Lexa apagada, no se manda ni se guarda.
+- **Saludo y nombre:** la pantalla ya saluda y presenta a Lexa; ella no repite el saludo ni arranca cada respuesta con el nombre (reglas en `_lexa_persona.md`).
+- **Derivaciones:** si Lexa sugiere derivar a la misma área de quien pregunta (p. ej. Sistemas a alguien de Sistemas), el portal no muestra los botones.
 
 ## Cómo se genera e instala
 1. `python n8n_agentes/generar.py` (o `--verificar`) arma `workflows/servport-agentes.json` desde los prompts.

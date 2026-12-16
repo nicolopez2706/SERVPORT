@@ -87,6 +87,15 @@ def listar(u):
         con.close()
 
 
+def memoria_activa(u):
+    """¿Tiene prendida la memoria? Con la memoria apagada tampoco se guarda ni se manda el hilo reciente de la charla."""
+    con = connect()
+    try:
+        return _activa(con, u["email"])
+    finally:
+        con.close()
+
+
 def textos(u):
     """Los recuerdos que viajan junto con la consulta (solo el texto). Con la memoria apagada, nada."""
     con = connect()

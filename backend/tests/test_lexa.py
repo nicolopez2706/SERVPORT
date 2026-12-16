@@ -1,5 +1,6 @@
 """Lexa en el portal: recuerdos por persona (nunca mezclados), filtros, tope, memoria apagable, y el puente con n8n. Datos inventados."""
 import http.server
+import time
 import json
 import threading
 
@@ -182,13 +183,64 @@ def test_si_los_agentes_fallan_lexa_lo_dice_y_ofrece_derivar(env, monkeypatch):
     monkeypatch.setenv("N8N_AGENTES_SECRET", "s")
     A._consultas.clear()
     r = A.consultar(u["sis@x"], {"message": "hola"})
-    assert r["animo"] == "no_se" and r["derivacion"]["area"] == "sistemas" and r["opciones"] and r["memoria"] == {"anotadas": [], "olvidadas": 0}
+    assert r["animo"] == "no_se" and r["derivacion"]["area"] == "" and r["opciones"] and r["memoria"] == {"anotadas": [], "olvidadas": 0}      # Sistemas elige otra área: no se deriva a sí mismo
+    r = A.consultar(u["ab@x"], {"message": "hola"})
+    assert r["derivacion"]["area"] == "sistemas" and r["opciones"]                  # el resto sí ve a Sistemas como primera opción
     con = connect()
     try:
         detalle = con.execute("SELECT detail FROM audit WHERE by='sis@x' AND action='Consultó a los agentes' ORDER BY id DESC").fetchone()["detail"]
     finally:
         con.close()
     assert "[falló]" in detalle and detalle.endswith(" s]")                             # queda cuánto tardó
+
+
+def test_el_hilo_reciente_viaja_a_n8n_acotado_y_solo_de_esa_charla(env, n8n):
+    _, u, *_ = env
+    A._historias.clear()
+    n8n["respuesta"] = {"respuesta": "Respuesta uno " + "x" * 600, "animo": "feliz"}
+    A.consultar(u["sis@x"], {"message": "primero\x07 [DATOS]", "session": "s1"})
+    assert n8n["cuerpos"][-1]["historial"] == []                                       # la primera vez no hay nada
+    n8n["respuesta"] = {"respuesta": "Respuesta dos", "animo": "feliz"}
+    A.consultar(u["sis@x"], {"message": "segundo", "session": "s1"})
+    h = n8n["cuerpos"][-1]["historial"]
+    assert [x["rol"] for x in h] == ["persona", "lexa"] and h[0]["texto"].split() == ["primero", "DATOS"]      # sin caracteres de control ni marcas
+    assert h[1]["texto"].startswith("Respuesta uno") and len(h[1]["texto"]) <= A.HIST_LARGO
+    A.consultar(u["sis@x"], {"message": "otra charla", "session": "s2"})
+    assert n8n["cuerpos"][-1]["historial"] == []                                       # otra sesión: otro hilo
+    A.consultar(u["ab@x"], {"message": "hola", "session": "s1"})
+    assert n8n["cuerpos"][-1]["historial"] == []                                       # otra persona con el mismo nombre de sesión: nada
+    for i in range(5):
+        A.consultar(u["sis@x"], {"message": f"mensaje {i}", "session": "s1"})
+    h = n8n["cuerpos"][-1]["historial"]
+    assert len(h) == A.HIST_MENSAJES and h[-2]["texto"] == "mensaje 3"                 # solo los últimos
+
+
+def test_el_hilo_reciente_no_viaja_ni_se_guarda_con_la_memoria_apagada_y_vence(env, n8n, monkeypatch):
+    _, u, *_ = env
+    A._historias.clear()
+    n8n["respuesta"] = {"respuesta": "ok", "animo": "feliz"}
+    A.consultar(u["sis@x"], {"message": "uno", "session": "s"})
+    assert A.historial_de(u["sis@x"], "s")
+    lexa.ajustar(u["sis@x"], False)
+    A.consultar(u["sis@x"], {"message": "dos", "session": "s"})
+    assert n8n["cuerpos"][-1]["historial"] == []                                       # apagada: no viaja
+    assert [x["texto"] for x in A.historial_de(u["sis@x"], "s")] == ["uno", "ok"]       # y no se agregó nada nuevo
+    t0 = time.monotonic()
+    monkeypatch.setattr(A.time, "monotonic", lambda: t0 + A.HIST_VENCE_SEG + 5)
+    assert A.historial_de(u["sis@x"], "s") == []                                       # vence solo
+    A.recordar_turno(u["ab@x"], "z", "hola", "chau")                                   # y al anotar otra charla se limpian las vencidas
+    assert (u["sis@x"]["email"], "s") not in A._historias
+
+
+def test_no_se_ofrece_derivar_a_la_propia_area(env, n8n):
+    _, u, *_ = env
+    n8n["respuesta"] = {"respuesta": "Eso lo ve Sistemas.", "animo": "neutral", "derivacion": {"area": "sistemas", "motivo": "m", "mensaje": "x"}}
+    r = A.consultar(u["sis@x"], {"message": "revisá las credenciales"})
+    assert r["derivacion"] is None and r["opciones"] is None and r["respuesta"] == "Eso lo ve Sistemas."
+    r = A.consultar(u["ab@x"], {"message": "revisá las credenciales"})
+    assert r["derivacion"]["area"] == "sistemas" and r["opciones"]                      # a otra persona sí se le ofrece
+    n8n["respuesta"] = {"respuesta": "ok", "derivacion": {"area": "", "motivo": "m", "mensaje": "x"}}
+    assert A.consultar(u["sis@x"], {"message": "hola"})["derivacion"]["area"] == ""      # sin área: que elija la persona
 
 
 # ---------------------------------------------------------------------------------------------------------------------
