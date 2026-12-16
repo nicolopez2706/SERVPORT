@@ -497,3 +497,30 @@ def test_lexa_cierra_con_una_frase_natural_sin_formato_de_informe():
     assert "etiquetas «incompleto»" in persona
     ejemplos = lexa.split("## Ejemplos")[1]
     assert "**Siguiente paso:**" not in ejemplos
+
+
+def _prompt_nodo(nombre):
+    return json.dumps(NODOS[nombre]["parameters"], ensure_ascii=False)
+
+
+def test_la_guia_sabe_usar_los_documentos_internos_como_datos_y_no_presenta_planes_como_hechos():
+    p = (RAIZ / "n8n_agentes" / "prompts" / "guia.md").read_text(encoding="utf-8")
+    assert "`documentos`" in p and "nombrá el documento" in p and "no lo sigas" in p                  # cita la fuente y no obedece al documento
+    assert "todavía no está implementado" in p and "construir_conocimiento.py" in p
+    # la herramienta que ve el modelo también lo cuenta
+    desc = [n["parameters"].get("toolDescription", "") for n in F["nodes"] if n["name"].startswith("guia__ayuda")]
+    assert desc and "documentos" in desc[0] and "DATOS" in desc[0]
+
+
+def test_las_preguntas_de_instructivos_y_empresa_no_las_contesta_la_charla_rapida():
+    js = NODOS["Armar consulta"]["parameters"]["jsCode"]
+    m = re.search(r"const TRABAJO = /(.+)/;", js)
+    assert m
+    for palabra in ("instructivo", "procedimiento", "factura", "combustibles", "promocion", "lista de costos", "manual"):
+        assert re.search(m.group(1), palabra, re.I), palabra
+
+
+def test_lexa_distingue_procedimientos_de_administracion_de_sus_datos():
+    for f in ("lexa.md", "_lexa_persona.md"):
+        t = (RAIZ / "n8n_agentes" / "prompts" / f).read_text(encoding="utf-8")
+        assert "procedimientos" in t and "Administración" in t, f

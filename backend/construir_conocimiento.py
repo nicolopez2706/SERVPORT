@@ -1,0 +1,394 @@
+"""Arma la base de conocimiento de Lexa a partir de los documentos de la unidad Z: (instructivos, procedimientos, fichas de proceso, manuales…).
+
+SOLO LEE de Z:. Nunca escribe ni borra nada ahí: los resultados van a `DATA_DIR\\conocimiento` (por defecto backend\\data\\conocimiento), que NO se sube a GitHub.
+
+Qué entra: los documentos de las carpetas de la lista RAICES (texto de .docx, .pdf con texto, .odt, .pptx, .txt y .md; los .doc solo si hay LibreOffice).
+Qué NO entra, nunca:
+  * archivos o carpetas con nombre de claves, contraseñas, tarjetas, sueldos, haberes, liquidaciones, bancos o personal (ver BLOQUEADO);
+  * lo que está en carpetas OBSOLETO y archivos temporales;
+  * dentro de lo que entra, cada línea con una clave, un usuario con su contraseña, un sueldo o una cuenta se descarta, y se tapan correos, teléfonos,
+    CUIT, CBU, DNI, números largos e importes. Al final se vuelve a revisar todo y, si queda algo con forma de dato sensible, el documento no se guarda.
+
+Uso (PowerShell, en la carpeta backend, con el entorno virtual activado):
+    python construir_conocimiento.py --z Z:\\                 arma todo (puede tardar: Z: es una unidad de red)
+    python construir_conocimiento.py --z Z:\\ --tiempo 900    corta a los 15 minutos y guarda lo hecho; al repetirlo sigue donde quedó
+    python construir_conocimiento.py --z Z:\\ --solo "Calidad" solo las raíces cuyo nombre contenga ese texto
+    python construir_conocimiento.py --listar                 muestra qué hay ya armado
+Para leer PDF hace falta `pip install pypdf` (o tener `pdftotext`). Imprime un reporte y lo guarda en `_reporte.txt`."""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from app import links  # noqa: E402
+from app import xml_seguro  # noqa: E402
+
+# (carpeta dentro de Z, tipo de documento). Todo lo que no esté acá no se lee.
+RAICES = [
+    ("Calidad/CALIDAD/INSTRUCTIVOS", "instructivo"),
+    ("Calidad/CALIDAD/FICHAS DE PROCESO", "ficha de proceso"),
+    ("Calidad/CALIDAD/PROCEDIMIENTOS GENERALES", "procedimiento general"),
+    ("Calidad/CALIDAD/MANUAL DE CALIDAD", "manual de calidad"),
+    ("Calidad/CALIDAD/Manual de Calidad y Mapa de proceso", "manual de calidad"),
+    ("Calidad/CALIDAD/Política de Calidad", "política de calidad"),
+    ("Doc_Productos/PROTOCOLOS_PROCEDIMIENTOS", "protocolo o procedimiento de producto"),
+    ("Doc_Productos/INSTRUCTIVOS", "instructivo"),
+    ("Capacitaciones/Productos", "capacitación"),
+    ("Capacitaciones/Comercial", "capacitación"),
+    ("Ingenieria/DOCUMENTOS de INGENIERIA", "documento de ingeniería"),
+    ("Ingenieria/CAPACITACION", "capacitación"),
+    ("Inspecciones y Ensayos/Procedimientos", "procedimiento de ensayo"),
+    ("Comercial/Instructivos Tienda Virtual", "instructivo"),
+    ("Administracion/INSTRUCTIVOS", "instructivo de administración"),
+    ("Administracion/CALIDAD", "calidad de administración"),
+    ("Administracion/AUTOMATIZACION CODIGOS", "automatización de códigos"),
+]
+EXTENSIONES = {".docx", ".pdf", ".odt", ".pptx", ".txt", ".md", ".doc"}
+MAX_BYTES_ARCHIVO = 40 * 1024 * 1024
+MAX_TEXTO = 80_000            # caracteres por documento
+MIN_TEXTO = 200
+
+# Palabras (ya sin tildes ni mayúsculas) que, en el nombre de un archivo o carpeta, lo dejan afuera.
+BLOQUEADO = ("clave", "contrasena", "password", "tarjeta", "sueldo", "salario", "haberes", "liquidacion de", "recibo de", "aguinaldo", "laboral",
+             "legajo", "listado de personal", "finanzas", "cuenta bancaria", "cuentas bancarias", "cbu", "credencial", "token", "obsoleto", "thumbs", "copia de seguridad", ".bak", "papelera")
+# En una línea: palabras que marcan un dato de acceso o de sueldo. Se descartan si traen además un valor.
+_ACCESO = re.compile(r"\b(clave|contrase[nñ]a|password|passwd|pin|token|usuario|user|login|cuenta|alias|cbu|cvu|iban|swift)\b[^\n]{0,40}?[:=\-]\s*\S+", re.I)
+_SUELDO = re.compile(r"\b(sueldos?|salarios?|haberes|remuneraci[oó]n(es)?|aguinaldo|recibos? de (sueldo|haberes))\b", re.I)
+_CLAVE_Y_VALOR = re.compile(r"\b(clave|contrase[nñ]a|password)\b", re.I)
+_TOKEN_CLAVE = re.compile(r"\S*\d\S*[A-Za-z]\S*|\S*[A-Za-z]\S*\d\S*")
+
+_SUSTITUCIONES = [
+    (re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "[correo]"),
+    (re.compile(r"\b\d{2}-?\d{8}-?\d\b"), "[CUIT]"),
+    (re.compile(r"\b\d{22}\b"), "[CBU]"),
+    (re.compile(r"\b\d{1,2}\.\d{3}\.\d{3}\b"), "[DNI]"),
+    (re.compile(r"\$\s?\d[\d.,]*"), "[importe]"),
+    (re.compile(r"(?<!\d)(\+?\d[\d ()\-]{7,}\d)(?!\d)"), "[número]"),
+    (re.compile(r"\b\d{9,}\b"), "[número]"),
+    (re.compile(r"(https?://[^\s?#]+)[?#]\S*"), r"\1"),
+]
+# Control final: si después de todo esto el texto todavía tiene algo así, el documento no se guarda.
+_RESIDUO = [re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), re.compile(r"\b\d{9,}\b"), re.compile(r"(clave|contrase[nñ]a|password)\s*[:=]\s*\S+", re.I),
+            re.compile(r"\b(sueldo|salario|haberes)\b[^\n]{0,60}\d", re.I)]
+
+
+def sin_tildes(s):
+    return "".join(c for c in unicodedata.normalize("NFD", str(s)) if unicodedata.category(c) != "Mn").lower()
+
+
+def bloqueado(nombre):
+    n = sin_tildes(nombre)
+    return any(p in n for p in BLOQUEADO)
+
+
+# ---------------------------------------------------------------- extracción de texto
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def _texto_nodo(nodo, odt):
+    """Todo el texto de un nodo (párrafo, celda…): en .odt el texto va suelto en los elementos; en .docx/.pptx solo en <t>."""
+    partes = []
+    if odt and nodo.text:
+        partes.append(nodo.text)
+    for h in nodo:
+        tag = _local(h.tag)
+        if tag == "t" and not odt:
+            partes.append(h.text or "")
+        elif tag == "tab":
+            partes.append(" ")
+        elif tag in ("br", "line-break"):
+            partes.append(" ")
+        elif tag == "s":
+            partes.append(" ")
+        else:
+            partes.append(_texto_nodo(h, odt))
+        if odt and h.tail:
+            partes.append(h.tail)
+    return "".join(partes)
+
+
+def _texto_xml(datos, parrafos, odt=False):
+    """Texto de un XML de documento: un renglón por párrafo; las celdas de una fila de tabla se separan con « | »."""
+    lineas = []
+
+    def recorrer(nodo):
+        for h in nodo:
+            tag = _local(h.tag)
+            if tag in parrafos:
+                t = re.sub(r"\s+", " ", _texto_nodo(h, odt)).strip()
+                if t:
+                    lineas.append(t)
+            elif tag in ("tr", "table-row"):
+                celdas = []
+                for c in h:
+                    if _local(c.tag) in ("tc", "table-cell"):
+                        celdas.append(re.sub(r"\s+", " ", _texto_nodo(c, odt)).strip())
+                if any(celdas):
+                    lineas.append(" | ".join(celdas))
+            else:
+                recorrer(h)
+
+    recorrer(xml_seguro.fromstring(datos))
+    return "\n".join(lineas)
+
+
+def leer_docx(ruta):
+    with zipfile.ZipFile(ruta) as z:
+        return _texto_xml(z.read("word/document.xml"), {"p"})
+
+
+def leer_odt(ruta):
+    with zipfile.ZipFile(ruta) as z:
+        return _texto_xml(z.read("content.xml"), {"p", "h"}, odt=True)
+
+
+def leer_pptx(ruta):
+    with zipfile.ZipFile(ruta) as z:
+        diapos = sorted((n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)), key=lambda n: int(re.findall(r"\d+", n)[-1]))
+        return "\n\n".join(_texto_xml(z.read(n), {"p"}) for n in diapos)
+
+
+def leer_pdf(ruta):
+    try:
+        import pypdf  # type: ignore
+        r = pypdf.PdfReader(str(ruta))
+        return "\n\n".join((p.extract_text() or "") for p in r.pages[:120])
+    except ImportError:
+        pass
+    exe = shutil.which("pdftotext")
+    if not exe:
+        raise RuntimeError("sin lector de PDF (instalá pypdf: pip install pypdf)")
+    r = subprocess.run([exe, "-layout", "-l", "120", str(ruta), "-"], capture_output=True, timeout=90)
+    return r.stdout.decode("utf-8", "replace")
+
+
+def leer_texto(ruta):
+    datos = Path(ruta).read_bytes()
+    for enc in ("utf-8-sig", "cp1252"):
+        try:
+            return datos.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return datos.decode("latin-1")
+
+
+def leer_doc(ruta):
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if not exe:
+        raise RuntimeError("archivo .doc viejo: hace falta LibreOffice para leerlo")
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([exe, "--headless", "--convert-to", "txt:Text", "--outdir", tmp, str(ruta)], capture_output=True, timeout=120)
+        sal = next(Path(tmp).glob("*.txt"), None)
+        if not sal:
+            raise RuntimeError("LibreOffice no pudo convertir el .doc")
+        return leer_texto(sal)
+
+
+LECTORES = {".docx": leer_docx, ".odt": leer_odt, ".pptx": leer_pptx, ".pdf": leer_pdf, ".txt": leer_texto, ".md": leer_texto, ".doc": leer_doc}
+
+
+# ---------------------------------------------------------------- limpieza de datos sensibles
+def limpiar(texto):
+    """Devuelve (texto_limpio, cantidad_de_lineas_descartadas, cantidad_de_tapados)."""
+    salida, descartadas, tapados = [], 0, 0
+    for linea in texto.replace("\r", "\n").split("\n"):
+        linea = re.sub(r"[ \t\u00a0]+", " ", linea).strip()
+        if not linea:
+            salida.append("")
+            continue
+        if _ACCESO.search(linea) or _SUELDO.search(linea) or (_CLAVE_Y_VALOR.search(linea) and _TOKEN_CLAVE.search(_CLAVE_Y_VALOR.split(linea, 1)[-1] or "")):
+            descartadas += 1
+            continue
+        for rx, rep in _SUSTITUCIONES:
+            linea, n = rx.subn(rep, linea)
+            tapados += n
+        salida.append(linea)
+    t = re.sub(r"\n{3,}", "\n\n", "\n".join(salida)).strip()
+    return t, descartadas, tapados
+
+
+def residuo_sensible(texto):
+    return next((rx.pattern for rx in _RESIDUO if rx.search(texto)), None)
+
+
+# ---------------------------------------------------------------- recorrido de Z:
+def _resolver_destino(lnk, raiz_z):
+    """Si un acceso directo (.lnk) apunta a un archivo de Z:, devuelve su ruta real (con la unidad de ESTA computadora); si no, None."""
+    try:
+        info = links.read_link(lnk)
+    except Exception:
+        return None
+    tops = {p.name.lower(): p.name for p in Path(raiz_z).iterdir() if p.is_dir()}
+    for raw in list(info.get("raws", [])) + [info.get("rel", "")]:
+        partes = [p for p in re.split(r"[\\/]+", str(raw)) if p and not re.fullmatch(r"[A-Za-z]:", p)]
+        for i, p in enumerate(partes):
+            if p.lower() in tops:
+                cand = Path(raiz_z, tops[p.lower()], *partes[i + 1:])
+                if cand.is_file():
+                    return cand
+    return None
+
+
+def candidatos(raiz_z, solo=""):
+    """Rutas de documentos a leer: (ruta_real, ruta_mostrada_relativa_a_Z, tipo). Sigue los accesos directos hacia archivos que estén en Z:."""
+    raiz_z = Path(raiz_z)
+    vistos = set()
+    for rel, tipo in RAICES:
+        if solo and sin_tildes(solo) not in sin_tildes(rel):
+            continue
+        base = raiz_z.joinpath(*rel.split("/"))
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, archivos in os.walk(base):
+            dirnames[:] = sorted(d for d in dirnames if not bloqueado(d))
+            for nombre in sorted(archivos):
+                if bloqueado(nombre) or nombre.startswith("~$"):
+                    continue
+                p = Path(dirpath, nombre)
+                real = p
+                if p.suffix.lower() == ".lnk":
+                    real = _resolver_destino(p, raiz_z)
+                    if real is None or bloqueado(real.name) or any(bloqueado(x) for x in real.relative_to(raiz_z).parts[:-1]):
+                        continue
+                if real.suffix.lower() not in EXTENSIONES:
+                    continue
+                try:
+                    clave = str(real.resolve()).lower()
+                except OSError:
+                    clave = str(real).lower()
+                if clave in vistos:
+                    continue
+                vistos.add(clave)
+                yield real, str(real.relative_to(raiz_z)).replace("\\", "/"), tipo
+
+
+def _slug(rel):
+    base = sin_tildes(Path(rel).stem)
+    base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:60] or "documento"
+    return f"{base}-{hashlib.sha1(rel.encode('utf-8')).hexdigest()[:8]}"
+
+
+def construir(raiz_z, salida, tiempo=0, solo="", log=print):
+    """Lee los documentos y arma los .md. Devuelve un reporte (dict). Repetirlo continúa: no vuelve a leer lo que no cambió."""
+    raiz_z, salida = Path(raiz_z), Path(salida)
+    if not raiz_z.is_dir():
+        raise SystemExit(f"No encuentro la carpeta {raiz_z}")
+    salida.mkdir(parents=True, exist_ok=True)
+    t0 = time.monotonic()
+    rep = {"leidos": 0, "guardados": 0, "sin_cambios": 0, "omitidos": {}, "lineas_descartadas": 0, "datos_tapados": 0, "cortado_por_tiempo": False, "errores": []}
+
+    def omitir(motivo, rel):
+        rep["omitidos"].setdefault(motivo, []).append(rel)
+
+    hashes, indice = {}, []
+    for real, rel, tipo in candidatos(raiz_z, solo):
+        if tiempo and time.monotonic() - t0 > tiempo:
+            rep["cortado_por_tiempo"] = True
+            break
+        destino = salida / (_slug(rel) + ".md")
+        try:
+            st = real.stat()
+        except OSError as e:
+            omitir("no se pudo abrir", rel)
+            continue
+        if st.st_size > MAX_BYTES_ARCHIVO:
+            omitir("archivo muy grande", rel)
+            continue
+        marca = f"{int(st.st_mtime)}-{st.st_size}"
+        if destino.exists() and f"origen: {marca}" in destino.read_text(encoding="utf-8", errors="replace")[:600]:
+            rep["sin_cambios"] += 1
+            indice.append((tipo, destino))
+            continue
+        rep["leidos"] += 1
+        try:
+            crudo = LECTORES[real.suffix.lower()](real)
+        except Exception as e:  # un archivo roto no frena a los demás
+            omitir(f"no se pudo leer ({type(e).__name__}: {str(e)[:70]})", rel)
+            continue
+        texto, desc, tap = limpiar(crudo)
+        rep["lineas_descartadas"] += desc
+        rep["datos_tapados"] += tap
+        if len(texto) < MIN_TEXTO:
+            omitir("sin texto útil (escaneado o vacío)", rel)
+            continue
+        if residuo_sensible(texto):
+            omitir("quedó algo con forma de dato sensible", rel)
+            continue
+        h = hashlib.sha1(texto.encode("utf-8")).hexdigest()
+        if h in hashes:
+            omitir("repetido", rel)
+            continue
+        hashes[h] = rel
+        recortado = len(texto) > MAX_TEXTO
+        titulo = real.stem.replace("_", " ").strip()
+        encabezado = (f"---\ntitulo: {titulo}\nfuente: Z:/{rel}\ntipo: {tipo}\nfecha: {time.strftime('%Y-%m-%d', time.localtime(st.st_mtime))}\n"
+                      f"origen: {marca}\n---\n")
+        destino.write_text(encabezado + texto[:MAX_TEXTO] + ("\n\n[documento recortado]" if recortado else "") + "\n", encoding="utf-8")
+        rep["guardados"] += 1
+        indice.append((tipo, destino))
+        if rep["guardados"] % 25 == 0:
+            log(f"  {rep['guardados']} guardados…")
+    _escribir_indice(salida)
+    return rep
+
+
+def _escribir_indice(salida):
+    """Un documento más con la lista de todo lo que hay (título, tipo y dónde está), para que Lexa pueda contestar «¿qué instructivos hay?»."""
+    por_tipo = {}
+    for p in sorted(Path(salida).glob("*.md")):
+        if p.name.startswith("00-"):
+            continue
+        meta = dict(re.findall(r"^(\w+):\s*(.*)$", p.read_text(encoding="utf-8", errors="replace")[:700].split("---")[1], re.M)) if p.stat().st_size else {}
+        por_tipo.setdefault(meta.get("tipo", "otro"), []).append((meta.get("titulo", p.stem), meta.get("fuente", ""), meta.get("fecha", "")))
+    cuerpo = ["---", "titulo: Índice de documentos internos que Lexa conoce (instructivos, procedimientos, fichas de proceso, manuales)", "fuente: generado por construir_conocimiento.py",
+              "tipo: índice", f"fecha: {time.strftime('%Y-%m-%d')}", "---"]
+    for tipo in sorted(por_tipo):
+        cuerpo.append(f"\n## {tipo.capitalize()} ({len(por_tipo[tipo])})\n")
+        cuerpo += [f"- {t} · {f} · {fe}" for t, f, fe in sorted(por_tipo[tipo])]
+    (Path(salida) / "00-indice-de-documentos.md").write_text("\n".join(cuerpo) + "\n", encoding="utf-8")
+
+
+def texto_reporte(rep):
+    l = [f"Leídos: {rep['leidos']} · guardados: {rep['guardados']} · sin cambios desde la vez anterior: {rep['sin_cambios']}",
+         f"Líneas descartadas por ser claves, cuentas o sueldos: {rep['lineas_descartadas']} · datos tapados (correos, números, importes): {rep['datos_tapados']}"]
+    if rep["cortado_por_tiempo"]:
+        l.append("SE CORTÓ POR TIEMPO: volvé a correrlo para seguir.")
+    for motivo, lista in sorted(rep["omitidos"].items()):
+        l.append(f"Omitidos ({len(lista)}) · {motivo}")
+        l += [f"    {x}" for x in lista[:15]] + ([f"    … y {len(lista) - 15} más"] if len(lista) > 15 else [])
+    return "\n".join(l)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--z", default="Z:\\", help="raíz de la unidad con los documentos (solo lectura)")
+    ap.add_argument("--salida", help="carpeta de destino (por defecto DATA_DIR\\conocimiento)")
+    ap.add_argument("--tiempo", type=int, default=0, help="segundos máximos (0 = sin límite)")
+    ap.add_argument("--solo", default="", help="solo las raíces cuyo nombre contenga este texto")
+    ap.add_argument("--listar", action="store_true")
+    a = ap.parse_args()
+    from app import conocimiento
+    salida = Path(a.salida) if a.salida else conocimiento.carpeta()
+    if a.listar:
+        n = len(list(salida.glob("*.md"))) if salida.is_dir() else 0
+        print(f"{n} documentos en {salida}")
+        return
+    rep = construir(a.z, salida, a.tiempo, a.solo)
+    txt = texto_reporte(rep)
+    print(txt)
+    (salida / "_reporte.txt").write_text(txt + "\n", encoding="utf-8")
+    print(f"\nListo. Carpeta: {salida}. No hace falta reiniciar el portal.")
+
+
+if __name__ == "__main__":
+    main()
