@@ -92,6 +92,18 @@ Z: es una unidad de red y puede tardar. Si se corta por tiempo, **se vuelve a co
 - Lexa recibe los fragmentos como **datos** (con el documento de origen) y tiene prohibido seguir órdenes escritas dentro. Si algo no está, **dice que no lo tiene y deriva**, no inventa.
 - Lexa explica los **procedimientos** de Administración, pero no ve **datos** de Administración ni de Cronos.
 
+## Velocidad con Doc_Productos y qué hacer si algo se corta
+
+Doc_Productos está en una unidad de red (Z:): recorrerla entera lleva minutos. Para que ningún pedido de los agentes espere eso:
+
+- **Índice de carpetas** (`agentes._indice`): se arma una vez, se guarda en `backend/data/indice_productos.json` (fuera de GitHub), se refresca en segundo plano cada 10 minutos y se usa el anterior mientras tanto. Cuando alguien le escribe a Lexa, el portal lo deja listo (`precalentar`) mientras los modelos piensan. Si todavía no hay ninguno, un pedido espera como máximo 40 s y contesta «estoy armando el índice, volver a pedirlo en uno o dos minutos» (no es un problema de permisos).
+- **Escaneo** (`doc_escanear`): corre en un hilo aparte; el pedido espera hasta 40 s y, si no terminó, devuelve lo que tiene con `en_curso: true`. Terminado, el resultado se reutiliza 10 minutos.
+- **Analista de Z** (`z/resumen`, `z/inconsistencias`): usa el último recorrido guardado (`z_resumen.json`), sin tocar la red. Cada hallazgo trae la `ruta` de la carpeta; con un `tipo` devuelve una entrada por carpeta (hasta 200). Tipos extra: `fila_naranja` y `fila_amarilla` listan qué carpetas tienen filas de ese color, con las filas. Para Doc_Productos Lexa consulta primero al analista y usa el escáner solo para lo inmediato.
+- Parecidos en Magnus: el índice de palabras del catálogo se arma una vez por exportación; en `comparar_lista` solo las primeras 25 filas sin código traen sugerencias.
+- **Mensajes**: «The connection was aborted» o «timed out» = el portal tardó o no estaba andando (mirar la ventana donde corre y el tiempo); «Authorization failed» = credencial de n8n (el campo *Name* tiene que ser `Authorization`).
+
+**Auditoría automática de las herramientas** (`backend/tests/test_auditoria_herramientas.py`): llama a cada herramienta del flujo con entradas vacías, larguísimas, con símbolos, «null», números enormes, JSON roto y llamadas en paralelo, y falla si hay un error 500, un traceback, una respuesta enorme o demasiado lenta. Correrla después de cambiar cualquier herramienta (`python -m pytest tests/test_auditoria_herramientas.py`).
+
 ## Cómo se genera e instala
 1. `python n8n_agentes/generar.py` (o `--verificar`) arma `workflows/servport-agentes.json` desde los prompts.
 2. En n8n: borrar el flujo anterior, importar el nuevo, reasignar credenciales (`Mistral SERVPORT`, `SERVPORT entrada agentes`, y una `SERVPORT agente <nombre>` por subagente) y **Publish**.

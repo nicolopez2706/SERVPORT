@@ -76,3 +76,19 @@ def test_crear_propuesta_con_datos_raros(ag):
         t0 = time.time()
         st, r = dispatch("POST", "/api/agente/propuestas", {}, b, tok)
         _ok(st, r, time.time() - t0)
+
+
+def test_llamadas_en_paralelo_no_se_pisan(ag):
+    """n8n puede pedir varias herramientas a la vez (subagentes en paralelo): ninguna falla por la base de datos ocupada."""
+    import concurrent.futures as cf
+    u, _ = ag
+    A._ventanas.clear()
+    pedidos = []
+    for agente, ruta, q in [("corrector_ldm", "/api/agente/producto", {"codigo": "RIT4H2MA"}), ("corrector_ldm", "/api/agente/lista/comparar", {"codigo": "RIT4H2MA"}),
+                            ("codificador", "/api/agente/codigo/leer", {"codigo": "RIT4H2MA"}), ("guia", "/api/agente/ayuda", {"pregunta": "colores de la lista"}),
+                            ("guia", "/api/agente/resumen", {}), ("escaner_doc", "/api/agente/doc/escanear", {"familia": "RC"})] * 6:
+        pedidos.append((make_token(A.correo(agente)), ruta, q))
+    with cf.ThreadPoolExecutor(max_workers=12) as ex:
+        res = list(ex.map(lambda p: dispatch("GET", p[1], p[2], {}, p[0]), pedidos))
+    malos = [(st, r) for st, r in res if st != 200]
+    assert not malos, malos[:3]

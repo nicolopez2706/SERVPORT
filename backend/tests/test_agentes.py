@@ -314,3 +314,17 @@ def test_un_indice_viejo_se_usa_al_instante_y_se_refresca_aparte(ag, monkeypatch
             break
         time.sleep(0.1)
     assert llamadas and time.time() - A._cache["t"] < 60
+
+
+def test_precalentar_arma_el_indice_sin_hacer_esperar(ag):
+    u, docs = ag
+    _borrar_indice()
+    A._indice_archivo().unlink(missing_ok=True)
+    t0 = time.monotonic()
+    A.precalentar()                                                           # vuelve enseguida: el armado sigue en segundo plano
+    assert time.monotonic() - t0 < 2
+    for _ in range(100):
+        if A._cache["idx"] is not None:
+            break
+        time.sleep(0.1)
+    assert A._cache["idx"] and A._indice_archivo().exists()

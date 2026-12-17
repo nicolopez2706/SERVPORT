@@ -161,6 +161,26 @@ def _armar_indice_en_segundo_plano(root):
     threading.Thread(target=_construir_indice, args=(root,), daemon=True, name="indice-productos").start()
 
 
+def precalentar():
+    """Deja listo el índice de Doc_Productos sin hacer esperar a nadie: se llama cuando una persona le escribe a Lexa, así el índice se arma
+    (o se lee de disco) mientras los modelos piensan, y cuando un agente lo necesita ya está."""
+    try:
+        if not settings.docs_root.exists():
+            return
+        root = settings.docs_root
+        if _cache["idx"] is None or _cache["root"] != str(root):
+            idx, t = _cargar_indice(root)
+            if idx:
+                _cache.update(idx=idx, t=t, root=str(root))
+            else:
+                _armar_indice_en_segundo_plano(root)
+                return
+        if time.time() - _cache["t"] > INDICE_VIGENCIA_SEG:
+            _armar_indice_en_segundo_plano(root)
+    except Exception:
+        pass
+
+
 def _indice(esperar=False):
     """{código: [(familia, carpeta, ruta)]} de Doc_Productos. Armarlo recorre la red entera (minutos): se guarda en memoria y en disco, se
     refresca en segundo plano y nunca se hace esperar a un pedido más de INDICE_ESPERA_SEG (salvo esperar=True, para trabajos en segundo plano)."""
@@ -793,6 +813,7 @@ def consultar(u, body):
     mensaje = str(body.get("message") or "").strip()
     if not mensaje or len(mensaje) > 2000:
         raise ValueError("Escribí tu consulta (hasta 2000 caracteres).")
+    precalentar()
     ahora = time.monotonic()
     with _LOCK:
         v = [t for t in _consultas.get(u["email"], []) if ahora - t < 60]

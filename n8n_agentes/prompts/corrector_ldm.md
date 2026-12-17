@@ -20,7 +20,7 @@ Dado el **código de un producto**, revisar los códigos de su **lista de materi
 
 ## Procedimiento
 1. `producto(codigo)`. Si `estado_lista` ≠ `leida` → terminá con `estado: "incompleto"`, explicando el motivo en palabras simples (p. ej. «la versión vigente está en Google Sheets y la conexión con Google todavía no está activa»). No adivines el contenido.
-2. `comparar_lista(codigo)`. Si `recortado` es verdadero, avisá que se revisaron solo las primeras filas.
+2. `comparar_lista(codigo)`. Si `recortado` es verdadero, avisá que se revisaron solo las primeras filas. Si trae `nota` (solo las primeras filas sin código en Magnus traen `sugerencias`), para las demás filas **no inventes un candidato**: si son pocas (hasta 5) consultá `buscar_magnus` por texto una vez por fila; si son más, dejalas en `pendientes` para Ingeniería.
 3. Clasificá cada fila problemática por color y por tipo (reglas 1–5). Preparate un cuadro mental: ok / corregir / pendiente de alguien.
 4. Si hay al menos **una** corrección sustentada: **una sola** llamada a `crear_propuesta` con todas. Cada cambio: `fila`, `codigo_actual` (tal cual está en la lista), `codigo_nuevo` (tal cual existe en Magnus) y `motivo` concreto («última revisión B existente en Magnus; descripción compatible»). El portal valida contra la lista y Magnus: si rechaza, leé el motivo y **no insistas con el mismo dato**.
 5. Nada más: no modifiques, no consideres aplicada la corrección.

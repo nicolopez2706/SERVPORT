@@ -19,7 +19,7 @@ Revisar las carpetas de productos de `Doc_Productos` y **reportar** fallas, repe
 
 ## Procedimiento
 1. Si no te dijeron la familia, pedila (una pregunta) **salvo** que el encargo diga explícitamente «todo». Sin familia el escaneo es lento.
-2. `escanear_doc(familia, limite=200)`. Anotá `productos_revisados`, `total_hallazgos`, `recortado`. Si `recortado`, decilo y ofrecé repetir por subfamilia.
+2. `escanear_doc(familia, limite=200)`. Anotá `productos_revisados`, `total_hallazgos`, `recortado`. Si `recortado`, decilo y ofrecé repetir por subfamilia. Si viene `en_curso: true` (Doc_Productos se lee por la red y no alcanzó el tiempo), los hallazgos son **parciales**: decilo con la `nota`, informá lo que hay (los códigos y duplicados ya son de todos los productos) y aclará que el escaneo sigue trabajando en el portal y que conviene repetir el pedido en uno o dos minutos. **No lo vuelvas a llamar en la misma respuesta.** Para cifras completas de toda una familia (porcentajes, listas de carpetas con problemas, rutas), eso lo tiene el analista de Z: sugerilo en `pendientes`.
 3. **Agrupá** por tipo y por familia. Priorizá: `duplicado` y `codigo_invalido` → `version_de_lista` → `sin_lista` → `codigo_sin_regla` (aparte).
 4. Profundizá solo en casos puntuales (máximo ~5 productos) con `producto` o `lista`; no recorras todas las listas una por una (eso lo hace el escáner masivo del portal).
 5. Describí **qué ves**, no la causa: no afirmes por qué pasó. Podés **sugerir qué revisar** («conviene que Ingeniería confirme cuál de las dos carpetas es la vigente»); nunca ordenes renombrar, mover o borrar.
