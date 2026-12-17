@@ -9,12 +9,13 @@ carpetas lleva minutos (es una unidad de red), así que:
 Nada de acá modifica una carpeta o un archivo de Z: ni de S:. No depende de FastAPI: se prueba solo (tests/test_zstats.py)."""
 import json
 import os
+import queue
 import threading
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import codificacion, ldm
+from . import codificacion, ldm, progreso
 from .config import settings
 from .permissions import require
 
@@ -75,34 +76,138 @@ def _registro(fam, nom, carpeta):
         av = []
     cod = ldm._codigo_de_carpeta(nom)
     chk = codificacion.leer(cod)
-    arch = str(f.get("archivo") or "")
-    arch = "Google Sheets" if arch.startswith("google:") else Path(arch).name if arch else ""
-    return {"fam": fam, "prod": nom, "ruta": str(carpeta), "est": f["estado"], "pase": f.get("pase", ""), "filas": f["filas"], "b": f["blanco"], "a": f["amarillo"],
+    arch_ruta = str(f.get("archivo") or "")
+    es_google = arch_ruta.startswith("google:")
+    arch = "Google Sheets" if es_google else Path(arch_ruta).name if arch_ruta else ""
+    return {"fam": fam, "prod": nom, "est": f["estado"], "pase": f.get("pase", ""), "filas": f["filas"], "b": f["blanco"], "a": f["amarillo"],
             "n": f["naranja"], "o": f["otro"], "det": str(f.get("detalle", ""))[:160], "otras": f.get("otras_listas", 0), "av": [str(x)[:200] for x in av[:4]],
             "arch": arch[:160], "hoja": str(f.get("hoja") or "")[:60],
+            "obs": [str(x)[:300] for x in (f.get("obsoletas") or [])[:12]],                   # carpetas obsoletas salteadas dentro del producto
+            "carp": str(carpeta)[:400], "ruta": "" if es_google else arch_ruta[:400],        # rutas completas: para pegarlas en el Explorador y abrir rápido
             "lin": [[x["fila"], x["color"][0], x["codigo"], x["detalle"], x["cantidad"], x["texto"]] for x in f.get("lineas", [])],      # n = naranja, a = amarillo
             "cod": cod, "clave": ldm._clave(cod), "cod_ok": bool(chk["valido"]), "cod_fam": chk["familia"] or "", "cod_err": "; ".join(chk["errores"][:2])[:160]}
+
+
+def _timeout_item():
+    """Segundos máximos por carpeta antes de darla por colgada (env Z_TIMEOUT_ITEM, por defecto 120)."""
+    try:
+        return max(5.0, float(os.environ.get("Z_TIMEOUT_ITEM", "120")))
+    except ValueError:
+        return 120.0
+
+
+def _colgada(x, seg):
+    fam, nom, _carpeta = x
+    return {"fam": fam, "prod": nom, "carp": str(_carpeta)[:400], "ruta": "", "est": "ilegible", "pase": "", "filas": 0, "b": 0, "a": 0, "n": 0, "o": 0, "det": f"tiempo agotado: la carpeta no respondió en {int(seg)} s", "otras": 0,
+            "av": [], "arch": "", "hoja": "", "lin": [], "cod": ldm._codigo_de_carpeta(nom), "clave": ldm._clave(ldm._codigo_de_carpeta(nom)), "cod_ok": False, "cod_fam": "", "cod_err": ""}
+
+
+def _leer_todo(prods, hilos, al_avanzar, parar, tmax):
+    """Lee todas las carpetas con `hilos` hilos y devuelve (resultados en orden, cortado_por).
+
+    A diferencia de ex.map, el avance cuenta las carpetas TERMINADAS (no las que van en orden), y una carpeta que no responde en
+    `_timeout_item()` segundos se da por ilegible («tiempo agotado») y se pone otro hilo en su lugar, para que una lectura colgada
+    de la unidad de red no frene el recorrido entero. Los hilos son daemon: un hilo colgado no impide cerrar el portal."""
+    n = len(prods)
+    cola = queue.Queue()
+    for i, x in enumerate(prods):
+        cola.put(i)
+    res, corriendo, lock = [None] * n, {}, threading.Lock()
+    alto = threading.Event()
+    seg = _timeout_item()
+
+    def trabajador():
+        while not alto.is_set():
+            try:
+                i = cola.get_nowait()
+            except queue.Empty:
+                return
+            with lock:
+                corriendo[i] = time.time()
+            r = None
+            try:
+                r = _registro(*prods[i])
+            except BaseException as e:                       # no debería pasar (_registro ya atrapa), pero un hilo nunca muere en silencio
+                r = _colgada(prods[i], 0) | {"det": f"error inesperado: {type(e).__name__}"}
+            with lock:
+                if i in corriendo:                           # si ya se dio por colgada, el resultado tardío se descarta
+                    del corriendo[i]
+                    res[i] = r
+
+    def nuevo():
+        threading.Thread(target=trabajador, daemon=True, name="zstats-lector").start()
+
+    for _ in range(max(1, hilos)):
+        nuevo()
+    hechos_antes, cortado = 0, ""
+    while True:
+        time.sleep(0.5)
+        ahora = time.time()
+        with lock:
+            for i, t in list(corriendo.items()):
+                if ahora - t > seg:                           # colgada: se abandona y se reemplaza el hilo
+                    del corriendo[i]
+                    res[i] = _colgada(prods[i], seg)
+                    nuevo()
+            hechos = sum(1 for r in res if r is not None)
+            ult = next((r for r in reversed(res) if r is not None), None)
+        if hechos != hechos_antes:
+            hechos_antes = hechos
+            al_avanzar(hechos, ult)
+        if hechos >= n:
+            break
+        if parar():
+            cortado = "cancelado"
+            break
+        if ahora - tmax[0] > tmax[1]:
+            cortado = "tiempo"
+            break
+    alto.set()
+    return res, cortado
 
 
 def escanear_ahora(raiz=None, limite=0):
     """Recorre las carpetas y guarda el resultado (bloquea hasta terminar: lo llama el segundo plano o las pruebas)."""
     raiz = raiz or settings.docs_root
     t0 = time.time()
-    prods, _ = ldm._productos(raiz, "")
+    progreso.iniciar("zstats", "Recorrido de las listas de materiales", etapa="Buscando carpetas de producto en " + str(raiz), vista="listas-colores",
+                     cancelable=True, permiso="zstats_refrescar")
+    try:
+        prods, _ = ldm._productos(raiz, "", parar=lambda: progreso.cancelada("zstats"))
+    except progreso.Cancelada:
+        progreso.marcar_cancelado("zstats")
+        with _LOCK:
+            _est["en_curso"] = False
+        return _est["datos"]                                     # se conserva el recorrido anterior
+    except BaseException as e:
+        progreso.fallar("zstats", f"{type(e).__name__}: {e}")
+        raise
     if limite:
         prods = prods[:limite]
-    filas, incompleto = [], False
+    filas, incompleto, cancelado = [], False, False
     with _LOCK:
         _est["en_curso"], _est["progreso"], _est["error"] = True, (0, len(prods)), ""
+    progreso.avanzar("zstats", hecho=0, total=len(prods), etapa="Leyendo las listas de cada carpeta")
+    ldm.cache_reiniciar_contadores()
     try:
-        for i, (fam, nom, carpeta) in enumerate(prods, 1):
-            filas.append(_registro(fam, nom, carpeta))
-            if i % 10 == 0 or i == len(prods):
-                with _LOCK:
-                    _est["progreso"] = (i, len(prods))
-            if time.time() - t0 > MAX_SEGUNDOS:
-                incompleto = True
-                break
+        ult_cache = [0]
+
+        def al_avanzar(hechos, ult):
+            progreso.avanzar("zstats", hecho=hechos, etapa=f"Leyendo {ult['fam'].split('/')[-1]}" if ult else "Leyendo las listas de cada carpeta")
+            with _LOCK:
+                _est["progreso"] = (hechos, len(prods))
+            if hechos - ult_cache[0] >= 50:
+                ult_cache[0] = hechos
+                ldm.cache_guardar()                             # si el recorrido se corta o falla, lo leído hasta acá no se pierde
+        try:
+            res, cortado = _leer_todo(prods, ldm._hilos(), al_avanzar, lambda: progreso.cancelada("zstats"), (t0, MAX_SEGUNDOS))
+        finally:
+            ldm.cache_guardar()
+        cancelado, incompleto = cortado == "cancelado", cortado == "tiempo"
+        filas = [r for r in res if r is not None]
+        if cancelado:                                           # no se pisa el último recorrido bueno con uno a medias
+            progreso.marcar_cancelado("zstats")
+            return _est["datos"]
         datos = {"version": 2, "raiz": str(raiz), "actualizado": time.strftime("%Y-%m-%dT%H:%M:%S"), "segundos": round(time.time() - t0, 1),
                  "incompleto": incompleto, "total_carpetas": len(prods), "productos": filas}
         tmp = _ruta().with_suffix(".tmp")
@@ -111,10 +216,15 @@ def escanear_ahora(raiz=None, limite=0):
         tmp.replace(_ruta())
         with _LOCK:
             _est["datos"], _est["cargado"] = datos, True
+        ldm.cache_guardar()
+        cc = ldm.cache_contadores()
+        leidas = sum(1 for r in filas if r["est"] == "leida")
+        progreso.terminar("zstats", f"{leidas} de {len(filas)} carpetas con lista leída" + (f" · {cc['reusadas']} listas sin cambios reusadas, {cc['leidas']} leídas de nuevo" if cc["reusadas"] else "") + (" (recorrido cortado por tiempo)" if incompleto else ""))
         return datos
     except Exception as e:
         with _LOCK:
             _est["error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        progreso.fallar("zstats", _est["error"])
         raise
     finally:
         with _LOCK:
@@ -185,6 +295,35 @@ def filas_con_lineas(u, familia=""):
     return filas, meta
 
 
+MOTIVO = {"sin_lista": "Sin lista de materiales", "acceso_roto": "Acceso directo roto", "ilegible": "No se pudo leer",
+          "solo_google_sheets": "Lista solo en Google Sheets", "sin_filas": "Lista sin filas"}
+
+
+def lista_omitidos(filas):
+    """[{categoria, familia, producto, motivo, ruta}]: todo lo que el recorrido NO leyó o salteó, con la ruta completa para revisarlo a mano.
+    Dos clases: carpetas de producto sin lista leída (y por qué) y carpetas OBSOLETAS salteadas dentro de cada producto."""
+    out = []
+    for r in filas:
+        if r["est"] != "leida":
+            out.append({"categoria": MOTIVO.get(r["est"], r["est"]), "familia": r["fam"], "producto": r["prod"], "motivo": r.get("det", ""),
+                        "ruta": r.get("ruta") or r.get("carp", "")})
+        for o in r.get("obs", []):
+            out.append({"categoria": "Carpeta obsoleta salteada", "familia": r["fam"], "producto": r["prod"],
+                        "motivo": "Está dentro de una carpeta OBSOLETA/«codificacion OBSOLETA»: por regla no se leen sus listas", "ruta": o})
+    return out
+
+
+def omitidos(u, familia=""):
+    """Lo omitido en el último recorrido, para mostrarlo en la pantalla y en el Excel."""
+    filas, meta = _base(u, familia)
+    if filas is None:
+        return meta
+    lst = lista_omitidos(filas)
+    cuenta = Counter(x["categoria"] for x in lst)
+    return meta | {"total": len(lst), "por_categoria": dict(cuenta), "items": lst,
+                   "sin_ruta_completa": any(r["est"] != "leida" and not (r.get("carp") or r.get("ruta")) for r in filas)}
+
+
 def familias():
     """Familias de las carpetas del último recorrido (más largas primero), para reconocer «la familia RC» en una pregunta."""
     _cargar()
@@ -238,6 +377,16 @@ def resumen(u, familia=""):
                                    "Una carpeta cuenta como «con naranja» si tiene al menos una fila naranja en la última revisión de su lista."}
 
 
+def _carpeta_de(r, rutas=None):
+    """Ruta de la CARPETA del producto (para pegarla en el Explorador). «carp» es la carpeta; «ruta» es el archivo de la lista, salvo en
+    recorridos guardados antes, donde «ruta» era la carpeta. `rutas` {(familia, producto): ruta} completa los recorridos más viejos."""
+    c = r.get("carp")
+    if not c:
+        v = str(r.get("ruta") or "")
+        c = "" if v.lower().endswith((".xlsx", ".xlsm", ".xls", ".ods", ".csv")) else v
+    return c or (rutas or {}).get((r["fam"], r["prod"]), "")
+
+
 def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
     """Hallazgos del último recorrido. Con `tipo` se devuelve UNA entrada por carpeta (con su ruta y todos sus detalles) y hasta 200; sin
     `tipo`, hasta 40 hallazgos sueltos. `rutas` {(familia, producto): ruta} completa las rutas de recorridos guardados antes de que se anotaran."""
@@ -250,7 +399,7 @@ def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
         if r["clave"]:
             por_clave[r["clave"]].append(r)
     for r in filas:
-        base = {"familia": r["fam"], "producto": r["prod"], "ruta": r.get("ruta") or (rutas or {}).get((r["fam"], r["prod"]), "")}
+        base = {"familia": r["fam"], "producto": r["prod"], "ruta": _carpeta_de(r, rutas)}
         if r["est"] == "sin_lista":
             hall.append(base | {"tipo": "sin_lista", "detalle": r["det"]})
         elif r["est"] == "acceso_roto":
@@ -269,7 +418,7 @@ def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
             hall.append(base | {"tipo": "varias_listas", "detalle": f"{r['otras'] + 1} listas vigentes en la carpeta"})
     for lst in por_clave.values():
         if len(lst) > 1:
-            hall.append({"familia": lst[0]["fam"], "producto": lst[0]["prod"], "ruta": lst[0].get("ruta") or (rutas or {}).get((lst[0]["fam"], lst[0]["prod"]), ""), "tipo": "duplicado",
+            hall.append({"familia": lst[0]["fam"], "producto": lst[0]["prod"], "ruta": _carpeta_de(lst[0], rutas), "tipo": "duplicado",
                          "detalle": "mismo código en: " + "; ".join(f"{x['fam']}/{x['prod']}" for x in lst[:4])})
     conteo = Counter(h["tipo"] for h in hall)
     if tipo in TIPOS_DE_FILAS:                               # las filas de color no se mezclan con las inconsistencias: solo si se piden
@@ -280,7 +429,7 @@ def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
             cant = r.get(letra, 0) or len(mias)
             if cant:
                 det = [f"fila {x[0]}: {str(x[2] or 'sin código')[:30]} — {str(x[3])[:70]}" for x in mias[:6]]
-                hall.append({"familia": r["fam"], "producto": r["prod"], "ruta": r.get("ruta") or (rutas or {}).get((r["fam"], r["prod"]), ""), "tipo": tipo,
+                hall.append({"familia": r["fam"], "producto": r["prod"], "ruta": _carpeta_de(r, rutas), "tipo": tipo,
                              "detalle": f"{cant} fila(s) {nombre}(s) de {r['filas']}" + (" (se muestran hasta 6)" if cant > 6 else "") + (": " + "; ".join(det) if det else "")})
         conteo[tipo] = len(hall)
     if tipo:

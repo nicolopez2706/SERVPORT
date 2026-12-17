@@ -1,12 +1,17 @@
 """Lectura de listas de materiales (LDM) por producto, SOLO LECTURA. Lo usan el escaner (escanear_listas_materiales.py) y el pase
 de verde a azul. Nunca modifica, mueve ni borra nada en las carpetas de documentos."""
+import copy
+import json
 import os
 import re
 import shutil
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import bom_colores, engine, google_drive, links as linkmod
+from . import bom_colores, engine, google_drive, links as linkmod, progreso
+from .config import settings
 
 MARCAS_PRODUCTO = ("productos_catalogo", "productos_especiales")
 LINKS_EXT = (".lnk", ".url", ".gsheet", ".gdoc")
@@ -30,11 +35,14 @@ def decision(r):
 
 # ------------------------------------------------------------------ recorrido
 def _es_obsoleto(nombre):
-    return nombre.lower() == "obsoleto" or nombre.lower().startswith("obsoleto")
+    """Carpeta que NO se escanea: «OBSOLETO», «Obsoletos», «<código viejo> - codificacion OBSOLETA»… (cualquier nombre que contenga «obsolet»).
+    Ahí puede haber filas amarillas/naranjas que ya no importan: son listas y códigos viejos."""
+    return "obsolet" in nombre.lower()
 
 
-def _recorrer(carpeta):
-    """Archivos de un producto (carpeta y subcarpetas) sin entrar a OBSOLETO. Devuelve [(Path, en_carpeta_de_lista)]."""
+def _recorrer(carpeta, omitidas=None):
+    """Archivos de un producto (carpeta y subcarpetas) sin entrar a OBSOLETO. Devuelve [(Path, en_carpeta_de_lista)].
+    «omitidas»: lista opcional donde se anotan las carpetas obsoletas que se salteó (para mostrarlas y poder revisarlas a mano)."""
     out, pila = [], [(Path(carpeta), False)]
     while pila:
         d, en_lista = pila.pop()
@@ -49,7 +57,11 @@ def _recorrer(carpeta):
             except OSError:
                 es_dir = False
             if es_dir:
-                if _es_obsoleto(e.name) or e.name.lower() in (".git", "_registros", "$recycle.bin"):
+                if _es_obsoleto(e.name):
+                    if omitidas is not None:
+                        omitidas.append(str(d / e.name))
+                    continue
+                if e.name.lower() in (".git", "_registros", "$recycle.bin"):
                     continue
                 pila.append((d / e.name, en_lista or bool(CARPETA_LISTA.search(e.name))))
             elif not e.name.startswith(("~$", ".~lock", ".tmp_")):
@@ -74,36 +86,55 @@ def _hijos_dir(p):
         return []
 
 
-def _productos(raiz, filtro_familia=""):
+def _hilos():
+    """Z_HILOS = cuántas carpetas/archivos se consultan a la vez en Z: (por defecto 8; 1 = de a uno, como antes). Z: es una unidad de red: el
+    tiempo se va esperando la respuesta, no calculando, así que preguntar varias cosas a la vez acelera mucho."""
+    try:
+        return max(1, min(32, int(os.getenv("Z_HILOS", "8"))))
+    except ValueError:
+        return 8
+
+
+def _productos(raiz, filtro_familia="", parar=None):
     """[(familia, nombre_producto, carpeta)], con_marca. Producto = carpeta dentro de Productos_Catalogo / Productos_Especiales, que
     puede estar a cualquier profundidad (SISTEMAS_CC\\RC\\RIT\\Productos_Catalogo\\<producto>). La familia es la ruta hasta ahí
-    («SISTEMAS_CC/RC/RIT»). Si la raiz no tiene ese esquema, se usa familia/producto (dos niveles)."""
+    («SISTEMAS_CC/RC/RIT»). Si la raiz no tiene ese esquema, se usa familia/producto (dos niveles).
+    Recorre por niveles y consulta varias carpetas a la vez (ver _hilos); el resultado sale en el mismo orden de siempre (por ruta).
+    «parar»: función opcional; si devuelve True entre un nivel y otro, se corta con progreso.Cancelada."""
     raiz = Path(raiz)
     if not raiz.is_dir():
         raise SystemExit(f"No se puede leer {raiz}")
     res = []
-
-    def visitar(d, nivel, ruta):
-        for h in _hijos_dir(d):
-            if h.name.lower() in SALTEAR_CARPETAS:
+    with ThreadPoolExecutor(max_workers=_hilos()) as ex:
+        nivel_actual = [(raiz, [])]                                 # (carpeta, ruta de familia hasta ella)
+        for nivel in range(1, MAX_NIVEL + 1):
+            if not nivel_actual:
+                break
+            if parar and parar():
+                raise progreso.Cancelada()
+            listados = list(ex.map(_hijos_dir, [d for d, _ in nivel_actual]))
+            siguiente, marcas = [], []
+            for (d, ruta), hijos in zip(nivel_actual, listados):
+                for h in hijos:
+                    if h.name.lower() in SALTEAR_CARPETAS:
+                        continue
+                    if h.name.lower() in MARCAS_PRODUCTO:
+                        fam = "/".join(ruta) or d.name
+                        if not filtro_familia or filtro_familia.lower() in fam.lower():
+                            marcas.append((fam, h))
+                    elif nivel < MAX_NIVEL:
+                        siguiente.append((h, ruta + [h.name]))
+            for (fam, _), prods in zip(marcas, ex.map(_hijos_dir, [h for _, h in marcas])):
+                res.extend((fam, prod.name, prod) for prod in prods if _es_producto(prod.name))
+            nivel_actual = siguiente
+        res.sort(key=lambda x: tuple(c.lower() for c in x[2].relative_to(raiz).parts))      # el orden de siempre (carpeta por carpeta)
+        if res:
+            return res, True
+        for fam in _hijos_dir(raiz):                                # sin carpetas de catálogo: familia/producto
+            if filtro_familia and filtro_familia.lower() not in fam.name.lower():
                 continue
-            if h.name.lower() in MARCAS_PRODUCTO:
-                fam = "/".join(ruta) or d.name
-                if filtro_familia and filtro_familia.lower() not in fam.lower():
-                    continue
-                for prod in _hijos_dir(h):
-                    if _es_producto(prod.name):
-                        res.append((fam, prod.name, prod))
-            elif nivel < MAX_NIVEL:
-                visitar(h, nivel + 1, ruta + [h.name])
-    visitar(raiz, 1, [])
-    if res:
-        return res, True
-    for fam in _hijos_dir(raiz):                                    # sin carpetas de catálogo: familia/producto
-        if filtro_familia and filtro_familia.lower() not in fam.name.lower():
-            continue
-        for prod in _hijos_dir(fam):
-            res.append((fam.name, prod.name, prod))
+            for prod in _hijos_dir(fam):
+                res.append((fam.name, prod.name, prod))
     return res, False
 
 
@@ -121,6 +152,8 @@ def _candidatas(archivos):
             continue
         info = engine.file_info(n)
         es_ldm = n.upper().startswith("LDM") or (info and info["kind"] == "L") or en_lista
+        if not es_ldm and ext in LINKS_EXT and CARPETA_LISTA.search(n):      # «02. Lista de Materiales.lnk»: es un acceso a la lista (si está roto se informa como roto, no como «sin lista»)
+            es_ldm = True
         if not es_ldm:
             continue
         if ext in engine.EXTS:
@@ -136,7 +169,63 @@ def _candidatas(archivos):
     return [p for _, _, p in planillas], accesos
 
 
-def _leer_con_copia(path):
+# ------------------------------------------------------------------ memoria de listas ya leídas
+# Leer los colores de una lista es lo más lento del recorrido. Si el archivo no cambió (misma fecha y tamaño), se reusa lo que se leyó la vez
+# anterior: el segundo recorrido solo vuelve a abrir las listas que alguien modificó. Se guarda en DATA_DIR/z_cache_listas.json.
+# Z_CACHE=0 la apaga. Solo guarda números de colores y filas amarillas/naranjas (lo mismo que ya guarda z_resumen.json).
+CACHE_VERSION = 1
+_CL = threading.Lock()
+_C = {"ruta": None, "listas": {}, "sucio": False, "reusadas": 0, "leidas": 0}
+
+
+def _cache_activa():
+    return os.getenv("Z_CACHE", "1").strip() != "0"
+
+
+def _cache_listas():
+    ruta = settings.data_dir / "z_cache_listas.json"
+    with _CL:
+        if _C["ruta"] != str(ruta):
+            _C.update(ruta=str(ruta), listas={}, sucio=False)
+            try:
+                d = json.loads(ruta.read_text(encoding="utf-8"))
+                if d.get("version") == CACHE_VERSION:
+                    _C["listas"] = d.get("listas", {})
+            except Exception:
+                pass
+        return _C["listas"]
+
+
+def cache_reiniciar_contadores():
+    with _CL:
+        _C["reusadas"] = _C["leidas"] = 0
+
+
+def cache_contadores():
+    with _CL:
+        return {"reusadas": _C["reusadas"], "leidas": _C["leidas"]}
+
+
+def cache_guardar():
+    """Escribe la memoria en disco (si cambió). Un fallo acá nunca frena el recorrido."""
+    if not _cache_activa():
+        return
+    with _CL:
+        if not _C["sucio"] or not _C["ruta"]:
+            return
+        datos = {"version": CACHE_VERSION, "listas": dict(_C["listas"])}
+        ruta = Path(_C["ruta"])
+        _C["sucio"] = False
+    try:
+        tmp = ruta.with_suffix(".tmp")
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(ruta)
+    except OSError:
+        pass
+
+
+def _analizar_directo(path):
     """Si el archivo esta tomado por otro programa, se lee una copia temporal (el original no se toca)."""
     try:
         return bom_colores.analizar(path)
@@ -147,6 +236,30 @@ def _leer_con_copia(path):
             return bom_colores.analizar(tmp)
         finally:
             shutil.rmtree(tmp.parent, ignore_errors=True)
+
+
+def _leer_con_copia(path):
+    """Colores de la lista. Reusa la lectura anterior si el archivo no cambió (misma fecha de modificación y tamaño)."""
+    if not _cache_activa():
+        return _analizar_directo(path)
+    path = Path(path)
+    listas = _cache_listas()
+    try:
+        st = path.stat()
+        marca = [st.st_mtime_ns, st.st_size]
+    except OSError:
+        return _analizar_directo(path)
+    hit = listas.get(str(path))
+    if hit and hit.get("m") == marca:
+        with _CL:
+            _C["reusadas"] += 1
+        return copy.deepcopy(hit["r"])
+    r = _analizar_directo(path)
+    with _CL:
+        _C["leidas"] += 1
+        listas[str(path)] = {"m": marca, "r": r}
+        _C["sucio"] = True
+    return r
 
 
 def _resolver_acceso(p):
@@ -181,8 +294,10 @@ def _resolver_acceso(p):
 def escanear_producto(fam, nombre, carpeta):
     fila = {"familia": fam, "producto": nombre, "carpeta": str(carpeta), "estado": "", "archivo": "", "via_acceso": "", "hoja": "",
             "filas": 0, "blanco": 0, "amarillo": 0, "naranja": 0, "otro": 0, "pct_blanco": "", "pct_amarillo": "", "pct_naranja": "",
-            "pase": "", "detalle": "", "otras_listas": 0, "colores": {}, "muestra": {}, "lineas": []}
-    archivos = _recorrer(carpeta)
+            "pase": "", "detalle": "", "otras_listas": 0, "colores": {}, "muestra": {}, "lineas": [], "obsoletas": []}
+    obsoletas = []
+    archivos = _recorrer(carpeta, obsoletas)
+    fila["obsoletas"] = obsoletas
     planillas, accesos = _candidatas(archivos)
     fila["otras_listas"] = max(0, len(planillas) - 1)
     cands, google, roto = [], [], ""            # cands: (clave de versión, local?, ruta, vía)

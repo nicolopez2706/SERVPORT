@@ -274,6 +274,7 @@ _SNAP = {}           # raiz -> (momento, datos, omitidos, descubrimiento): resul
 _FAILED = {}         # ruta -> (firma, motivo): planillas que no se pudieron abrir; no se reintentan hasta que cambien
 _DISC = {}           # raiz -> (momento, descubrimiento): ultimo recorrido completo, para los avisos del sistema
 _GEN = [0]           # aumenta con cada cambio de archivos: un recorrido que empezo antes de un cambio no se guarda
+_REFRESCANDO = [False]   # True mientras la actualizacion en segundo plano recorre Z: (las consultas usan el ultimo recorrido sin esperar)
 _IDX_LOCK = threading.RLock()
 _SNAP_LOCK = threading.RLock()
 
@@ -371,13 +372,14 @@ def _read_xlsx_cells(path):
     return out
 
 
-def index_files(paths, sigs=None):
-    """sigs: {clave de ruta: firma} que ya trajo el recorrido de carpetas (evita volver a preguntarle al servidor)."""
+def index_files(paths, sigs=None, avance=None):
+    """sigs: {clave de ruta: firma} que ya trajo el recorrido de carpetas (evita volver a preguntarle al servidor).
+    avance(hecho, total): se llama cada tanto mientras se leen las planillas (para la barra de progreso)."""
     with _IDX_LOCK:
-        return _index_files(paths, sigs)
+        return _index_files(paths, sigs, avance)
 
 
-def _index_files(paths, sigs=None):
+def _index_files(paths, sigs=None, avance=None):
     """Devuelve {ruta: celdas}. Lee solo lo que cambio desde la ultima vez. Los .xls pendientes
     se convierten todos juntos con una sola llamada a LibreOffice.
     Una planilla que no se pudo abrir no se vuelve a intentar mientras no cambie (misma firma): antes se reintentaba
@@ -385,7 +387,9 @@ def _index_files(paths, sigs=None):
     global _DIRTY
     _load_cache()
     res, errors, pend_xls, firmas = {}, {}, [], {}
-    for p in paths:
+    for i, p in enumerate(paths):
+        if avance and i % 20 == 0:
+            avance(i, len(paths))
         sg = sigs.get(_nk(p)) if sigs else None
         if sg is None:
             sg = _sig(p)
@@ -408,6 +412,8 @@ def _index_files(paths, sigs=None):
         except Exception as e:
             errors[p] = f"no se pudo abrir ({type(e).__name__})"
             _FAILED[str(p)] = (sg, errors[p])
+    if avance:
+        avance(len(paths), len(paths), len(pend_xls))
     if pend_xls:
         tmp = Path(tempfile.mkdtemp(prefix="xlsidx_"))
         try:
@@ -603,62 +609,108 @@ def _is_symlink(entry):
         return False
 
 
+def _hilos_recorrido():
+    """WALK_HILOS = carpetas de Z: que se piden a la vez al recorrer el árbol (por defecto 8; 1 = de a una, como antes). Z: es una unidad de red:
+    con 20 mil carpetas, preguntar de a una tardaba minutos."""
+    try:
+        return max(1, min(32, int(os.getenv("WALK_HILOS", "8"))))
+    except ValueError:
+        return 8
+
+
+def _listar_dir(dp):
+    """Entradas de una carpeta ordenadas por nombre; None si no se pudo leer (sin permiso, desapareció)."""
+    try:
+        with os.scandir(dp) as it:
+            return sorted(it, key=lambda e: e.name)
+    except OSError:
+        return None
+
+
 def _walk(root):
     """Recorre la raiz y las carpetas extra. Devuelve (indice, accesos directos).
     Usa os.scandir: en Windows la lista de una carpeta ya trae, para cada archivo, si es carpeta o enlace, la fecha y
     el tamaño. Antes se volvia a preguntar al servidor por cada archivo (si era enlace, su firma, si tenia marca de
-    bloqueo): con miles de archivos en una unidad de red eran miles de viajes de ida y vuelta."""
+    bloqueo): con miles de archivos en una unidad de red eran miles de viajes de ida y vuelta.
+    Las carpetas se piden al servidor en varios hilos y por adelantado (en cuanto se sabe que existen), pero se PROCESAN una a una en el mismo
+    orden de siempre (cada carpeta y después sus subcarpetas): el resultado es idéntico al de recorrer de a una."""
+    from concurrent.futures import ThreadPoolExecutor
     idx, lnks = _Index(), []
     seen = set()
-    for label, base in roots_list(root):
-        if not base.exists():
-            continue
-        idx.bases.append(base)
-        pila = [base]
-        while pila:                                     # mismo orden que os.walk: cada carpeta y despues sus subcarpetas
-            dp = pila.pop()
-            try:
-                with os.scandir(dp) as it:
-                    entradas = sorted(it, key=lambda e: e.name)
-            except OSError:                             # carpeta sin permiso o que desaparecio: se saltea (como os.walk)
+    prev = _dirs_previas()                              # cuantas carpetas tuvo el recorrido anterior: da un % aproximado
+    n_dirs = 0
+    hilos = _hilos_recorrido()
+    ex = ThreadPoolExecutor(max_workers=hilos) if hilos > 1 else None
+    try:
+        for label, base in roots_list(root):
+            if not base.exists():
                 continue
-            idx.add_dir(dp)
-            subdirs = []
-            for e in entradas:
-                full = dp / e.name
-                try:
-                    es_dir = e.is_dir()
-                except OSError:
-                    es_dir = False
-                if es_dir:
-                    if _skip_dir(e.name):
-                        continue
-                    if _is_symlink(e):
-                        lnks.append((full, "symlink"))
-                    else:
-                        subdirs.append(full)
+            idx.bases.append(base)
+            pila = [(base, ex.submit(_listar_dir, base) if ex else None)]
+            while pila:                                 # mismo orden que os.walk: cada carpeta y despues sus subcarpetas
+                dp, fut = pila.pop()
+                entradas = fut.result() if fut else _listar_dir(dp)
+                if entradas is None:                    # carpeta sin permiso o que desaparecio: se saltea (como os.walk)
                     continue
-                fn = e.name
-                if fn.startswith(("~$", ".~lock")):
-                    idx.locks.add(_nk(full))
-                    continue
-                if fn.startswith(".tmp_"):
-                    continue
-                ext = full.suffix.lower()
-                if ext in LINK_EXTS:
-                    lnks.append((full, ext[1:]))
-                elif _is_symlink(e):
-                    lnks.append((full, "symlink"))
-                elif ext in EXTS and _nk(full) not in seen:
-                    seen.add(_nk(full))
-                    idx.add_file(full)
+                idx.add_dir(dp)
+                n_dirs += 1
+                if n_dirs % 25 == 0:
+                    _avance_indice(f"Recorriendo las carpetas: {n_dirs} revisadas" + (f" de unas {prev}" if prev else ""), min(n_dirs, prev - 1) if prev else 0, prev)
+                subdirs = []
+                for e in entradas:
+                    full = dp / e.name
                     try:
-                        st = e.stat()
-                        idx.sigs[_nk(full)] = (st.st_mtime_ns, st.st_size)
+                        es_dir = e.is_dir()
                     except OSError:
-                        pass                            # se averigua despues, archivo por archivo
-            pila.extend(reversed(subdirs))
+                        es_dir = False
+                    if es_dir:
+                        if _skip_dir(e.name):
+                            continue
+                        if _is_symlink(e):
+                            lnks.append((full, "symlink"))
+                        else:
+                            subdirs.append((full, ex.submit(_listar_dir, full) if ex else None))
+                        continue
+                    fn = e.name
+                    if fn.startswith(("~$", ".~lock")):
+                        idx.locks.add(_nk(full))
+                        continue
+                    if fn.startswith(".tmp_"):
+                        continue
+                    ext = full.suffix.lower()
+                    if ext in LINK_EXTS:
+                        lnks.append((full, ext[1:]))
+                    elif _is_symlink(e):
+                        lnks.append((full, "symlink"))
+                    elif ext in EXTS and _nk(full) not in seen:
+                        seen.add(_nk(full))
+                        idx.add_file(full)
+                        try:
+                            st = e.stat()
+                            idx.sigs[_nk(full)] = (st.st_mtime_ns, st.st_size)
+                        except OSError:
+                            pass                        # se averigua despues, archivo por archivo
+                pila.extend(reversed(subdirs))
+    finally:
+        if ex:
+            ex.shutdown(wait=False, cancel_futures=True)
+    _guardar_dirs(n_dirs)
     return idx, lnks
+
+
+def _dirs_previas():
+    try:
+        return int(json.loads((settings.data_dir / "indice_meta.json").read_text(encoding="utf-8")).get("dirs", 0))
+    except Exception:
+        return 0
+
+
+def _guardar_dirs(n):
+    try:
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        (settings.data_dir / "indice_meta.json").write_text(json.dumps({"dirs": int(n)}), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _locked_in(idx, p):
@@ -838,6 +890,38 @@ def _resolve_link(idx, lnk_path, kind, maps, info_override=None):
     return out
 
 
+def _hilos_accesos():
+    """LINKS_HILOS = accesos directos que se resuelven a la vez (por defecto 8; 1 = de a uno). Cada uno hay que leerlo en Z:, que es red."""
+    try:
+        return max(1, min(32, int(os.getenv("LINKS_HILOS", "8"))))
+    except ValueError:
+        return 8
+
+
+def _resolver_accesos(idx, lnk_files, maps):
+    """Resuelve todos los accesos directos (mismo orden que la lista). En paralelo porque casi todo el tiempo es esperar a la red."""
+    n = len(lnk_files)
+    hilos = _hilos_accesos()
+    if n < 40 or hilos == 1:
+        out = []
+        for i, (p, k) in enumerate(lnk_files):
+            if i % 20 == 0:
+                _avance_indice("Leyendo los accesos directos", i, n)
+            out.append(_resolve_link(idx, p, k, maps))
+        return out
+    from concurrent.futures import ThreadPoolExecutor
+    hecho = [0]
+
+    def uno(par):
+        r = _resolve_link(idx, par[0], par[1], maps)
+        hecho[0] += 1
+        if hecho[0] % 20 == 0:
+            _avance_indice("Leyendo los accesos directos", hecho[0], n)
+        return r
+    with ThreadPoolExecutor(max_workers=hilos) as ex:
+        return list(ex.map(uno, lnk_files))
+
+
 def discover(root):
     """Recorre todo: archivos de planilla (en la raiz y en carpetas extra) y accesos directos.
     Devuelve {"files": [Path], "links": [dict], "via": {clave_archivo: [dict]}, "index": _Index}."""
@@ -845,10 +929,11 @@ def discover(root):
     idx, lnk_files = _walk(root)
     t1 = time.monotonic()
     maps = settings.link_map
-    links = [_resolve_link(idx, p, k, maps) for p, k in lnk_files]
+    links = _resolver_accesos(idx, lnk_files, maps)
     t2 = time.monotonic()
     bad = [l for l in links if l["status"] == "ilegible" and l["kind"] == "lnk"]
     if bad and os.name == "nt":                     # segundo intento con Windows
+        _avance_indice(f"Consultando a Windows {len(bad)} accesos directos que no se pudieron leer", 0, 0)
         got = linkmod.ps_read([l["lnk"] for l in bad])
         for l in bad:
             t = got.get(str(l["lnk"]))
@@ -896,9 +981,16 @@ def _drive_twin(root, d, p):
     return []
 
 
+def _avance_indice(etapa, hecho=None, total=None):
+    """Informa a la barra de progreso (tarea «indice») si hay una en curso; si no, no hace nada."""
+    from . import progreso
+    progreso.avanzar("indice", hecho, total, etapa)
+
+
 def scan_full(root):
     """(datos, omitidos, descubrimiento)."""
     gen = _GEN[0]
+    _avance_indice("Recorriendo las carpetas y los accesos directos", 0, 0)
     d = discover(root)
     ok, skipped = [], []
     for p in sorted(d["files"], key=lambda x: _nk(x)):
@@ -906,7 +998,9 @@ def scan_full(root):
             skipped.append({"file": to_rel(root, p), "why": "abierto por otra persona"})
         else:
             ok.append(p)
-    data, errors = index_files(ok, d["index"].sigs)
+    def _avance(i, n, xls=0):
+        _avance_indice("Convirtiendo %d planillas .xls con LibreOffice" % xls if xls and i >= n else "Leyendo las planillas que cambiaron", i, n)
+    data, errors = index_files(ok, d["index"].sigs, _avance)
     for p, why in errors.items():
         skipped.append({"file": to_rel(root, p), "why": why})
     if gen == _GEN[0]:
@@ -919,15 +1013,24 @@ def _scan_snap(root, ttl=0):
     key = str(root)
     if ttl:
         hit = _SNAP.get(key)
-        if hit and time.monotonic() - hit[0] < ttl:
+        if hit and (time.monotonic() - hit[0] < ttl or _REFRESCANDO[0]):
+            # con la actualización en segundo plano en marcha se usa el último recorrido aunque ya haya vencido: es lo que existe para que
+            # las búsquedas no esperen minutos (la actualización lo renueva sola cuando termina)
             return hit[1], hit[2], hit[3]
+    t_espera = time.monotonic()
     with _SNAP_LOCK:
+        espera = time.monotonic() - t_espera
         if ttl:                                         # otro hilo pudo haberlo calculado mientras esperabamos
             hit = _SNAP.get(key)
             if hit and time.monotonic() - hit[0] < ttl:
+                if espera > 2:
+                    print(f"[portal] busqueda: espero {espera:.1f}s a que otro termine de armar el indice (y lo reuso)", flush=True)
                 return hit[1], hit[2], hit[3]
         gen = _GEN[0]
-        data, skipped, d = scan_full(root)
+        t_arma = time.monotonic()
+        data, skipped, d = _scan_con_barra(root, "Armando el índice de planillas para la búsqueda")
+        if espera > 2 or time.monotonic() - t_arma > 2:
+            print(f"[portal] busqueda: espero {espera:.1f}s, recorrer y leer las planillas {time.monotonic() - t_arma:.1f}s ({len(data)} planillas)", flush=True)
         if ttl and gen == _GEN[0]:                      # si mientras tanto se modifico algo, no guardar un resultado viejo
             _SNAP[key] = (time.monotonic(), data, skipped, d)
     return data, skipped, d
@@ -942,13 +1045,38 @@ def scan(root, ttl=0):
     return data, skipped
 
 
+def _scan_con_barra(root, titulo):
+    """scan_full con la tarjeta de progreso «indice»: si ya hay una en curso (la del arranque) la usa; si no, la crea y la cierra."""
+    from . import progreso
+    propia = not progreso.en_curso("indice")
+    t0 = time.monotonic()
+    if propia:
+        progreso.iniciar("indice", titulo, etapa="Recorriendo las carpetas y los accesos directos")
+    try:
+        r = scan_full(root)
+    except BaseException as e:
+        if propia:
+            progreso.fallar("indice", type(e).__name__)
+        raise
+    if propia:
+        if time.monotonic() - t0 < 3:                   # fue instantáneo (todo estaba al día): no se muestra
+            progreso.descartar("indice")
+        else:
+            progreso.terminar("indice", f"{len(r[0])} planillas")
+    return r
+
+
 def refresh_scan(root):
     """Vuelve a recorrer las carpetas y deja el resultado listo para las busquedas (lo usa la actualizacion en
     segundo plano: asi quien busca no tiene que esperar el recorrido). Devuelve la cantidad de planillas."""
     key = str(root)
     with _SNAP_LOCK:
         gen = _GEN[0]
-        data, skipped, d = scan_full(root)
+        _REFRESCANDO[0] = True
+        try:
+            data, skipped, d = _scan_con_barra(root, "Actualizando el índice de planillas")
+        finally:
+            _REFRESCANDO[0] = False
         if gen == _GEN[0]:
             _SNAP[key] = (time.monotonic(), data, skipped, d)
     return len(data)
@@ -1250,10 +1378,33 @@ def restore(item, backup_orig, backup_obs_prev=None):
             obs.parent.rmdir()
 
 
+def cleanup_pendientes(root, ttl):
+    """Lo mismo que cleanup_folders(dry_run=True), pero sin volver a recorrer Z: carpeta por carpeta: usa la lista de archivos del recorrido reciente
+    (la misma que usan Buscar y Cambiar un código). Solo para MOSTRAR lo pendiente; al limpiar de verdad se recorre de nuevo."""
+    _, _, d = _scan_snap(Path(root), ttl)
+    por_dir = {}
+    for p in d["files"]:
+        info = file_info(p.name)
+        if info and p.suffix.lower() in EXTS and not p.name.startswith(("~$", ".tmp_", ".~lock")):
+            por_dir.setdefault(_nk(p.parent), (p.parent, {}))[1].setdefault(info["family"], []).append((info["r"], p.suffix.lower() != ".xls", p.name))
+    moved = []
+    for _k, (dirpath, fams) in sorted(por_dir.items()):
+        for lst in fams.values():
+            if len(lst) < 2:
+                continue
+            lst.sort()
+            keep = lst[-1][2]
+            for _, _, fn in lst[:-1]:
+                src, dst = dirpath / fn, dirpath / OBS / fn
+                moved.append({"file": to_rel(root, src), "keep": keep, "overwrote": dst.exists()})
+    return moved
+
+
 @_writes
 def cleanup_folders(root, dry_run=False):
     """Nunca conviven dos revisiones de la misma version: deja la mayor y manda el resto a OBSOLETO
-    (pisando duplicados). Recorre todo el arbol (y las carpetas extra)."""
+    (pisando duplicados). Recorre todo el arbol (y las carpetas extra).
+    Para solo MIRAR lo pendiente sin recorrer todo Z: otra vez, ver cleanup_pendientes."""
     moved = []
     for label, base in roots_list(root):
         if not base.exists():
