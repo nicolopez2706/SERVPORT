@@ -385,3 +385,26 @@ def test_un_recorrido_lento_avisa_que_sigue_vivo(z, tmp_path, monkeypatch):
     avisos = []
     C.construir(z, tmp_path / "c", log=avisos.append, latido=0.1)
     assert any("sigue vivo" in a and "leyendo" in a for a in avisos)
+
+
+def test_una_clave_que_cruza_de_un_renglon_al_siguiente_tambien_se_quita(z, tmp_path, monkeypatch):
+    """«…con usuario y contraseña:» al final de un renglón y el valor abajo: la coincidencia cruza renglones. Antes quedaba y el instructivo se omitía."""
+    monkeypatch.setattr(C, "limpiar", lambda t: (t, 0, 0))
+    pasos = [f"Paso {i}: se revisa el comprobante y se registra en el portal del cliente según corresponda." for i in range(1, 30)]
+    _docx(z / "Administracion" / "INSTRUCTIVOS" / "Portal cliente.docx", pasos[:8] + ["Ingresar al portal con usuario y contraseña:", "Nube2024abc"] + pasos[8:])
+    sal = tmp_path / "c"
+    rep = C.construir(z, sal, solo="Administracion", log=lambda *_: None, latido=0)
+    guardado = "".join(p.read_text(encoding="utf-8") for p in sal.glob("*.md") if "indice" not in p.name)
+    assert "Paso 29" in guardado and "Nube2024abc" not in guardado and "contraseña:" not in guardado
+    assert not any("dato sensible" in m for m in rep["omitidos"])
+
+
+def test_el_diagnostico_no_muestra_el_dato_sensible(z, monkeypatch):
+    monkeypatch.setattr(C, "limpiar", lambda t: (t, 0, 0))
+    _docx(z / "Administracion" / "INSTRUCTIVOS" / "Diag.docx",
+          ["Texto normal del instructivo de la empresa para el usuario final. " * 3, "Escribir a maria.perez@ejemplo.com.ar y usar clave: Secreta99 y el número 20123456789"])
+    salida = []
+    C.diagnosticar(z, "Diag.docx", log=salida.append)
+    todo = "\n".join(salida)
+    assert "correo" in todo and "clave/contraseña" in todo and "número largo" in todo
+    assert "maria.perez" not in todo and "Secreta99" not in todo and "20123456789" not in todo

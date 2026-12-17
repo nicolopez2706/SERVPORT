@@ -16,6 +16,7 @@ Uso (PowerShell, en la carpeta backend, con el entorno virtual activado):
     python construir_conocimiento.py --listar                 muestra qué hay ya armado
 Para leer PDF hace falta `pip install pypdf` (o tener `pdftotext`); para leer los .doc viejos, `pip install olefile` (o tener LibreOffice). Imprime un reporte y lo guarda en `_reporte.txt`."""
 import argparse
+import bisect
 import hashlib
 import os
 import re
@@ -65,7 +66,7 @@ BLOQUEADO = ("recursos humanos", "rrhh", "descripciones de puestos", "curriculum
              "clave", "contrasena", "password", "tarjeta", "sueldo", "salario", "haberes", "liquidacion de", "recibo de", "aguinaldo", "laboral",
              "legajo", "listado de personal", "finanzas", "cuenta bancaria", "cuentas bancarias", "cbu", "credencial", "token", "obsoleto", "thumbs", "copia de seguridad", ".bak", "papelera",
              # basura técnica que no son instructivos de la empresa: entornos de Python, copias de Mac, WAMP/phpMyAdmin, software de simulación y licencias de programas
-             ".venv", "site-packages", "dist-info", "__macosx", "node_modules", "wamp", "phpmyadmin", "slackbot", "software_simulation", "licencias_software", "license", "licence")
+             ".venv", "site-packages", "dist-info", "__macosx", "node_modules", "wamp", "phpmyadmin", "programa de especializacion", "slackbot", "software_simulation", "licencias_software", "license", "licence")
 # En una línea: palabras que marcan un dato de acceso o de sueldo. Se descartan si traen además un valor.
 _ACCESO = re.compile(r"\b(clave|contrase[nñ]a|password|passwd|pin|token|usuario|user|login|cuenta|alias|cbu|cvu|iban|swift)\b[^\n]{0,40}?[:=\-]\s*\S+", re.I)
 _SUELDO = re.compile(r"\b(sueldos?|salarios?|haberes|remuneraci[oó]n(es)?|aguinaldo|recibos? de (sueldo|haberes))\b", re.I)
@@ -88,10 +89,61 @@ _RESIDUO = [re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), re.compile(r"\b\d{9,}\b"), 
 
 
 def _sin_lineas_con_residuo(texto):
-    """Quita las líneas que todavía tienen forma de dato sensible (un correo raro, un número largo…). Devuelve (texto, quitadas, total)."""
+    """Quita las líneas que abarca cada coincidencia con forma de dato sensible (un correo, un número largo, «clave: …»…). Una coincidencia puede
+    cruzar de un renglón al siguiente («Contraseña:» al final y el valor abajo): se quitan todos los renglones que toca. Devuelve (texto, quitadas, total)."""
     lineas = texto.split("\n")
-    buenas = [x for x in lineas if not residuo_sensible(x)]
+    inicio, pos = [], 0
+    for x in lineas:
+        inicio.append(pos)
+        pos += len(x) + 1
+    malas = set()
+    for rx in _RESIDUO:
+        for m in rx.finditer(texto):
+            primera = bisect.bisect_right(inicio, m.start()) - 1
+            ultima = bisect.bisect_right(inicio, max(m.start(), m.end() - 1)) - 1
+            malas.update(range(primera, ultima + 1))
+    buenas = [x for i, x in enumerate(lineas) if i not in malas]
     return "\n".join(buenas), len(lineas) - len(buenas), len(lineas)
+
+
+_NOMBRES_RESIDUO = ["correo", "número largo (9+ dígitos)", "clave/contraseña con valor", "sueldo con cifra"]
+
+
+def diagnosticar(raiz_z, texto_ruta, log=print, maximo=6):
+    """Para los documentos cuya ruta contiene `texto_ruta`: cuántos renglones tienen forma de dato sensible y de qué tipo, SIN mostrar el dato
+    (correos, números y valores de claves se reemplazan por una marca). Sirve para entender por qué se omite un documento."""
+    n = 0
+    for real, rel, tipo in candidatos(Path(raiz_z), ""):
+        if sin_tildes(texto_ruta) not in sin_tildes(rel):
+            continue
+        n += 1
+        if n > maximo:
+            log(f"… hay más documentos que coinciden; afiná el texto (se muestran {maximo}).")
+            break
+        try:
+            crudo = LECTORES[real.suffix.lower()](real)
+        except Exception as e:
+            log(f"\n{rel}\n  no se pudo leer: {type(e).__name__}")
+            continue
+        texto, desc, tap = limpiar(crudo)
+        nuevo, quitadas, total = _sin_lineas_con_residuo(texto)
+        log(f"\n{rel}\n  {len(texto)} caracteres, {total} renglones; con forma de dato sensible: {quitadas} renglones "
+            f"({'se guardaría sin ellos' if quitadas <= max(3, total * 0.1) and not residuo_sensible(nuevo) and len(nuevo) >= MIN_TEXTO else 'se OMITIRÍA'})")
+        for k, rx in enumerate(_RESIDUO):
+            ms = list(rx.finditer(texto))
+            if not ms:
+                continue
+            log(f"  · {_NOMBRES_RESIDUO[k]}: {len(ms)} coincidencia(s). Ejemplos (tapados):")
+            for m in ms[:3]:
+                ini = texto.rfind("\n", 0, m.start()) + 1
+                fin = texto.find("\n", m.end())
+                fin = len(texto) if fin < 0 else fin
+                linea = texto[ini:fin]                                   # se tapan TODAS las coincidencias del renglón, no solo la del ejemplo
+                for j, rx2 in enumerate(_RESIDUO):
+                    linea = rx2.sub(["<correo>", "<número>", "<clave:valor>", "<sueldo cifra>"][j], linea)
+                log("      " + re.sub(r"\d", "#", " ".join(linea.split()))[:140])
+    if not n:
+        log("No encontré ningún documento con ese texto en la ruta.")
 
 
 def sin_tildes(s):
@@ -583,12 +635,16 @@ def main():
     ap.add_argument("--tiempo", type=int, default=0, help="segundos máximos (0 = sin límite)")
     ap.add_argument("--solo", default="", help="solo las raíces cuyo nombre contenga este texto")
     ap.add_argument("--listar", action="store_true")
+    ap.add_argument("--diagnosticar", metavar="TEXTO", help="muestra, sin datos sensibles, por qué se omitiría un documento cuya ruta contenga este texto")
     a = ap.parse_args()
     from app import conocimiento
     salida = Path(a.salida) if a.salida else conocimiento.carpeta()
     if a.listar:
         n = len(list(salida.glob("*.md"))) if salida.is_dir() else 0
         print(f"{n} documentos en {salida}")
+        return
+    if a.diagnosticar:
+        diagnosticar(a.z, a.diagnosticar)
         return
     rep = construir(a.z, salida, a.tiempo, a.solo)
     txt = texto_reporte(rep)
