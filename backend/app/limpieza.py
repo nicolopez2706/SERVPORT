@@ -522,9 +522,41 @@ def _clave_cache(root):
     return str(root) + "|" + ";".join(f"{n}={p}" for n, p in settings.extra_roots)
 
 
+def _archivo_ultimo():
+    return settings.data_dir / "limpieza_ultimo.json"
+
+
 def invalidar():
+    """Descarta el análisis guardado (en memoria y en disco): se usa después de mover archivos."""
     with _CACHE_LOCK:
         _CACHE.clear()
+    try:
+        _archivo_ultimo().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _guardar_ultimo(clave, res):
+    """El último análisis queda en disco: al reiniciar el portal, la pantalla lo muestra enseguida y lo actualiza por detrás
+    (recorrer Z: por VPN lleva minutos). Es solo para mirar: antes de mover algo siempre se vuelve a analizar."""
+    try:
+        d = _archivo_ultimo()
+        d.parent.mkdir(parents=True, exist_ok=True)
+        tmp = d.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"clave": clave, "res": res}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, d)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def _leer_ultimo(clave):
+    try:
+        data = json.loads(_archivo_ultimo().read_text(encoding="utf-8"))
+        if data.get("clave") == clave and isinstance(data.get("res"), dict) and "acciones" in data["res"]:
+            return data["res"]
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def analizar(root, ttl=None, forzar=False, ahora=None):
@@ -543,6 +575,8 @@ def analizar(root, ttl=None, forzar=False, ahora=None):
         with _CACHE_LOCK:
             if gen == engine._GEN[0]:
                 _CACHE[clave] = (time.monotonic(), gen, res)
+        if gen == engine._GEN[0]:
+            _guardar_ultimo(clave, res)
     return res
 
 
@@ -557,7 +591,14 @@ def analizar_rapido(root):
     with _CACHE_LOCK:
         hit = _CACHE.get(clave)
     if hit is None:
-        return analizar(root, forzar=True), 0.0, False
+        previo = _leer_ultimo(clave)
+        if previo is None:
+            return analizar(root, forzar=True), 0.0, False
+        try:
+            vieja = max(0.0, (dt.datetime.now() - dt.datetime.fromisoformat(previo["calculado"])).total_seconds())
+        except (KeyError, ValueError):
+            vieja = float(TTL_ANALISIS) + 1
+        hit = (time.monotonic() - vieja, -1, previo)           # del reinicio anterior: se muestra y se rehace por detrás
     edad = time.monotonic() - hit[0]
     if edad < TTL_ANALISIS and hit[1] == engine._GEN[0]:
         return hit[2], edad, False

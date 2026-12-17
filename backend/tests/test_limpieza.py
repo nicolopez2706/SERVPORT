@@ -680,3 +680,38 @@ def test_abrir_la_pantalla_muestra_lo_ultimo_al_instante_y_actualiza_por_detras(
 def settings_docs(docs):
     from app.config import settings
     return settings.docs_root
+
+
+def test_despues_de_reiniciar_se_muestra_el_ultimo_analisis_sin_recorrer_todo_otra_vez(docs, usuarios, monkeypatch):
+    services, u = usuarios
+    p = docs / "RIT"
+    hacer(p / "Lista.xlsx", mtime=T0)
+    hacer(p / "Lista - copia.xlsx", mtime=T0 + 9)
+    limpieza.invalidar()
+    a = services.revision_status(u["ing@x"])
+    assert len(a["por_limpiar"]) == 1 and limpieza._archivo_ultimo().exists()
+    limpieza._CACHE.clear()                                   # como si se reiniciara el portal: la memoria queda vacía, el disco no
+    import threading
+    hecho, soltar = threading.Event(), threading.Event()
+    real = limpieza._analizar_ahora
+
+    def lento(*x, **k):
+        hecho.set()
+        soltar.wait(20)                                       # el recorrido nuevo tarda
+        return real(*x, **k)
+    monkeypatch.setattr(limpieza, "_analizar_ahora", lento)
+    b = services.revision_status(u["ing@x"])                  # no espera: devuelve lo del disco
+    assert len(b["por_limpiar"]) == 1 and b["actualizando"]
+    assert hecho.wait(10)
+    soltar.set()
+
+
+def test_despues_de_limpiar_no_queda_un_analisis_viejo_en_disco(docs, usuarios):
+    services, u = usuarios
+    p = docs / "RIT"
+    hacer(p / "Lista.xlsx", mtime=T0)
+    hacer(p / "Lista - copia.xlsx", mtime=T0 + 9)
+    services.revision_status(u["ing@x"], forzar=True)
+    assert limpieza._archivo_ultimo().exists()
+    services.run_cleanup(u["ing@x"], dry_run=False)
+    assert not limpieza._archivo_ultimo().exists()
