@@ -90,7 +90,7 @@ def sin_tildes(s):
 
 def bloqueado(nombre, es_carpeta=False):
     n = sin_tildes(nombre)
-    if es_carpeta and re.search(r"\bregistros\b|\bseguimiento\b|diseno_historial|^(reclamo|queja)\b|\bantecedentes\b", n):
+    if es_carpeta and re.search(r"\bregistros\b|\bseguimiento\b|diseno_historial|^(reclamo|queja)(?![a-z])|\bantecedentes\b", n):
         # «Registros»: formularios ya completados · «seguimiento»: no conformidades y reclamos con datos de clientes y proveedores ·
         # DISEÑO_HISTORIAL: historial de proyectos de diseño (planos, hojas de datos, correos), no instructivos
         return True
