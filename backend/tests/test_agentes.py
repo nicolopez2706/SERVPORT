@@ -238,3 +238,17 @@ def test_campos_del_alta_definidos_se_exigen(ag, monkeypatch):
         A.crear_propuesta(u["cargador_magnus"], "alta_magnus", {"codigo": "RIT4H2MB", "descripcion": "x", "campos": {"unidad": "XX"}}, "clave-alta-0003")
     ok = A.crear_propuesta(u["cargador_magnus"], "alta_magnus", {"codigo": "RIT4H2MB", "descripcion": "x", "campos": {"unidad": "UN"}}, "clave-alta-0004")
     assert ok["datos"]["campos_pendientes"] is False
+
+
+def test_doc_escanear_no_se_cuelga_si_las_carpetas_tardan(ag, monkeypatch):
+    """Recorrer carpetas por la red puede tardar minutos y n8n corta a los 60 s: el escaneo se frena y avisa que quedó recortado."""
+    u, docs = ag
+    (docs / "RC" / P / "RIT9Z9ZZ 1 2").mkdir(parents=True)
+    (docs / "RC" / P / "RIT4H2MA copia").mkdir()
+    monkeypatch.setattr(A, "ESCANEO_PRESUPUESTO_SEG", -1)                                   # presupuesto agotado desde el primer momento
+    r = A.doc_escanear(u["escaner_doc"], "RC")
+    assert r["recortado"] is True and r["carpetas_recorridas"] == 0 and r["productos_revisados"] >= 3 and "nota" in r
+    tipos = {h["tipo"] for h in r["hallazgos"]}
+    assert "duplicado" in tipos and "sin_lista" not in tipos                                # lo barato (códigos, duplicados) sí se revisó completo
+    completo = A.doc_escanear(u["escaner_doc"], "RC") if monkeypatch.setattr(A, "ESCANEO_PRESUPUESTO_SEG", 40) is None else None
+    assert completo["recortado"] is False and "nota" not in completo and completo["carpetas_recorridas"] == completo["productos_revisados"]

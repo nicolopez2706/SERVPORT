@@ -286,20 +286,28 @@ def codigo_armar(u, familia, valores):
     return out
 
 
+ESCANEO_PRESUPUESTO_SEG = 40          # la herramienta de n8n corta a los 60 s: se frena antes y se informa que quedó incompleto
+
+
 def doc_escanear(u, familia="", limite=200):
-    """Revisión barata de carpetas de productos: códigos inválidos, duplicados y carpetas sin lista de materiales."""
+    """Revisión barata de carpetas de productos: códigos inválidos, duplicados y carpetas sin lista de materiales.
+    Los códigos y duplicados se revisan en todos los productos (solo miran nombres). Recorrer cada carpeta por la red es lo lento: tiene un
+    presupuesto de tiempo y, si se agota, devuelve lo revisado hasta ahí marcado como recortado (no hay que dejar a n8n esperando)."""
     _agente(u, "doc_escanear", "doc_escanear")
     prods, _ = ldm._productos(settings.docs_root, familia or "")
     hallazgos, vistos = [], {}
-    for fam, nombre, carpeta in prods:
+    for fam, nombre, carpeta in prods:                                  # 1) lo barato: códigos y duplicados, de todos
         cod = ldm._codigo_de_carpeta(nombre)
-        k = ldm._clave(cod)
-        vistos.setdefault(k, []).append((fam, nombre))
+        vistos.setdefault(ldm._clave(cod), []).append((fam, nombre))
         chk = codificacion.leer(cod)
         if not chk["valido"] and chk["familia"]:
             hallazgos.append({"tipo": "codigo_invalido", "producto": nombre, "familia": fam, "detalle": "; ".join(chk["errores"][:2])})
         elif not chk["familia"]:
             hallazgos.append({"tipo": "codigo_sin_regla", "producto": nombre, "familia": fam, "detalle": "ningún instructivo reconoce este código"})
+    t0, hechos = time.monotonic(), 0
+    for fam, nombre, carpeta in prods:                                  # 2) lo lento: mirar dentro de cada carpeta (red)
+        if time.monotonic() - t0 > ESCANEO_PRESUPUESTO_SEG:
+            break
         archivos = ldm._recorrer(carpeta)
         planillas, accesos = ldm._candidatas(archivos)
         if not planillas and not accesos:
@@ -308,11 +316,18 @@ def doc_escanear(u, familia="", limite=200):
             _, avisos = ldm.versiones_producto(carpeta)
             for av in avisos[:3]:
                 hallazgos.append({"tipo": "version_de_lista", "producto": nombre, "familia": fam, "detalle": av})
+        hechos += 1
     for k, lst in vistos.items():
         if len(lst) > 1:
             hallazgos.append({"tipo": "duplicado", "producto": lst[0][1], "familia": lst[0][0], "detalle": "mismo código en: " + "; ".join(f"{f}/{n}" for f, n in lst[:4])})
     limite = max(1, min(int(limite or 200), 500))
-    return {"productos_revisados": len(prods), "hallazgos": hallazgos[:limite], "total_hallazgos": len(hallazgos), "recortado": len(hallazgos) > limite}
+    parcial = hechos < len(prods)
+    out = {"productos_revisados": len(prods), "carpetas_recorridas": hechos, "hallazgos": hallazgos[:limite], "total_hallazgos": len(hallazgos),
+           "recortado": len(hallazgos) > limite or parcial}
+    if parcial:
+        out["nota"] = (f"Recorrer las carpetas por la red tardó demasiado: se miraron por dentro {hechos} de {len(prods)} carpetas. Los códigos y duplicados sí son de todos los productos. "
+                       "Para lista, filas y versiones de todo, los números completos están en el análisis de Z (analista) o se puede repetir el escaneo por una subfamilia más chica.")
+    return out
 
 
 # ------------------------------------------------------------------ ayuda, estado y números (Guía y Analista de Z)
