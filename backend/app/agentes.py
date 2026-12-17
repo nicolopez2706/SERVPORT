@@ -286,47 +286,82 @@ def codigo_armar(u, familia, valores):
     return out
 
 
-ESCANEO_PRESUPUESTO_SEG = 40          # la herramienta de n8n corta a los 60 s: se frena antes y se informa que quedó incompleto
+ESCANEO_PRESUPUESTO_SEG = 40          # la herramienta de n8n corta a los 60 s: se contesta antes, con lo que haya
+ESCANEO_VIGENCIA_SEG = 600            # un escaneo terminado se reutiliza 10 minutos (no se vuelve a recorrer la red por cada pregunta)
+_ESCANEOS = {}                        # (raíz, familia) -> estado del escaneo que corre (o corrió) en segundo plano
+_ESCANEOS_LOCK = threading.Lock()
+
+
+def _escaneo_trabajo(st, familia):
+    """Trabajo lento, en un hilo aparte: listar productos, revisar códigos y duplicados (barato) y mirar dentro de cada carpeta (red)."""
+    try:
+        prods, _ = ldm._productos(settings.docs_root, familia or "")
+        st["productos"] = len(prods)
+        vistos = {}
+        for fam, nombre, carpeta in prods:
+            cod = ldm._codigo_de_carpeta(nombre)
+            vistos.setdefault(ldm._clave(cod), []).append((fam, nombre))
+            chk = codificacion.leer(cod)
+            if not chk["valido"] and chk["familia"]:
+                st["hallazgos"].append({"tipo": "codigo_invalido", "producto": nombre, "familia": fam, "detalle": "; ".join(chk["errores"][:2])})
+            elif not chk["familia"]:
+                st["hallazgos"].append({"tipo": "codigo_sin_regla", "producto": nombre, "familia": fam, "detalle": "ningún instructivo reconoce este código"})
+        for lst in vistos.values():
+            if len(lst) > 1:
+                st["hallazgos"].append({"tipo": "duplicado", "producto": lst[0][1], "familia": lst[0][0],
+                                        "detalle": "mismo código en: " + "; ".join(f"{f}/{n}" for f, n in lst[:4])})
+        st["barato_listo"] = True
+        for fam, nombre, carpeta in prods:
+            archivos = ldm._recorrer(carpeta)
+            planillas, accesos = ldm._candidatas(archivos)
+            if not planillas and not accesos:
+                st["hallazgos"].append({"tipo": "sin_lista", "producto": nombre, "familia": fam, "detalle": "no hay lista de materiales fuera de OBSOLETO"})
+            else:
+                _, avisos = ldm.versiones_producto(carpeta)
+                for av in avisos[:3]:
+                    st["hallazgos"].append({"tipo": "version_de_lista", "producto": nombre, "familia": fam, "detalle": av})
+            st["hechos"] += 1
+    except BaseException as e:                        # SystemExit incluido (ldm._productos lo usa si no puede leer la raíz)
+        st["error"] = str(e)[:200] or type(e).__name__
+    finally:
+        st["fin"] = time.time()
+        st["terminado"] = True
 
 
 def doc_escanear(u, familia="", limite=200):
-    """Revisión barata de carpetas de productos: códigos inválidos, duplicados y carpetas sin lista de materiales.
-    Los códigos y duplicados se revisan en todos los productos (solo miran nombres). Recorrer cada carpeta por la red es lo lento: tiene un
-    presupuesto de tiempo y, si se agota, devuelve lo revisado hasta ahí marcado como recortado (no hay que dejar a n8n esperando)."""
+    """Revisión de carpetas de productos: códigos inválidos, duplicados y carpetas sin lista de materiales.
+    Recorrer Doc_Productos por la red puede llevar minutos y n8n corta a los 60 s: el escaneo corre en segundo plano y este pedido espera
+    como mucho ESCANEO_PRESUPUESTO_SEG. Si no terminó devuelve lo revisado hasta ahí (marcado como recortado); si se vuelve a pedir, se
+    sigue con el mismo escaneo y, terminado, queda guardado unos minutos."""
     _agente(u, "doc_escanear", "doc_escanear")
-    prods, _ = ldm._productos(settings.docs_root, familia or "")
-    hallazgos, vistos = [], {}
-    for fam, nombre, carpeta in prods:                                  # 1) lo barato: códigos y duplicados, de todos
-        cod = ldm._codigo_de_carpeta(nombre)
-        vistos.setdefault(ldm._clave(cod), []).append((fam, nombre))
-        chk = codificacion.leer(cod)
-        if not chk["valido"] and chk["familia"]:
-            hallazgos.append({"tipo": "codigo_invalido", "producto": nombre, "familia": fam, "detalle": "; ".join(chk["errores"][:2])})
-        elif not chk["familia"]:
-            hallazgos.append({"tipo": "codigo_sin_regla", "producto": nombre, "familia": fam, "detalle": "ningún instructivo reconoce este código"})
-    t0, hechos = time.monotonic(), 0
-    for fam, nombre, carpeta in prods:                                  # 2) lo lento: mirar dentro de cada carpeta (red)
-        if time.monotonic() - t0 > ESCANEO_PRESUPUESTO_SEG:
-            break
-        archivos = ldm._recorrer(carpeta)
-        planillas, accesos = ldm._candidatas(archivos)
-        if not planillas and not accesos:
-            hallazgos.append({"tipo": "sin_lista", "producto": nombre, "familia": fam, "detalle": "no hay lista de materiales fuera de OBSOLETO"})
-        else:
-            _, avisos = ldm.versiones_producto(carpeta)
-            for av in avisos[:3]:
-                hallazgos.append({"tipo": "version_de_lista", "producto": nombre, "familia": fam, "detalle": av})
-        hechos += 1
-    for k, lst in vistos.items():
-        if len(lst) > 1:
-            hallazgos.append({"tipo": "duplicado", "producto": lst[0][1], "familia": lst[0][0], "detalle": "mismo código en: " + "; ".join(f"{f}/{n}" for f, n in lst[:4])})
+    clave = (str(settings.docs_root), str(familia or "").lower()[:40])
+    with _ESCANEOS_LOCK:
+        st = _ESCANEOS.get(clave)
+        if st is None or (st["terminado"] and time.time() - st["fin"] > ESCANEO_VIGENCIA_SEG):
+            st = {"terminado": False, "fin": 0, "productos": None, "barato_listo": False, "hechos": 0, "hallazgos": [], "error": None}
+            _ESCANEOS[clave] = st
+            threading.Thread(target=_escaneo_trabajo, args=(st, familia), daemon=True, name="escaneo-doc").start()
+    t0 = time.monotonic()
+    while not st["terminado"] and time.monotonic() - t0 < ESCANEO_PRESUPUESTO_SEG:
+        time.sleep(0.2)
+    if st["error"]:
+        with _ESCANEOS_LOCK:
+            _ESCANEOS.pop(clave, None)                          # que el próximo pedido pruebe de nuevo
+        return {"ok": False, "error": "No se pudo escanear Doc_Productos: " + st["error"]}
+    hall = list(st["hallazgos"])
     limite = max(1, min(int(limite or 200), 500))
-    parcial = hechos < len(prods)
-    out = {"productos_revisados": len(prods), "carpetas_recorridas": hechos, "hallazgos": hallazgos[:limite], "total_hallazgos": len(hallazgos),
-           "recortado": len(hallazgos) > limite or parcial}
-    if parcial:
-        out["nota"] = (f"Recorrer las carpetas por la red tardó demasiado: se miraron por dentro {hechos} de {len(prods)} carpetas. Los códigos y duplicados sí son de todos los productos. "
-                       "Para lista, filas y versiones de todo, los números completos están en el análisis de Z (analista) o se puede repetir el escaneo por una subfamilia más chica.")
+    out = {"productos_revisados": st["productos"], "carpetas_recorridas": st["hechos"], "hallazgos": hall[:limite], "total_hallazgos": len(hall),
+           "recortado": len(hall) > limite or not st["terminado"]}
+    if not st["terminado"]:
+        out["en_curso"] = True
+        if st["productos"] is None:
+            out["nota"] = ("Doc_Productos tarda en responder por la red y todavía se están listando las carpetas: todavía no hay hallazgos. "
+                           "El escaneo sigue trabajando en el portal; volver a pedirlo en uno o dos minutos. Los números completos están en el análisis de Z (analista).")
+        else:
+            out["nota"] = (f"Recorrer las carpetas por la red tarda: se miraron por dentro {st['hechos']} de {st['productos']}. "
+                           + ("Los códigos y duplicados ya son de todos los productos. " if st["barato_listo"] else "")
+                           + "El escaneo sigue trabajando en el portal: pedirlo de nuevo en uno o dos minutos para tener el resultado completo. "
+                           "Los números completos están en el análisis de Z (analista).")
     return out
 
 

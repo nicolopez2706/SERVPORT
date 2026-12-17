@@ -241,14 +241,23 @@ def test_campos_del_alta_definidos_se_exigen(ag, monkeypatch):
 
 
 def test_doc_escanear_no_se_cuelga_si_las_carpetas_tardan(ag, monkeypatch):
-    """Recorrer carpetas por la red puede tardar minutos y n8n corta a los 60 s: el escaneo se frena y avisa que quedó recortado."""
+    """Recorrer carpetas por la red puede tardar minutos y n8n corta a los 60 s: se contesta a tiempo con lo que haya y el escaneo sigue
+    en segundo plano; al volver a pedirlo, ya está completo."""
+    import threading
     u, docs = ag
     (docs / "RC" / P / "RIT9Z9ZZ 1 2").mkdir(parents=True)
     (docs / "RC" / P / "RIT4H2MA copia").mkdir()
-    monkeypatch.setattr(A, "ESCANEO_PRESUPUESTO_SEG", -1)                                   # presupuesto agotado desde el primer momento
+    A._ESCANEOS.clear()
+    soltar = threading.Event()
+    real = A.ldm._recorrer
+    monkeypatch.setattr(A.ldm, "_recorrer", lambda c: (soltar.wait(10), real(c))[1])       # la red «se pone lenta»
+    monkeypatch.setattr(A, "ESCANEO_PRESUPUESTO_SEG", 0.8)
     r = A.doc_escanear(u["escaner_doc"], "RC")
-    assert r["recortado"] is True and r["carpetas_recorridas"] == 0 and r["productos_revisados"] >= 3 and "nota" in r
-    tipos = {h["tipo"] for h in r["hallazgos"]}
-    assert "duplicado" in tipos and "sin_lista" not in tipos                                # lo barato (códigos, duplicados) sí se revisó completo
-    completo = A.doc_escanear(u["escaner_doc"], "RC") if monkeypatch.setattr(A, "ESCANEO_PRESUPUESTO_SEG", 40) is None else None
-    assert completo["recortado"] is False and "nota" not in completo and completo["carpetas_recorridas"] == completo["productos_revisados"]
+    assert r["recortado"] is True and r["en_curso"] is True and r["carpetas_recorridas"] == 0 and "nota" in r
+    assert "duplicado" in {h["tipo"] for h in r["hallazgos"]} and "sin_lista" not in {h["tipo"] for h in r["hallazgos"]}   # lo barato ya está
+    soltar.set()
+    monkeypatch.setattr(A, "ESCANEO_PRESUPUESTO_SEG", 10)
+    r2 = A.doc_escanear(u["escaner_doc"], "RC")                                              # mismo escaneo, ahora terminado
+    assert r2["recortado"] is False and "nota" not in r2 and r2["carpetas_recorridas"] == r2["productos_revisados"]
+    assert ("sin_lista", "RIT9Z9ZZ 1 2") in {(h["tipo"], h["producto"]) for h in r2["hallazgos"]}
+    A._ESCANEOS.clear()
