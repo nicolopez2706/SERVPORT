@@ -350,3 +350,10 @@ def test_historial_de_diseno_y_seguimiento_de_reclamos_quedan_afuera():
     assert not C.bloqueado("FP 10 RECLAMOS DE CLIENTES", True)               # la ficha del proceso sí entra
     assert C._ruta_bloqueada("Z:/Ingenieria/DOCUMENTOS de INGENIERIA/DISEÑO_HISTORIAL/D 12 034/x.pdf")
     assert not C._ruta_bloqueada("Z:/Ingenieria/DOCUMENTOS de INGENIERIA/I.FP02.05.G Instructivo.pdf")
+
+
+def test_un_emoji_cortado_a_la_mitad_no_rompe_el_armado():
+    """Un Word con medio emoji suelto hacía caer todo el script (no se puede codificar a UTF-8): se limpia en vez de fallar."""
+    texto, _, _ = C.limpiar("Instructivo de compras\nPaso 1 \ud83c sigue \ud83d\ude00 y termina\n")
+    texto.encode("utf-8")                                                       # no debe lanzar
+    assert "sigue" in texto and "\ud83c" not in texto

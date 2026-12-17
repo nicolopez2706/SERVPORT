@@ -290,9 +290,20 @@ LECTORES = {".docx": leer_docx, ".odt": leer_odt, ".pptx": leer_pptx, ".pdf": le
 
 
 # ---------------------------------------------------------------- limpieza de datos sensibles
+def _sin_sustitutos(texto):
+    """Algunos Word traen emojis cortados a la mitad (medio carácter UTF-16 suelto) que no se pueden guardar: se juntan las mitades si
+    están completas y las sueltas se cambian por un espacio."""
+    try:
+        texto = texto.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    except Exception:
+        pass
+    return texto.replace("\ufffd", " ").encode("utf-8", "replace").decode("utf-8")
+
+
 def limpiar(texto):
     """Devuelve (texto_limpio, cantidad_de_lineas_descartadas, cantidad_de_tapados)."""
     salida, descartadas, tapados = [], 0, 0
+    texto = _sin_sustitutos(texto)
     for linea in texto.replace("\r", "\n").split("\n"):
         linea = re.sub(r"[ \t\u00a0]+", " ", linea).strip()
         if not linea:
