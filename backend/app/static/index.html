@@ -139,7 +139,7 @@ details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
 .lxhero .lxtxt{flex:1 1 280px;min-width:0}.lxhero h1{font-size:27px}.lxhero p{margin:5px 0 0;color:var(--ink2);max-width:62ch}
 .lxface{min-width:140px;min-height:140px;display:grid;place-items:center}
 .mrow{display:flex;gap:10px;align-items:flex-end;align-self:flex-start;max-width:min(780px,97%)}
-.mrow .msg{max-width:none;min-width:0}.mrow>.lx{margin-bottom:2px}
+.mrow .msg{max-width:none;min-width:0}.mrow .lxt{min-width:min(260px,70vw)}.mrow>.lx{margin-bottom:2px}
 .msg.think{display:flex;align-items:center;gap:10px;color:var(--ink2)}
 .tdots{display:inline-flex;gap:4px}.tdots i{width:7px;height:7px;border-radius:50%;background:var(--btn);animation:lxdot 1.2s ease-in-out infinite}.tdots i:nth-child(2){animation-delay:.18s}.tdots i:nth-child(3){animation-delay:.36s}
 .mnote{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:9px}.mnote button{background:none;border:0;color:var(--teal-d);font:inherit;font-weight:700;cursor:pointer;padding:0;text-decoration:underline}
@@ -202,9 +202,16 @@ function lexaTexto(t) {
     if (par.length) { out.push('<p>' + par.join('<br>') + '</p>'); par = []; }
     if (lista) { out.push('<' + lista.t + '>' + lista.items.map((x) => '<li>' + x + '</li>').join('') + '</' + lista.t + '>'); lista = null; }
   };
-  for (const raw of String(t ?? '').replace(/\r/g, '').split('\n')) {
-    const l = raw.trim();
-    if (!l) { cierra(); continue; }
+  const filas = String(t ?? '').replace(/\r/g, '').split('\n');
+  const esItem = (x) => /^(?:[-•*]\s+|\d+[.)]\s+)\S/.test(x);
+  for (let i = 0; i < filas.length; i++) {
+    const l = filas[i].trim();
+    if (!l) {
+      // una línea en blanco entre ítems de una misma lista no la corta (el modelo suele dejar una entre cada ítem)
+      let j = i + 1; while (j < filas.length && !filas[j].trim()) j++;
+      if (!(lista && j < filas.length && esItem(filas[j].trim()))) cierra();
+      continue;
+    }
     const b = /^[-•*]\s+(.+)$/.exec(l); const n = /^\d+[.)]\s+(.+)$/.exec(l);
     if (b || n) {
       const tipo = b ? 'ul' : 'ol';
@@ -703,6 +710,27 @@ async function chatAsk(body, shown) {
   if (lexa) lxHeadMood(mood, true);
   return ok;
 }
+// De cuándo son los datos de las carpetas de Z que usa Lexa (el «recorrido»), con el botón para actualizarlos. Abrir Lexa ya lanza un recorrido solo si los datos
+// están viejos (Z_RESUMEN_HORAS en .env); si hay uno en marcha se muestra el avance y se vuelve a mirar cada 15 segundos mientras esta pantalla esté abierta.
+let LXD_T = null;
+async function lxDatos() {
+  clearTimeout(LXD_T);
+  const el = $('#lxdatos'); if (!el || !can('zstats_ver')) return;
+  let m = null; try { m = await api('GET', '/api/zstats'); } catch (e) { el.textContent = ''; return; }
+  // Si los datos tienen más de 6 horas (o no hay), se pide un recorrido solo, una vez por cada vez que se abre el portal; el botón sirve para pedirlo cuando se quiera.
+  if (!S.lxAuto && !m.actualizando && can('zstats_refrescar') && (!m.disponible || m.antiguedad_horas > 6)) {
+    S.lxAuto = true;
+    try { const r = await api('POST', '/api/zstats/refrescar', {}); if (r['arrancó']) return lxDatos(); } catch (e) { /* el botón queda para reintentar */ }
+  }
+  const btn = can('zstats_refrescar') ? ` <button type="button" class="btn sm" data-act="lxdatosref">${ic('refresh', 'sm')} Actualizar datos ahora</button>` : '';
+  if (m.actualizando) {
+    el.innerHTML = `<span class="spin"></span> Actualizando los datos de las carpetas de Z${m.progreso ? ' (' + esc(m.progreso) + ')' : ''}… Lexa usa los datos anteriores hasta que termine.`;
+    LXD_T = setTimeout(lxDatos, 15000);
+  } else if (m.disponible) {
+    const h = m.antiguedad_horas; const hace = h < 1 ? 'hace menos de 1 hora' : h < 36 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} días`;
+    el.innerHTML = `Datos de las carpetas de Z (los que usa Lexa): <b>${esc(fdate(m.actualizado))}</b> (${hace})${m.incompleto ? ' · el último recorrido quedó incompleto' : ''}.${btn}`;
+  } else el.innerHTML = esc(m.mensaje || 'Todavía no hay datos de las carpetas de Z.') + btn;
+}
 V.asistente = async () => {
   try { S.lexa = await api('GET', '/api/lexa'); } catch (e) { S.lexa = { disponible: false, memoria: true, total: 0, maximo: 25 }; }
   if (S.agMode === undefined) { let p = null; try { p = localStorage.getItem('sv_lexa'); } catch (e) { /* sin acceso al almacenamiento */ } S.agMode = p !== '0'; }
@@ -712,7 +740,7 @@ V.asistente = async () => {
   const sal = hr < 12 ? 'Buen día' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
   const pasa = S.lexa.disponible ? '' : ' disabled title="Lexa todavía no está conectada"';
   return `<div class="lxhero"><div class="lxface" id="lxface">${lexaFace(S.agMode ? 'feliz' : 'neutral', 'lg', true, false, 'neutral')}</div><div class="lxtxt"><h1>${sal}${nm ? ', ' + nm : ''}</h1><p id="lxsub">${esc(lxSub())}</p></div>${S.lexa.disponible ? `<div><button type="button" class="btn sm" data-act="lexamem" title="Lo que Lexa anotó sobre vos: lo podés ver, borrar o apagar">${ic('eye', 'sm')} Lo que recuerda de mí</button></div>` : ''}</div>` +
-    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con Lexa el pedido lo resuelve la inteligencia artificial (solo lee y propone: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}${pasa}>${ic('sparkles', 'sm')} Lexa (IA)</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para Lexa (solo con Lexa prendida)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="${S.agMode ? 'Escribile a Lexa…' : 'Por ejemplo: cambiar DIS206AA por DIS206BA'}" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si Lexa no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button></p><p class="chathint" id="chathint">${S.agMode ? 'Lexa lee y propone; nada se aplica en Magnus ni en las planillas sin que una persona lo apruebe. Podés adjuntar un PDF o una foto (máx. 6 MB).' : 'Modo simple (sin IA). Prendé «Lexa» para charlar y adjuntar un PDF o una foto.'}</p></div>`;
+    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con Lexa el pedido lo resuelve la inteligencia artificial (solo lee y propone: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}${pasa}>${ic('sparkles', 'sm')} Lexa (IA)</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para Lexa (solo con Lexa prendida)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="${S.agMode ? 'Escribile a Lexa…' : 'Por ejemplo: cambiar DIS206AA por DIS206BA'}" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si Lexa no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button></p><p class="chathint" id="lxdatos" aria-live="polite"></p><p class="chathint" id="chathint">${S.agMode ? 'Lexa lee y propone; nada se aplica en Magnus ni en las planillas sin que una persona lo apruebe. Podés adjuntar un PDF o una foto (máx. 6 MB).' : 'Modo simple (sin IA). Prendé «Lexa» para charlar y adjuntar un PDF o una foto.'}</p></div>`;
 };
 
 V.pedidos = async (arg, q) => {
@@ -992,7 +1020,8 @@ V.magnus = async () => {
 
 V.revisiones = async () => {
   const s = await api('GET', '/api/revisions');
-  return head('revisiones', 'Revisiones y obsoletos', 'En una familia pueden convivir varias versiones, pero nunca dos revisiones de la misma versión. La revisión anterior va a la carpeta OBSOLETO.')
+  return head('revisiones', 'Revisiones y obsoletos', 'En una familia pueden convivir varias versiones, pero nunca dos revisiones de la misma versión. La revisión anterior va a la carpeta OBSOLETO. Las carpetas con «obsolet» en el nombre (OBSOLETO, Obsoletos, «… codificación OBSOLETA») no se revisan: ahí es válido todo.')
+  + `<p class="small muted">Esta pantalla solo marca dos revisiones de la <b>misma</b> versión. Una lista de una versión anterior (por ejemplo L1V1 en .ods) que sigue al lado de la nueva (L2V2 en Google Sheets) <b>no</b> se marca acá: eso lo cuenta Lexa como «versión anterior fuera de OBSOLETO».</p>`
   + `<div class="tiles">${tile(s.vigentes, 'documentos vigentes', 'file', 't-gr')}${tile(s.con_varias_versiones, 'familias con varias versiones', 'layers', 't-tl')}${tile(s.por_limpiar.length, 'por limpiar', 'refresh', s.por_limpiar.length ? 't-am' : 't-gr')}</div>
   <div class="panel"><div class="ph">${h2i('layers', 'Qué detecta la limpieza')}${can('cleanup') ? `<button class="btn primary right" data-act="cleanup">${ic('refresh')} Ejecutar la limpieza ahora</button>` : ''}</div>${s.por_limpiar.length ? `<table><tbody>${s.por_limpiar.map((m) => `<tr><td class="mono small">${esc(m.file)}</td><td class="small">pasa a OBSOLETO; queda vigente <b>${esc(m.keep)}</b>${m.overwrote ? ' (pisa uno que ya estaba)' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Todo en orden: una sola revisión vigente por versión.</p>'}</div>`;
 };
@@ -1046,7 +1075,7 @@ async function render() {
   } catch (e) { $('#root').innerHTML = shell(route, `<div class="notice bad">${esc(e.message)}</div>${modOf(route) === 'cronos' ? '<p><a class="btn" href="#/cr-tablero">Ir a mi tablero</a></p>' : ''}`); }
 }
 function afterRender(route) {
-  if (route === 'asistente') { const el = $('#chat'); if (el) el.scrollTop = el.scrollHeight; const i = $('#chatin'); if (i) i.focus(); }
+  if (route === 'asistente') { const el = $('#chat'); if (el) el.scrollTop = el.scrollHeight; const i = $('#chatin'); if (i) i.focus(); lxDatos(); }
   if (route === 'nuevo') { const t = $('#qon'); if (t) t.addEventListener('change', () => { $('#qbox').hidden = !t.checked; }); }
 }
 window.addEventListener('hashchange', () => { document.body.classList.remove('nav-open'); closeModal(); render(); });
@@ -1103,6 +1132,7 @@ document.addEventListener('click', (e) => {
     if (a === 'agok') { await api('POST', `/api/propuestas-agentes/${id}/aprobar`, {}); toast('Propuesta aprobada'); return render(); }
     if (a === 'agno') return modal(`${h2i('alert', 'Rechazar la propuesta')}<div class="f"><label for="agn">Motivo (opcional)</label><input id="agn"></div><div class="acts"><button class="btn bad" data-act="doagno" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'doagno') { await api('POST', `/api/propuestas-agentes/${id}/rechazar`, { nota: $('#agn').value }); closeModal(); toast('Propuesta rechazada'); return render(); }
+    if (a === 'lxdatosref') { const r = await api('POST', '/api/zstats/refrescar', {}); toast(r['arrancó'] ? 'Actualizando los datos de las carpetas: tarda unos minutos.' : 'Ya se estaban actualizando.'); return lxDatos(); }
     if (a === 'lcrefresh') { const r = await api('POST', '/api/zstats/refrescar', {}); toast(r['arrancó'] ? 'Recorrido en marcha: tarda unos minutos. Volvé a abrir esta pantalla más tarde.' : 'Ya hay un recorrido en marcha.'); return render(); }
     if (a === 'lcdl') { const html = t.innerHTML; t.disabled = true; t.innerHTML = '<span class="spin"></span> Armando el Excel…'; try { const r = await api('GET', '/api/zstats/exportar?color=' + encodeURIComponent(t.dataset.color)); dlB64(r); const f = r.resumen.filas; toast('Excel descargado' + (f.naranja !== undefined ? ` · ${f.naranja} naranjas` : '') + (f.amarillo !== undefined ? ` · ${f.amarillo} amarillos` : '')); } finally { t.disabled = false; t.innerHTML = html; } return; }
     if (a === 'pzeval') { toast('Leyendo Magnus y las listas de materiales… puede tardar un momento'); const r = await api('POST', '/api/pase-azul/evaluar', {}); toast(`Listo: ${r.nuevas.length} nueva(s), ${r.actualizadas.length} actualizada(s), ${r.sin_cambios} sin cambios`); return render(); }

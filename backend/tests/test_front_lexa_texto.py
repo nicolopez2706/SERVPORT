@@ -25,5 +25,28 @@ console.log(JSON.stringify([a, b, lexaTexto('')]));""", encoding="utf-8")
     assert vacio == ""
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="hace falta Node para probar el render del front")
+def test_lexa_texto_una_lista_con_lineas_en_blanco_sigue_siendo_una(tmp_path):
+    esc = re.search(r"const esc = (\(v\) => [^\n]+);\n", HTML).group(1)
+    fn = re.search(r"function lexaTexto[\s\S]*?\n}\n", HTML).group(0)
+    js = tmp_path / "t.js"
+    js.write_text("const esc=" + esc + ";\n" + fn + """
+console.log(JSON.stringify(lexaTexto("Hola\\n\\n- Uno\\n\\n- Dos\\n- Tres\\n\\nChau")));""", encoding="utf-8")
+    import json
+    out = json.loads(subprocess.run(["node", str(js)], capture_output=True, text=True, check=True).stdout)
+    assert out.count("<ul>") == 1 and "<li>Uno</li><li>Dos</li><li>Tres</li>" in out and out.endswith("<p>Chau</p>")
+
+
 def test_la_burbuja_de_lexa_usa_el_render():
     assert 'lexaTexto(r.text)' in HTML and 'class="lxt"' in HTML
+
+
+def test_lexa_muestra_de_cuando_son_sus_datos_y_tiene_boton_para_actualizarlos():
+    assert 'id="lxdatos"' in HTML and "async function lxDatos" in HTML and "lxDatos();" in HTML
+    assert "data-act=\"lxdatosref\"" in HTML and "a === 'lxdatosref'" in HTML and "/api/zstats/refrescar" in HTML
+    # solo se pide un recorrido automático por apertura y solo a quien puede refrescar
+    assert "S.lxAuto" in HTML and "can('zstats_refrescar')" in HTML and "m.antiguedad_horas > 6" in HTML
+
+
+def test_la_pantalla_de_revisiones_explica_que_regla_usa():
+    assert "no se revisan: ahí es válido todo" in HTML and "misma</b> versión" in HTML

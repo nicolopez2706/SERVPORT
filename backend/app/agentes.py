@@ -442,6 +442,26 @@ def codigo_armar(u, familia, valores):
 
 MAX_SUGERENCIAS = 25
 RESPUESTA_MAX = 12000                 # una lista de rutas completa no entra en 4000 caracteres
+
+# Si el agente de n8n entrega el texto «en pedacitos» (cada fragmento del modelo en su propia línea: «Fil\nas», «RIT4H\n2MA», «110 50 CD\nL»), se vuelve
+# a juntar. Los fragmentos traen su propio espacio, así que alcanza con sacar el salto que los separa. Solo se toca un texto que lo parece
+# (muchas líneas que empiezan con espacio, minúscula o puntuación de cierre); un texto normal pasa igual.
+_INICIO_FRAGMENTO = re.compile(r"^(?:\s|[a-záéíóúñ%),.:;*])")
+_MARCA_LISTA = re.compile(r"^(?:[-•*] |\d+[.)] )")
+
+
+def juntar_fragmentos(texto):
+    t = str(texto or "")
+    lineas = [x for x in t.split("\n") if x.strip()]
+    sospechosas = sum(1 for x in lineas if _INICIO_FRAGMENTO.match(x) and not _MARCA_LISTA.match(x))
+    if len(lineas) < 8 or sospechosas < 6 or sospechosas * 4 < len(lineas):
+        return t
+
+    def _corrida(m):
+        if len(m.group(0)) == 1:        # un solo salto: era la unión entre fragmentos (salvo que empiece un ítem de lista)
+            return "\n" if _MARCA_LISTA.match(t[m.end():m.end() + 8]) else ""
+        return "\n\n"                   # varios: había un corte de párrafo de verdad
+    return re.sub(r"\n+", _corrida, t)
 ESCANEO_PRESUPUESTO_SEG = 40          # la herramienta de n8n corta a los 60 s: se contesta antes, con lo que haya
 ESCANEO_VIGENCIA_SEG = 600            # un escaneo terminado se reutiliza 10 minutos (no se vuelve a recorrer la red por cada pregunta)
 _ESCANEOS = {}                        # (raíz, familia) -> estado del escaneo que corre (o corrió) en segundo plano
@@ -912,7 +932,7 @@ def consultar(u, body):
         return {"respuesta": falla, "animo": "no_se", "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
                 "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla), "memoria": {"anotadas": [], "olvidadas": 0}, "segundos": seg}
     der = derivacion_validada(data.get("derivacion"), u)
-    respuesta = str(data.get("respuesta", ""))[:RESPUESTA_MAX]
+    respuesta = juntar_fragmentos(data.get("respuesta", ""))[:RESPUESTA_MAX]
     if con_hilo:
         recordar_turno(u, sesion, mensaje + (f" [adjunto: {_limpio(payload['adjunto']['nombre'], 80)}]" if payload.get("adjunto") else ""), respuesta)
     return {"respuesta": respuesta, "animo": lexa.animo(data.get("animo")), "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),

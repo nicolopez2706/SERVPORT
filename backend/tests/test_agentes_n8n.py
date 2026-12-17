@@ -547,3 +547,43 @@ def test_el_mensaje_de_falla_tecnico_solo_lo_ve_sistemas():
     for cod in (403, 404, 500):
         gente = agentes._falla_http(cod, False)
         assert "n8n" not in gente and "N8N" not in gente and "403" not in gente
+
+
+# ---- texto que llega «en pedacitos» (un salto de línea entre cada fragmento del modelo), 17/12/2026
+MUESTRA_PEDACITOS = ("Ac\ná\n va\n el panorama de **\nRC**, con datos\n del 16/\n12/2026\n (re\nvisión\n de\n an\noche):\n\n\n**\n115 carpetas**\n relev\nadas en total\n. De\n esas\n, **76 tienen\n la\n lista leída**\n (66.\n1 %)"
+                     "\n\n-\n Fil\nas naranja\n: **1 carpeta\n** (\n1.3\n % de las \n76 con lista)\n →\n `RIT4H\n2MA \n110 50 CD\n L`, ítem\n sin definir\n\n- Filas amar\nillas\n: **20 carpet\nas** (26\n.3 %)\n- Solo\n filas\n blancas: **\n55 carpetas**\n (72.4\n %)")
+
+
+def test_el_portal_junta_el_texto_partido_en_pedacitos():
+    from app import agentes
+    t = agentes.juntar_fragmentos(MUESTRA_PEDACITOS)
+    assert t.startswith("Acá va el panorama de **RC**, con datos del 16/12/2026 (revisión de anoche):\n\n**115 carpetas** relevadas en total.")
+    assert "`RIT4H2MA 110 50 CD L`" in t and "- Filas naranja: **1 carpeta** (1.3 % de las 76 con lista)" in t
+    assert "\n- Solo filas blancas: **55 carpetas** (72.4 %)" in t
+
+
+def test_el_portal_no_toca_un_texto_normal():
+    from app import agentes
+    normal = "Hola Nico.\n\nTe cuento:\n- Uno\n- Dos\n- Tres\n\nRutas:\n`Z:\\A\\B`\n`Z:\\A\\C`\nListo.\n\nOtra cosa\nen dos líneas\nsolamente.\n"
+    assert agentes.juntar_fragmentos(normal) == normal
+    assert agentes.juntar_fragmentos("") == "" and agentes.juntar_fragmentos(None) == ""
+
+
+def test_el_flujo_apaga_el_streaming_y_repara_los_pedacitos():
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    wf = json.loads((Path(__file__).resolve().parents[2] / "workflows" / "servport-agentes.json").read_text(encoding="utf-8"))
+    agentes_n = [n for n in wf["nodes"] if n["type"].endswith(".agent")]
+    assert agentes_n and all(n["parameters"]["options"].get("enableStreaming") is False for n in agentes_n)
+    codigo = next(n for n in wf["nodes"] if n["name"] == "Verificar salida")["parameters"]["jsCode"]
+    assert "juntarFragmentos(prosa)" in codigo and "juntarFragmentos(obj.respuesta)" in codigo
+    if not shutil.which("node"):
+        return
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "v.js"
+        f.write_text("const $input={first:()=>({json:{output:%s}})};\nconst f=()=>{%s};\nconsole.log(JSON.stringify(f()[0].json));" % (json.dumps(MUESTRA_PEDACITOS), codigo), encoding="utf-8")
+        r = json.loads(subprocess.run(["node", str(f)], capture_output=True, text=True, check=True).stdout)
+    assert r["respuesta"].startswith("Acá va el panorama de **RC**") and "`RIT4H2MA 110 50 CD L`" in r["respuesta"]

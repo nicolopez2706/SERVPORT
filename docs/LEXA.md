@@ -123,3 +123,15 @@ Doc_Productos está en una unidad de red (Z:): recorrerla entera lleva minutos. 
 - **«Bad request - please check your parameters».** Es el mensaje genérico de n8n cuando el portal contesta 400. Antes tapaba el motivo real. Ahora las herramientas del flujo usan `neverError`, así el agente recibe el `detail` del portal. En esta PC lo más probable es que el motivo sea «Todavía no está configurada la exportación de Magnus» (falta `MAGNUS_EXPORT` en `backend\.env`): sin esa exportación ninguna consulta a Magnus (buscar, comparar, proponer altas) puede responder.
 - **Errores al hablar con n8n.** Sistemas ve el detalle (secreto del webhook, flujo sin publicar); el resto ve «Lexa no está disponible en este momento».
 - **Reglas nuevas de Lexa:** un error que no es de permisos no se adivina (se dice el motivo real); el mismo error dos veces corta; «alguna lista» es una sola; sin sermones ni palabras técnicas.
+
+
+## Datos de las carpetas de Z, fragmentos y obsoletos (17/12/2026)
+
+- **De cuándo son los datos.** Lexa (el «analista de Z») no lee Z en vivo: usa el último *recorrido* guardado en `backend/data/z_resumen.json`. En la pantalla de Lexa,
+  debajo del chat, se ve la fecha de esos datos y el botón **Actualizar datos ahora** (lo ven Ingeniería y Sistemas). Al abrir el portal, si los datos tienen más de
+  6 horas, se pide un recorrido solo (una vez por apertura). En `.env`, `Z_RESUMEN_HORAS` (por defecto 24) es cuánto tarda un recorrido *automático de fondo* en repetirse.
+- **Carpeta obsoleta = el nombre contiene «obsolet»** (OBSOLETO, Obsoletos, «… codificación OBSOLETA»). Ahí es válido todo y ni la limpieza ni el recorrido de listas entran.
+- **Dos números que no son el mismo.** «Revisiones y obsoletos» solo marca dos *revisiones de la misma versión*. Lexa, además, cuenta las carpetas con «una versión anterior fuera
+  de OBSOLETO» (por ejemplo `L1V1` en `.ods` al lado de la nueva `L2V2` en Google Sheets, sin ninguna carpeta OBSOLETO). Son reglas distintas.
+- **Texto partido en pedacitos.** Si el agente de n8n entrega la respuesta con un salto de línea entre cada fragmento (`Fil` / `as`), el nodo «Verificar salida» y el portal
+  (`agentes.juntar_fragmentos`) la vuelven a juntar. Además el flujo apaga `enableStreaming` en los dos agentes.

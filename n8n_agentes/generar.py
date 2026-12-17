@@ -264,7 +264,7 @@ def construir():
                                                   "operator": {"type": "boolean", "operation": "true", "singleValue": True}}], "combinator": "and"}, "options": {}},
                   (1320, 400)))
     N.append(nodo(cc["nodo"], "@n8n/n8n-nodes-langchain.agent", 3.1,
-                  {"promptType": "define", "text": "={{ $json.chatInput }}", "options": {"systemMessage": prompt("lexa_charla"), "maxIterations": cc["iter"]}},
+                  {"promptType": "define", "text": "={{ $json.chatInput }}", "options": {"systemMessage": prompt("lexa_charla"), "maxIterations": cc["iter"], "enableStreaming": False}},
                   (1560, 520), onError="continueErrorOutput"))
     N.append(modelo(cc["modelo_nodo"], (1480, 700), "lexa_charla"))
     N.append(nodo("Memoria de Lexa charla", "@n8n/n8n-nodes-langchain.memoryBufferWindow", 1.4,
@@ -277,7 +277,7 @@ def construir():
                                                   "operator": {"type": "boolean", "operation": "true", "singleValue": True}}], "combinator": "and"}, "options": {}},
                   (2040, 520)))
     N.append(nodo(cl["nodo"], "@n8n/n8n-nodes-langchain.agent", 3.1,
-                  {"promptType": "define", "text": "={{ $json.chatInput }}", "options": {"systemMessage": prompt("lexa"), "maxIterations": cl["iter"]}},
+                  {"promptType": "define", "text": "={{ $json.chatInput }}", "options": {"systemMessage": prompt("lexa"), "maxIterations": cl["iter"], "enableStreaming": False}},
                   (2300, 300), onError="continueErrorOutput"))
     N.append(modelo(cl["modelo_nodo"], (2220, 520), "lexa"))
     N.append(nodo("Memoria de Lexa", "@n8n/n8n-nodes-langchain.memoryBufferWindow", 1.4,
@@ -464,6 +464,16 @@ const repararSaltos = (x) => {
   }
   return out;
 };
+// Si el agente entrega el texto «en pedacitos» (un salto de línea entre cada fragmento del modelo: «Fil\nas», «RIT4H\n2MA»), se vuelve a juntar: los
+// fragmentos traen su propio espacio. Solo se toca un texto que lo parece (muchas líneas que empiezan con espacio, minúscula o puntuación de cierre).
+const juntarFragmentos = (x) => {
+  const t = String(x ?? '');
+  const lineas = t.split('\n').filter((l) => l.trim());
+  const esLista = (l) => /^(?:[-•*] |\d+[.)] )/.test(l);
+  const sospechosas = lineas.filter((l) => /^(?:\s|[a-záéíóúñ%),.:;*])/.test(l) && !esLista(l)).length;
+  if (lineas.length < 8 || sospechosas < 6 || sospechosas * 4 < lineas.length) return t;
+  return t.replace(/\n+/g, (corrida, pos) => (corrida.length === 1 ? (esLista(t.slice(pos + 1, pos + 9)) ? '\n' : '') : '\n\n'));
+};
 const intentar = (x) => { try { return JSON.parse(x); } catch (e) { return null; } };
 const leerJson = (crudo) => {
   const sinBloque = quitarBloque(crudo);
@@ -527,12 +537,12 @@ if (!obj || typeof obj.respuesta !== 'string' || !obj.respuesta.trim()) {
   // Si Lexa contestó en prosa (sin JSON), esa prosa es la respuesta: no se la tapa con un error. Un JSON roto o vacío sí es una falla.
   const prosa = quitarBloque(crudo);
   if (prosa && !/^[\[{]/.test(prosa) && !/^ESCALAR\b/i.test(prosa)) {
-    const r = limpiar(prosa).slice(0, 12000);
+    const r = limpiar(juntarFragmentos(prosa)).slice(0, 12000);
     return [{ json: { ok: true, respuesta: afirmaAccion(r) ? r + AVISO_ACCION : r, animo: 'neutral', ...vacio, formato_invalido: true } }];
   }
   return [{ json: { ok: true, respuesta: CIERRE_RESCATE, animo: 'no_se', ...vacio, derivacion: { area: '', motivo: 'El asistente no pudo armar una respuesta clara.', mensaje: '' }, formato_invalido: true } }];
 }
-let respuesta = limpiar(obj.respuesta).trim().slice(0, 12000);
+let respuesta = limpiar(juntarFragmentos(obj.respuesta)).trim().slice(0, 12000);
 if (afirmaAccion(respuesta)) respuesta += AVISO_ACCION;
 return [{ json: { ok: true, respuesta, animo: animoDe(obj.animo),
   acciones: lista(obj.acciones, 10).filter((a) => a && typeof a === 'object').map((a) => ({ tipo: TIPOS.includes(String(a.tipo ?? '')) ? String(a.tipo) : 'enlace', id: a.id ?? null, descripcion: limpiar(a.descripcion).slice(0, 300), enlace: String(a.enlace ?? '').startsWith('#/') ? a.enlace : '' })),

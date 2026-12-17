@@ -29,6 +29,12 @@ XLSX_EXTS = {".xlsx", ".xlsm"}
 EXTS = XLSX_EXTS | {".ods", ".xls"}
 SKIP_DIRS = {"obsoleto", "_registros"}
 OBS = "OBSOLETO"
+
+
+def es_carpeta_obsoleta(nombre):
+    """Una carpeta es obsoleta cuando su nombre CONTIENE «obsolet»: OBSOLETO, Obsoletos, «<código viejo> - codificacion OBSOLETA»… (sin importar mayúsculas).
+    Dentro de una carpeta obsoleta todo es válido (versiones y revisiones repetidas): no se revisa ni se manda a limpiar."""
+    return "obsolet" in str(nombre).lower()
 CTL_SHEET = "Control de cambios"
 SUG_HEADER = "Sugerencias"
 FILE_RE = re.compile(r"(^|[_\-\s])([LD])(\d+)V(\d+)R(\d+)(?=$|[_\-\s.])", re.I)
@@ -1259,7 +1265,7 @@ def cleanup_folders(root, dry_run=False):
         if not base.exists():
             continue
         for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if not _skip_dir(d)]
+            dirnames[:] = [d for d in dirnames if not _skip_dir(d) and not es_carpeta_obsoleta(d)]
             fams = {}
             for fn in filenames:
                 if fn.startswith(("~$", ".tmp_", ".~lock")):

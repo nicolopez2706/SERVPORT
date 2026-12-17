@@ -30,7 +30,7 @@ def decision(r):
 
 # ------------------------------------------------------------------ recorrido
 def _es_obsoleto(nombre):
-    return nombre.lower() == "obsoleto" or nombre.lower().startswith("obsoleto")
+    return engine.es_carpeta_obsoleta(nombre)           # el nombre contiene «obsolet» (OBSOLETO, Obsoletos, «… codificacion OBSOLETA»)
 
 
 def _recorrer(carpeta):
