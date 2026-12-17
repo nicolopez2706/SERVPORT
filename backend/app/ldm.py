@@ -383,21 +383,21 @@ def versiones_producto(carpeta):
     con_version = [it for it in items if it["clave"] is not None and not it["via"].endswith("roto")]
     vigente = max(con_version, key=lambda it: (it["clave"], it["fecha"] or __import__("datetime").date.min), default=None)
     avisos = []
-    if vigente:
-        for it in con_version:
-            if it is not vigente and it["clave"] < vigente["clave"]:
-                avisos.append(f"hay una versión anterior fuera de OBSOLETO ({it['tag']}, {it['via']}): debería ir a OBSOLETO")
-            elif it is not vigente and it["clave"] == vigente["clave"]:
-                avisos.append(f"dos archivos con la misma versión {it['tag']}: no se sabe cuál es el vigente")
-        fv = vigente["fecha"]
-        for it in con_version:
-            if it is not vigente and fv and it["fecha"] and it["fecha"] > fv:
-                avisos.append(f"la fecha de {it['tag']} ({it['fecha']:%d-%m-%Y}) es posterior a la de la vigente {vigente['tag']} ({fv:%d-%m-%Y}): revisar el orden de versiones")
-        if vigente["via"].startswith("Google") and any(it["via"] == "archivo local" for it in con_version):
-            avisos.append("la vigente está en Google Sheets: la copia local es más vieja")
-    for it in items:
-        if it["clave"] is None and not it["via"].endswith("roto"):
-            avisos.append(f"«{it['archivo']}» no tiene versión/revisión en el nombre (LnVnRn)")
+    # REGLA DE NICO (17/12/2026): en una carpeta pueden convivir VARIAS VERSIONES (L1V1 junto a L2V2, un .ods viejo al lado del Google Sheets nuevo), pero NUNCA
+    # dos REVISIONES de la misma versión (L1V1R1 y L1V1R2): la anterior va a OBSOLETO. El formato del nombre no es una regla estricta (un «Ldm_V1_R1» no es un error).
+    # Se avisa solo de lo que rompe esa regla; el resto (versión vieja al lado, nombre distinto, fecha, copia local vieja) NO es un problema.
+    grupos = {}
+    for it in con_version:
+        i = engine.file_info(it["archivo"])
+        grupos.setdefault((i["kind"], i["n"], i["v"]), []).append(it)
+    for its in grupos.values():
+        if len(its) < 2:
+            continue
+        etiquetas = sorted({it["tag"] for it in its})
+        if len(etiquetas) > 1:
+            avisos.append(f"hay dos revisiones de la misma versión fuera de OBSOLETO ({', '.join(etiquetas)}): solo puede quedar la última, la anterior debe ir a OBSOLETO")
+        else:
+            avisos.append(f"hay dos archivos con la misma versión y revisión {etiquetas[0]} fuera de OBSOLETO: no se sabe cuál es el vigente (¿una copia?)")
     return [{"archivo": it["archivo"], "via": it["via"], "version": it["tag"], "fecha": f"{it['fecha']:%d-%m-%Y}" if it["fecha"] else "", "vigente": it is vigente} for it in items], avisos
 
 

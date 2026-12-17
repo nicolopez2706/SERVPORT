@@ -203,16 +203,16 @@ def test_versiones_de_la_lista_y_avisos(ag):
     from app import ldm
     u, docs = ag
     base = docs / "RC" / P / "VER1 prueba" / "02 - Listado de Materiales"
-    for n in ("VER1_L1V1R3_24-04-2025.xlsx", "VER1_L1V2R0_01-02-2025.xlsx", "VER1_sin_version.xlsx"):
+    for n in ("VER1_L1V1R3_24-04-2025.xlsx", "VER1_L1V1R4_01-05-2025.xlsx", "VER1_L1V2R0_01-02-2025.xlsx", "VER1_sin_version.xlsx"):
         _ldm(base / n, [None])
     (base / "OBSOLETO").mkdir()
     _ldm(base / "OBSOLETO" / "VER1_L1V0R1_x.xlsx", [None])                  # dentro de OBSOLETO no se mira
     (base / "VER1_L1V3R0_x.gsheet - Acceso directo.lnk").write_bytes(b"x")
     versiones, avisos = ldm.versiones_producto(base.parent)
-    assert {v["version"] for v in versiones} == {"L1V1R3", "L1V2R0", "", "L1V3R0"}
+    assert {v["version"] for v in versiones} == {"L1V1R3", "L1V1R4", "L1V2R0", "", "L1V3R0"}
     assert next(v for v in versiones if v["vigente"])["version"] == "L1V3R0"           # la última: mayor versión
-    txt = " | ".join(avisos)
-    assert "versión anterior fuera de OBSOLETO" in txt and "no tiene versión" in txt and "copia local es más vieja" in txt
+    # Regla de Nico: conviven versiones (V1, V2, V3), pero no dos revisiones de la misma versión (R3 y R4 de V1). El nombre sin versión y la copia local vieja no son error.
+    assert len(avisos) == 1 and "dos revisiones de la misma versión" in avisos[0] and "L1V1R3" in avisos[0] and "L1V1R4" in avisos[0]
     p = A.producto(u["escaner_doc"], "VER1")
     assert p["avisos_de_versiones"] and any(v["vigente"] for v in p["versiones_de_la_lista"])
     hall = A.doc_escanear(u["escaner_doc"], "RC")["hallazgos"]

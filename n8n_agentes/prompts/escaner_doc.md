@@ -10,7 +10,7 @@ Revisar las carpetas de productos de `Doc_Productos` y **reportar** fallas, repe
 - `codigo_leer(codigo)` → valida un código contra los instructivos.
 
 ## Reglas de negocio para interpretar bien
-1. **Última revisión, siempre**: la lista vigente es la de mayor versión (V) y, dentro de ella, mayor revisión (R); las anteriores deben estar en `OBSOLETO`. Una versión anterior **fuera** de OBSOLETO es un hallazgo a ordenar, no a borrar (vos nunca movés nada).
+1. **Última revisión, siempre**: la lista vigente es la de mayor versión (V) y, dentro de ella, mayor revisión (R); pueden convivir **versiones** distintas (`L1V1` junto a `L2V2`), pero **nunca dos revisiones de la misma versión** (`L1V1R1` y `L1V1R2`): la anterior va a `OBSOLETO`. Eso es un hallazgo a ordenar, no a borrar (vos nunca movés nada). Una versión anterior al lado de la nueva y el formato del nombre del archivo **no** son un problema.
 2. **Familias sin instructivo** (UPS, conversores, filtros de armónicos, RG, RGSC, varias subfamilias de transformadores) aparecen como `codigo_sin_regla`: **no es un error del producto**; es un faltante de reglas (lo escribe Luca). Informalos **aparte**, en un solo bloque.
 3. Una carpeta cuya lista vigente es un **acceso directo a Google Sheets** cuenta como «con lista». Nunca afirmes «falta la lista» si la herramienta no devolvió `sin_lista`.
 4. Dentro de `OBSOLETO` no se revisa nada: no reportes repetidos ni versiones allí.

@@ -54,5 +54,45 @@ def test_la_pantalla_de_revisiones_explica_que_regla_usa():
 
 def test_el_recorrido_anterior_al_ajuste_de_reglas_se_rehace_solo():
     html = (Path(__file__).resolve().parents[1] / "app" / "static" / "index.html").read_text(encoding="utf-8")
-    assert "REGLAS_DE_AVISOS_DESDE = '2026-12-17T11:50:00'" in html
+    assert "REGLAS_DE_AVISOS_DESDE = '2026-12-17T12:16:00'" in html
     assert "String(m.actualizado || '') < REGLAS_DE_AVISOS_DESDE" in html
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="hace falta Node para probar el chat guardado")
+def test_el_chat_de_lexa_sobrevive_a_recargar_la_pagina(tmp_path):
+    """Se guarda al dibujar el chat, se restaura al volver a entrar (misma persona, menos de 24 h) y se borra al cerrar sesión o con «Nueva conversación»."""
+    partes = [re.search(pat, HTML).group(0) for pat in (r"const CHAT_HORAS[^\n]+\n", r"const chatClave[^\n]+\n", r"function chatGuardar[\s\S]*?\n}\n",
+                                                          r"function chatRestaurar[\s\S]*?\n}\n", r"function chatNuevo[^\n]+\n")]
+    js = tmp_path / "t.js"
+    js.write_text("""
+const store = {}; const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+const S = { user: { email: 'Nico@x.com', name: 'Nico' }, chat: [], agSes: null };
+""" + "".join(partes) + """
+const out = {};
+S.chat = [{ role: 'bot', reply: { lexa: true, text: 'Hola', fresh: true } }, { role: 'me', text: 'Dame las rutas' }, { role: 'bot', pending: true, lexa: true },
+          { role: 'bot', reply: { lexa: true, text: 'Z:\\\\Doc\\\\RC\\\\RIM', fresh: true } }];
+S.agSes = 'cabc123'; chatGuardar();
+out.clave = Object.keys(store);
+S.chat = []; S.agSes = null; S.chatRestaurado = null;                      // «recarga»: el estado vuelve a vacío
+chatRestaurar();
+out.mensajes = S.chat.length; out.ultimo = S.chat[S.chat.length - 1].reply.text; out.fresh = S.chat[0].reply.fresh; out.ses = S.agSes;
+// otra persona no ve la conversación
+S.user = { email: 'otra@x.com', name: 'Otra' }; S.chat = []; S.chatRestaurado = null; chatRestaurar(); out.otra = S.chat.length;
+// vencida (más de 24 h)
+S.user = { email: 'Nico@x.com', name: 'Nico' }; const d = JSON.parse(store['sv_chat_nico@x.com']); d.t = Date.now() - 25 * 3600 * 1000; store['sv_chat_nico@x.com'] = JSON.stringify(d);
+S.chat = []; S.chatRestaurado = null; chatRestaurar(); out.vencida = S.chat.length; out.borrada = !('sv_chat_nico@x.com' in store);
+// guardado dañado: no rompe
+store['sv_chat_nico@x.com'] = '{no es json'; S.chat = []; S.chatRestaurado = null; chatRestaurar(); out.danado = S.chat.length;
+// nueva conversación
+S.chat = [{ role: 'me', text: 'x' }]; chatGuardar(); chatNuevo(); out.nueva = [S.chat.length, 'sv_chat_nico@x.com' in store];
+console.log(JSON.stringify(out));""", encoding="utf-8")
+    import json
+    o = json.loads(subprocess.run(["node", str(js)], capture_output=True, encoding="utf-8", errors="replace", check=True).stdout)
+    assert o["clave"] == ["sv_chat_nico@x.com"] and o["mensajes"] == 3 and o["ultimo"] == "Z:\\Doc\\RC\\RIM" and o["fresh"] is False and o["ses"] == "cabc123"
+    assert o["otra"] == 0 and o["vencida"] == 0 and o["borrada"] is True and o["danado"] == 0 and o["nueva"] == [0, False]
+
+
+def test_el_chat_se_restaura_al_entrar_y_se_borra_al_salir():
+    assert "if (!S.chat.length) chatRestaurar();" in HTML and "chatGuardar();" in HTML.split("function drawChat()")[1].split("\n")[0]
+    assert "removeItem(chatClave())" in HTML.split("function logout()")[1].split("\n")[0]
+    assert 'data-act="chatnuevo"' in HTML and "a === 'chatnuevo'" in HTML

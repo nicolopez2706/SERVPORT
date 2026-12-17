@@ -207,12 +207,12 @@ def test_el_resumen_cuenta_carpetas_y_no_avisos(zs):
         agentes.registrar(con, n)
     con.commit(); con.close()
     r0 = Z._est["datos"]["productos"][0]
-    Z._est["datos"]["productos"] = [dict(r0, av=["hay una versión anterior fuera de OBSOLETO (L1V1R3, archivo local): debería ir a OBSOLETO",
-                                                  "la vigente está en Google Sheets: la copia local es más vieja"])]
+    Z._est["datos"]["productos"] = [dict(r0, av=["hay dos revisiones de la misma versión fuera de OBSOLETO (L1V1R3, L1V1R4): solo puede quedar la última, la anterior debe ir a OBSOLETO",
+                                                  "hay dos archivos con la misma versión y revisión L1V2R0 fuera de OBSOLETO: no se sabe cuál es el vigente (¿una copia?)"])]
     tok = make_token(agentes.correo("analista_z"))
     st, r = dispatch("GET", "/api/agente/z/resumen", {}, {}, tok)
     assert st == 200 and r["carpetas_con_cada_hallazgo"]["version"] == 1
-    assert r["carpetas_con_aviso_de_version_por_clase"]["version_anterior_fuera_de_obsoleto"] == 1
-    assert r["carpetas_con_aviso_de_version_por_clase"]["copia_local_mas_vieja_con_vigente_en_google"] == 1
+    assert r["carpetas_con_aviso_de_version_por_clase"]["revisiones_de_la_misma_version"] == 1
+    assert r["carpetas_con_aviso_de_version_por_clase"]["misma_version_y_revision_repetida"] == 1
     st, r = dispatch("GET", "/api/agente/z/inconsistencias", {}, {}, tok)
     assert r["cantidad_por_tipo"]["version"] == 2 and r["carpetas_con_cada_hallazgo"]["version"] == 1 and "CARPETAS" in r["aclaracion"]

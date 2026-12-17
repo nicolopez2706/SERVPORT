@@ -131,8 +131,7 @@ Doc_Productos está en una unidad de red (Z:): recorrerla entera lleva minutos. 
   debajo del chat, se ve la fecha de esos datos y el botón **Actualizar datos ahora** (lo ven Ingeniería y Sistemas). Al abrir el portal, si los datos tienen más de
   6 horas, se pide un recorrido solo (una vez por apertura). En `.env`, `Z_RESUMEN_HORAS` (por defecto 24) es cuánto tarda un recorrido *automático de fondo* en repetirse.
 - **Carpeta obsoleta = el nombre contiene «obsolet»** (OBSOLETO, Obsoletos, «… codificación OBSOLETA»). Ahí es válido todo y ni la limpieza ni el recorrido de listas entran.
-- **Dos números que no son el mismo.** «Revisiones y obsoletos» solo marca dos *revisiones de la misma versión*. Lexa, además, cuenta las carpetas con «una versión anterior fuera
-  de OBSOLETO» (por ejemplo `L1V1` en `.ods` al lado de la nueva `L2V2` en Google Sheets, sin ninguna carpeta OBSOLETO). Son reglas distintas.
+- **Una sola regla de versiones (17/12/2026, criterio de Nico).** En una carpeta conviven varias *versiones* (`L1V1` junto a `L2V2`), pero nunca dos *revisiones de la misma versión* (`L1V1R1` y `L1V1R2`): la anterior va a OBSOLETO. El formato del nombre (`Ldm_V1_R1`, sin fecha) no es una regla estricta. `ldm.versiones_producto` solo avisa «dos revisiones de la misma versión» y «dos archivos con la misma versión y revisión» (posible copia); ya no avisa por versión anterior al lado, nombre sin `LnVnRn`, fecha ni copia local vieja. La pantalla «Revisiones y obsoletos» y Lexa usan la misma regla.
 - **Texto partido en pedacitos.** Si el agente de n8n entrega la respuesta con un salto de línea entre cada fragmento (`Fil` / `as`), el nodo «Verificar salida» y el portal
   (`agentes.juntar_fragmentos`) la vuelven a juntar. Además el flujo apaga `enableStreaming` en los dos agentes.
 
@@ -143,4 +142,8 @@ Auditoría de la familia RC contra Z: (solo nombres): las listas de RIT *Product
 - `z_inconsistencias` con `tipo` devuelve además `lista_para_pegar` (una línea por carpeta con su ruta real) y `cantidad_exacta_de_carpetas_listadas`; los prompts de `analista_z` y Lexa piden copiarla tal cual y que la cantidad anunciada sea igual a las líneas escritas.
 - `agentes.corregir_rutas`: si una línea de la respuesta trae una ruta que no coincide con la del índice de Z para esa carpeta (y el nombre identifica una sola), se reemplaza por la real. Si el nombre es ambiguo o desconocido no se toca.
 - `agentes.sin_letras_ajenas` (portal) y `sinLetrasAjenas` («Verificar salida» de n8n) sacan caracteres chinos/japoneses/coreanos.
-- `REGLAS_DE_AVISOS_DESDE` (17/12/2026 11:50): un recorrido anterior se marca con `datos_anteriores_al_ajuste_de_reglas` (Lexa lo dice y manda a «Actualizar datos ahora») y la pantalla de Lexa lo vuelve a pedir sola.
+- `REGLAS_DE_AVISOS_DESDE` (17/12/2026 12:16): un recorrido anterior se marca con `datos_anteriores_al_ajuste_de_reglas` (Lexa lo dice y manda a «Actualizar datos ahora») y la pantalla de Lexa lo vuelve a pedir sola.
+
+## La conversación sobrevive a recargar la página (17/12/2026)
+
+El chat de Lexa se guarda en el navegador (`localStorage`, clave `sv_chat_<correo>`) cada vez que se dibuja: hasta 60 mensajes, por 24 horas, solo de esa persona, con la sesión de charla (`agSes`) para que Lexa mantenga el hilo. Al abrir la pantalla de Lexa, si no hay chat en memoria, se restaura. Se borra al cerrar sesión o con el botón **Nueva conversación**. Si el navegador no deja guardar, todo sigue como antes (al recargar empieza de cero). Está en `index.html` (`chatGuardar`, `chatRestaurar`, `chatNuevo`).
