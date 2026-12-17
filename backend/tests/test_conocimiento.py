@@ -291,3 +291,53 @@ def test_un_archivo_que_da_error_al_leerse_se_informa_y_los_demas_siguen(z, tmp_
     monkeypatch.setitem(C.LECTORES, ".docx", mala)
     rep = C.construir(z, tmp_path / "c", log=lambda *_: None)
     assert rep["guardados"] >= 2 and any("no se pudo leer" in m for m in rep["omitidos"])
+
+
+def test_rrhh_registros_curriculums_y_antecedentes_nunca_entran(tmp_path):
+    raiz = tmp_path / "Z"
+    base = raiz / "Calidad" / "CALIDAD"
+    texto = ["Contenido de prueba suficientemente largo para superar el mínimo de texto útil de un documento. " * 4]
+    _docx(base / "FICHAS DE PROCESO" / "FP 08 RECURSOS HUMANOS" / "DESCRIPCIONES DE PUESTOS" / "Responsable de suministro.docx", texto)
+    _docx(base / "PROCEDIMIENTOS GENERALES" / "PG 03 AUDITORIAS INTERNAS" / "REGISTROS PG 03" / "2022" / "Informe de Auditoria.docx", texto)
+    _docx(base / "PROCEDIMIENTOS GENERALES" / "PG 03 AUDITORIAS INTERNAS" / "CV-Maria Perez.docx", texto)
+    _docx(base / "INSTRUCTIVOS" / "Instructivos FP 06" / "Registros Completados" / "Calibracion.docx", texto)
+    _docx(base / "INSTRUCTIVOS" / "Instructivos FP 03 Compras" / "IFP03 05 A - COMPRAS NACIONALES.docx", texto)          # este sí
+    _docx(raiz / "Administracion" / "INSTRUCTIVOS" / "Contabilidad" / "Instructivo de Registros contables.docx",
+          ["Texto distinto: los registros contables se cargan en el sistema el primer día hábil y se controlan contra el extracto. " * 4])     # «registros» en el nombre de un instructivo: sí
+    rep = C.construir(raiz, tmp_path / "c", log=lambda *_: None)
+    fuentes = " ".join(p.read_text(encoding="utf-8").split("\n")[2] for p in (tmp_path / "c").glob("*.md") if not p.name.startswith("00-"))
+    assert "COMPRAS NACIONALES" in fuentes and "Registros contables" in fuentes
+    for no in ("RECURSOS HUMANOS", "REGISTROS PG 03", "CV-Maria", "Registros Completados"):
+        assert no not in fuentes, no
+    assert rep["guardados"] == 2
+
+
+def test_lo_ya_guardado_que_hoy_estaria_bloqueado_se_borra_de_la_salida(tmp_path):
+    sal = tmp_path / "c"
+    sal.mkdir()
+    viejo = sal / "viejo.md"
+    viejo.write_text("---\ntitulo: Responsable\nfuente: Z:/Calidad/CALIDAD/FICHAS DE PROCESO/FP 08 RECURSOS HUMANOS/DESCRIPCIONES DE PUESTOS/x.docx\ntipo: ficha\n---\ntexto\n", encoding="utf-8")
+    bueno = sal / "bueno.md"
+    bueno.write_text("---\ntitulo: Compras\nfuente: Z:/Calidad/CALIDAD/INSTRUCTIVOS/Instructivos FP 03 Compras/IFP03.docx\ntipo: instructivo\n---\ntexto\n", encoding="utf-8")
+    assert C.purgar(sal) == 1 and not viejo.exists() and bueno.exists()
+
+
+def test_lee_documentos_doc_viejos_sin_libreoffice_con_tablas_y_acentos(tmp_path):
+    pytest.importorskip("olefile")
+    import shutil
+    import subprocess
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        pytest.skip("hace falta LibreOffice solo para fabricar el .doc de prueba")
+    docx = pytest.importorskip("docx")
+    d = docx.Document()
+    d.add_paragraph("Instructivo de compras nacionales. Abastecimiento verifica el precio.")
+    d.add_paragraph("Se registra la recepción: ñandú, “comillas”.")
+    tab = d.add_table(rows=2, cols=2)
+    for (r, c), v in {(0, 0): "Etapa", (0, 1): "Responsable", (1, 0): "Pedido", (1, 1): "Abastecimiento"}.items():
+        tab.cell(r, c).text = v
+    d.save(str(tmp_path / "t.docx"))
+    subprocess.run([soffice, "--headless", "--convert-to", "doc", "--outdir", str(tmp_path), str(tmp_path / "t.docx")], capture_output=True, timeout=120)
+    texto = C._limpiar_marcas_word(C._texto_doc_binario(tmp_path / "t.doc"))
+    assert "Abastecimiento verifica el precio." in texto and "ñandú, “comillas”" in texto
+    assert "Etapa | Responsable\nPedido | Abastecimiento" in texto

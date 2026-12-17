@@ -14,7 +14,7 @@ Uso (PowerShell, en la carpeta backend, con el entorno virtual activado):
     python construir_conocimiento.py --z Z:\\ --tiempo 900    corta a los 15 minutos y guarda lo hecho; al repetirlo sigue donde quedó
     python construir_conocimiento.py --z Z:\\ --solo "Calidad" solo las raíces cuyo nombre contenga ese texto
     python construir_conocimiento.py --listar                 muestra qué hay ya armado
-Para leer PDF hace falta `pip install pypdf` (o tener `pdftotext`). Imprime un reporte y lo guarda en `_reporte.txt`."""
+Para leer PDF hace falta `pip install pypdf` (o tener `pdftotext`); para leer los .doc viejos, `pip install olefile` (o tener LibreOffice). Imprime un reporte y lo guarda en `_reporte.txt`."""
 import argparse
 import hashlib
 import os
@@ -58,7 +58,10 @@ MAX_TEXTO = 80_000            # caracteres por documento
 MIN_TEXTO = 200
 
 # Palabras (ya sin tildes ni mayúsculas) que, en el nombre de un archivo o carpeta, lo dejan afuera.
-BLOQUEADO = ("clave", "contrasena", "password", "tarjeta", "sueldo", "salario", "haberes", "liquidacion de", "recibo de", "aguinaldo", "laboral",
+# Además: recursos humanos y sus registros, currículums, antecedentes y certificados de personas, y las carpetas de «registros» (formularios ya completados: calibraciones,
+# auditorías con antecedentes de auditores, etc.). Los instructivos que explican cómo se llena un registro están en la carpeta del instructivo, no en «Registros».
+BLOQUEADO = ("recursos humanos", "rrhh", "descripciones de puestos", "curriculum", "curriculo", "antecedentes", "descartados", "cv-", "cv ", " cv.",
+             "clave", "contrasena", "password", "tarjeta", "sueldo", "salario", "haberes", "liquidacion de", "recibo de", "aguinaldo", "laboral",
              "legajo", "listado de personal", "finanzas", "cuenta bancaria", "cuentas bancarias", "cbu", "credencial", "token", "obsoleto", "thumbs", "copia de seguridad", ".bak", "papelera")
 # En una línea: palabras que marcan un dato de acceso o de sueldo. Se descartan si traen además un valor.
 _ACCESO = re.compile(r"\b(clave|contrase[nñ]a|password|passwd|pin|token|usuario|user|login|cuenta|alias|cbu|cvu|iban|swift)\b[^\n]{0,40}?[:=\-]\s*\S+", re.I)
@@ -85,8 +88,10 @@ def sin_tildes(s):
     return "".join(c for c in unicodedata.normalize("NFD", str(s)) if unicodedata.category(c) != "Mn").lower()
 
 
-def bloqueado(nombre):
+def bloqueado(nombre, es_carpeta=False):
     n = sin_tildes(nombre)
+    if es_carpeta and re.search(r"\bregistros\b", n):                 # carpetas «Registros»: formularios ya completados
+        return True
     return any(p in n for p in BLOQUEADO)
 
 
@@ -160,7 +165,9 @@ def leer_pptx(ruta):
 
 def leer_pdf(ruta):
     try:
+        import logging
         import pypdf  # type: ignore
+        logging.getLogger("pypdf").setLevel(logging.CRITICAL)       # PDF con fuentes raras: los avisos de pypdf no sirven de nada acá
         r = pypdf.PdfReader(str(ruta))
         return "\n\n".join((p.extract_text() or "") for p in r.pages[:120])
     except ImportError:
@@ -182,16 +189,99 @@ def leer_texto(ruta):
     return datos.decode("latin-1")
 
 
+def _texto_doc_binario(ruta):
+    """Texto de un .doc (Word 97-2003) sin LibreOffice: lee las «piezas» de texto del documento principal. Necesita `pip install olefile`."""
+    import struct
+    try:
+        import olefile  # type: ignore
+    except ImportError:
+        raise RuntimeError("falta olefile (pip install olefile) o LibreOffice para leer .doc")
+    ole = olefile.OleFileIO(str(ruta))
+    try:
+        wd = ole.openstream("WordDocument").read()
+        if len(wd) < 0x1A6 or struct.unpack_from("<H", wd, 0)[0] != 0xA5EC:
+            raise RuntimeError("formato .doc no soportado")
+        flags = struct.unpack_from("<H", wd, 0x0A)[0]
+        if flags & 0x0100:
+            raise RuntimeError("documento .doc con contraseña")
+        tabla = ole.openstream("1Table" if flags & 0x0200 else "0Table").read()
+    finally:
+        ole.close()
+    ccp_text = struct.unpack_from("<i", wd, 0x4C)[0]
+    fc_clx, lcb_clx = struct.unpack_from("<II", wd, 0x1A2)
+    clx = tabla[fc_clx:fc_clx + lcb_clx]
+    pos = 0
+    while pos < len(clx) and clx[pos] == 1:                       # Prc: se saltea
+        pos += 3 + struct.unpack_from("<H", clx, pos + 1)[0]
+    if pos >= len(clx) or clx[pos] != 2:
+        raise RuntimeError("no se encontró la tabla de texto del .doc")
+    lcb = struct.unpack_from("<I", clx, pos + 1)[0]
+    plc = clx[pos + 5:pos + 5 + lcb]
+    n = (lcb - 4) // 12
+    cps = struct.unpack_from(f"<{n + 1}I", plc, 0)
+    trozos = []
+    for k in range(n):
+        fc = struct.unpack_from("<I", plc, (n + 1) * 4 + k * 8 + 2)[0]
+        desde, hasta = cps[k], min(cps[k + 1], ccp_text)
+        if hasta <= desde:
+            break
+        largo = hasta - desde
+        if fc & 0x40000000:                                       # texto comprimido (cp1252)
+            ini = (fc & 0x3FFFFFFF) // 2
+            trozos.append(wd[ini:ini + largo].decode("cp1252", "replace"))
+        else:
+            ini = fc
+            trozos.append(wd[ini:ini + largo * 2].decode("utf-16-le", "replace"))
+    return "".join(trozos)
+
+
+def _limpiar_marcas_word(texto):
+    """Marcas de control de Word: fin de párrafo, de celda, saltos y códigos de campo (se queda con el resultado del campo, no con el código)."""
+    texto = texto.replace("\x07\x07", "\n")                       # fin de fila de tabla
+    sal, campo = [], []                                           # campo: pila de estados («codigo» o «resultado»)
+    for c in texto:
+        if c == "\x13":
+            campo.append("codigo")
+        elif c == "\x14":
+            if campo:
+                campo[-1] = "resultado"
+        elif c == "\x15":
+            if campo:
+                campo.pop()
+        elif "codigo" in campo:
+            continue
+        elif c == "\r":
+            sal.append("\n")
+        elif c == "\x07":
+            sal.append(" | ")
+        elif c in ("\x0b", "\x0c"):
+            sal.append("\n")
+        elif c == "\x1e" or c == "\x1f":
+            sal.append("-")
+        elif c < " " and c not in "\n\t":
+            continue
+        else:
+            sal.append(c)
+    t = "".join(sal)
+    t = re.sub(r" \| (?=\n)", "", t)                              # el último « | » de cada fila
+    t = re.sub(r"(?:\s*\|\s*){3,}", " | ", t)
+    return t
+
+
 def leer_doc(ruta):
-    exe = shutil.which("soffice") or shutil.which("libreoffice")
-    if not exe:
-        raise RuntimeError("archivo .doc viejo: hace falta LibreOffice para leerlo")
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run([exe, "--headless", "--convert-to", "txt:Text", "--outdir", tmp, str(ruta)], capture_output=True, timeout=120)
-        sal = next(Path(tmp).glob("*.txt"), None)
-        if not sal:
-            raise RuntimeError("LibreOffice no pudo convertir el .doc")
-        return leer_texto(sal)
+    """.doc viejo: primero con el lector propio (rápido, sin instalar nada grande); si no puede, con LibreOffice si está."""
+    try:
+        return _limpiar_marcas_word(_texto_doc_binario(ruta))
+    except Exception as e1:
+        exe = shutil.which("soffice") or shutil.which("libreoffice")
+        if not exe:
+            raise RuntimeError(f"no se pudo leer el .doc ({str(e1)[:60]}) y no hay LibreOffice")
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([exe, "--headless", "--convert-to", "txt:Text", "--outdir", tmp, str(ruta)], capture_output=True, timeout=120)
+            sal = next(Path(tmp).glob("*.txt"), None)
+            if not sal:
+                raise RuntimeError("LibreOffice no pudo convertir el .doc")
+            return leer_texto(sal)
 
 
 LECTORES = {".docx": leer_docx, ".odt": leer_odt, ".pptx": leer_pptx, ".pdf": leer_pdf, ".txt": leer_texto, ".md": leer_texto, ".doc": leer_doc}
@@ -279,7 +369,7 @@ def candidatos(raiz_z, solo=""):
         except OSError:
             continue
         for dirpath, dirnames, archivos in os.walk(base, onerror=lambda e: None):
-            dirnames[:] = sorted(d for d in dirnames if not bloqueado(d))
+            dirnames[:] = sorted(d for d in dirnames if not bloqueado(d, True))
             for nombre in sorted(archivos):
                 try:
                     if bloqueado(nombre) or nombre.startswith("~$"):
@@ -288,7 +378,7 @@ def candidatos(raiz_z, solo=""):
                     real = p
                     if p.suffix.lower() == ".lnk":
                         real = _resolver_destino(p, raiz_z)
-                        if real is None or bloqueado(real.name) or any(bloqueado(x) for x in real.relative_to(raiz_z).parts[:-1]):
+                        if real is None or bloqueado(real.name) or any(bloqueado(x, True) for x in real.relative_to(raiz_z).parts[:-1]):
                             continue
                     if real.suffix.lower() not in EXTENSIONES:
                         continue
@@ -303,6 +393,35 @@ def candidatos(raiz_z, solo=""):
                 except (OSError, ValueError):
                     continue
                 yield real, rel_mostrada, tipo
+
+
+def _ruta_bloqueada(rel):
+    """¿Esta ruta relativa a Z: hoy está bloqueada (por nombre de archivo o de cualquiera de sus carpetas)?"""
+    partes = [p for p in re.split(r"[\\/]+", rel) if p]
+    if partes and partes[0].lower() == "z:":
+        partes = partes[1:]
+    return any(bloqueado(x, True) for x in partes[:-1]) or (bool(partes) and bloqueado(partes[-1]))
+
+
+def purgar(salida):
+    """Borra de la carpeta de salida (solo de ESA carpeta, que arma este mismo programa) los documentos que hoy ya no se permitirían.
+    Así, si se agrega un bloqueo nuevo, no queda nada viejo guardado. Z: no se toca."""
+    n = 0
+    for p in Path(salida).glob("*.md"):
+        if p.name.startswith("00-"):
+            continue
+        try:
+            cab = p.read_text(encoding="utf-8", errors="replace")[:900]
+        except OSError:
+            continue
+        m = re.search(r"^fuente:\s*(.+)$", cab, re.M)
+        if m and _ruta_bloqueada(m.group(1).strip()):
+            try:
+                p.unlink()
+                n += 1
+            except OSError:
+                pass
+    return n
 
 
 def _slug(rel):
@@ -323,6 +442,7 @@ def construir(raiz_z, salida, tiempo=0, solo="", log=print):
     def omitir(motivo, rel):
         rep["omitidos"].setdefault(motivo, []).append(rel)
 
+    rep["purgados"] = purgar(salida)
     hashes, indice = {}, []
     for real, rel, tipo in candidatos(raiz_z, solo):
         if tiempo and time.monotonic() - t0 > tiempo:
@@ -396,6 +516,8 @@ def texto_reporte(rep):
          f"Líneas descartadas por ser claves, cuentas o sueldos: {rep['lineas_descartadas']} · datos tapados (correos, números, importes): {rep['datos_tapados']}"]
     if rep["cortado_por_tiempo"]:
         l.append("SE CORTÓ POR TIEMPO: volvé a correrlo para seguir.")
+    if rep.get("purgados"):
+        l.append(f"Borrados de la carpeta de salida por estar hoy bloqueados (RR.HH., registros, currículums…): {rep['purgados']}")
     for motivo, lista in sorted(rep["omitidos"].items()):
         l.append(f"Omitidos ({len(lista)}) · {motivo}")
         l += [f"    {x}" for x in lista[:15]] + ([f"    … y {len(lista) - 15} más"] if len(lista) > 15 else [])
