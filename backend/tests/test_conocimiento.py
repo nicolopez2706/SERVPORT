@@ -357,3 +357,21 @@ def test_un_emoji_cortado_a_la_mitad_no_rompe_el_armado():
     texto, _, _ = C.limpiar("Instructivo de compras\nPaso 1 \ud83c sigue \ud83d\ude00 y termina\n")
     texto.encode("utf-8")                                                       # no debe lanzar
     assert "sigue" in texto and "\ud83c" not in texto
+
+
+def test_una_linea_suelta_con_dato_sensible_se_saca_pero_el_instructivo_se_guarda(z, tmp_path, monkeypatch):
+    """Antes un solo renglón raro tiraba el instructivo entero (pasó con instructivos de facturación y comercio exterior)."""
+    monkeypatch.setattr(C, "limpiar", lambda t: (t, 0, 0))                      # como si la limpieza no hubiera visto ese renglón
+    pasos = [f"Paso {i}: se revisa el comprobante y se registra en el sistema de la empresa." for i in range(1, 30)]
+    _docx(z / "Administracion" / "INSTRUCTIVOS" / "Cargar facturas.docx", pasos[:10] + ["Consultas a maria.perez@ejemplo.com.ar"] + pasos[10:])
+    sal = tmp_path / "c"
+    rep = C.construir(z, sal, solo="Administracion", log=lambda *_: None)
+    assert rep["guardados"] == 2                                                # este y «Presentar el informe» (ya estaba en el árbol de prueba)
+    guardado = "".join(p.read_text(encoding="utf-8") for p in sal.glob("*.md") if "indice" not in p.name)
+    assert "Paso 29" in guardado and "@" not in guardado
+
+
+def test_la_basura_tecnica_no_entra():
+    for n in (".venv", "site-packages", "__MACOSX", "wamp_old_11-05-2018", "phpMyAdmin-4.7.4", "Licencias_Software", "LICENSE.txt", "gestion_transformadores_slackbot"):
+        assert C.bloqueado(n, es_carpeta=True), n
+    assert not C.bloqueado("Instructivo de facturación.docx") and not C.bloqueado("I FP 06.07 Verificacion copa Ford")

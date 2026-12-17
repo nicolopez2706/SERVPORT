@@ -62,7 +62,9 @@ MIN_TEXTO = 200
 # auditorías con antecedentes de auditores, etc.). Los instructivos que explican cómo se llena un registro están en la carpeta del instructivo, no en «Registros».
 BLOQUEADO = ("recursos humanos", "rrhh", "descripciones de puestos", "curriculum", "curriculo", "antecedentes", "descartados", "datasheet", "data sheet", "queja ", "cv-", "cv ", " cv.",
              "clave", "contrasena", "password", "tarjeta", "sueldo", "salario", "haberes", "liquidacion de", "recibo de", "aguinaldo", "laboral",
-             "legajo", "listado de personal", "finanzas", "cuenta bancaria", "cuentas bancarias", "cbu", "credencial", "token", "obsoleto", "thumbs", "copia de seguridad", ".bak", "papelera")
+             "legajo", "listado de personal", "finanzas", "cuenta bancaria", "cuentas bancarias", "cbu", "credencial", "token", "obsoleto", "thumbs", "copia de seguridad", ".bak", "papelera",
+             # basura técnica que no son instructivos de la empresa: entornos de Python, copias de Mac, WAMP/phpMyAdmin, software de simulación y licencias de programas
+             ".venv", "site-packages", "dist-info", "__macosx", "node_modules", "wamp", "phpmyadmin", "slackbot", "software_simulation", "licencias_software", "license", "licence")
 # En una línea: palabras que marcan un dato de acceso o de sueldo. Se descartan si traen además un valor.
 _ACCESO = re.compile(r"\b(clave|contrase[nñ]a|password|passwd|pin|token|usuario|user|login|cuenta|alias|cbu|cvu|iban|swift)\b[^\n]{0,40}?[:=\-]\s*\S+", re.I)
 _SUELDO = re.compile(r"\b(sueldos?|salarios?|haberes|remuneraci[oó]n(es)?|aguinaldo|recibos? de (sueldo|haberes))\b", re.I)
@@ -82,6 +84,13 @@ _SUSTITUCIONES = [
 # Control final: si después de todo esto el texto todavía tiene algo así, el documento no se guarda.
 _RESIDUO = [re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), re.compile(r"\b\d{9,}\b"), re.compile(r"(clave|contrase[nñ]a|password)\s*[:=]\s*\S+", re.I),
             re.compile(r"\b(sueldo|salario|haberes)\b[^\n]{0,60}\d", re.I)]
+
+
+def _sin_lineas_con_residuo(texto):
+    """Quita las líneas que todavía tienen forma de dato sensible (un correo raro, un número largo…). Devuelve (texto, quitadas, total)."""
+    lineas = texto.split("\n")
+    buenas = [x for x in lineas if not residuo_sensible(x)]
+    return "\n".join(buenas), len(lineas) - len(buenas), len(lineas)
 
 
 def sin_tildes(s):
@@ -488,8 +497,12 @@ def construir(raiz_z, salida, tiempo=0, solo="", log=print):
             omitir("sin texto útil (escaneado o vacío)", rel)
             continue
         if residuo_sensible(texto):
-            omitir("quedó algo con forma de dato sensible", rel)
-            continue
+            # una línea suelta con algo raro no tira un instructivo entero: se la saca. Si son muchas (una lista de contactos, por ejemplo) o no queda texto, se omite el documento.
+            texto, quitadas, total = _sin_lineas_con_residuo(texto)
+            rep["lineas_descartadas"] += quitadas
+            if residuo_sensible(texto) or len(texto) < MIN_TEXTO or quitadas > max(3, total * 0.1):
+                omitir("quedó algo con forma de dato sensible", rel)
+                continue
         h = hashlib.sha1(texto.encode("utf-8")).hexdigest()
         if h in hashes:
             omitir("repetido", rel)
