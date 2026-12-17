@@ -195,3 +195,24 @@ def test_se_pueden_listar_las_carpetas_con_filas_naranja_o_amarillas(zs):
     a = Z.inconsistencias(u["ing@x"], "fila_amarilla")
     assert a["total_filtrado"] == 2                                                     # BB y TR, como cuenta el resumen
     assert "fila_naranja" not in Z.inconsistencias(u["ing@x"])["cantidad_por_tipo"]    # no ensucian el listado general
+
+
+def test_el_resumen_cuenta_carpetas_y_no_avisos(zs):
+    """Una carpeta con dos avisos de versión es UNA carpeta con problema de versión (antes se decían «N carpetas» sumando avisos)."""
+    from app import agentes
+    u, _ = zs
+    Z.escanear_ahora()
+    con = connect()
+    for n in agentes.AGENTES:
+        agentes.registrar(con, n)
+    con.commit(); con.close()
+    r0 = Z._est["datos"]["productos"][0]
+    Z._est["datos"]["productos"] = [dict(r0, av=["hay una versión anterior fuera de OBSOLETO (L1V1R3, archivo local): debería ir a OBSOLETO",
+                                                  "la vigente está en Google Sheets: la copia local es más vieja"])]
+    tok = make_token(agentes.correo("analista_z"))
+    st, r = dispatch("GET", "/api/agente/z/resumen", {}, {}, tok)
+    assert st == 200 and r["carpetas_con_cada_hallazgo"]["version"] == 1
+    assert r["carpetas_con_aviso_de_version_por_clase"]["version_anterior_fuera_de_obsoleto"] == 1
+    assert r["carpetas_con_aviso_de_version_por_clase"]["copia_local_mas_vieja_con_vigente_en_google"] == 1
+    st, r = dispatch("GET", "/api/agente/z/inconsistencias", {}, {}, tok)
+    assert r["cantidad_por_tipo"]["version"] == 2 and r["carpetas_con_cada_hallazgo"]["version"] == 1 and "CARPETAS" in r["aclaracion"]

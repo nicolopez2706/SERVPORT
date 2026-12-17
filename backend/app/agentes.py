@@ -571,10 +571,37 @@ def resumen(u):
     return out
 
 
+# Cómo se agrupan los avisos de versión del recorrido (texto que arma ldm.versiones_producto → clase para contarlos aparte).
+_CLASES_VERSION = (("version_anterior_fuera_de_obsoleto", "hay una versión anterior fuera de OBSOLETO"),
+                   ("misma_version_repetida", "dos archivos con la misma versión"),
+                   ("fecha_posterior_a_la_vigente", "la fecha de"),
+                   ("copia_local_mas_vieja_con_vigente_en_google", "la vigente está en Google Sheets"),
+                   ("nombre_sin_version", "no tiene versión/revisión"))
+_ACLARACION_CARPETAS = ("«carpetas_con_cada_hallazgo» cuenta CARPETAS distintas (una carpeta con varios avisos cuenta una sola vez): usá estos números cuando digas «N carpetas». "
+                        "«cantidad_por_tipo» cuenta avisos sueltos y NO se dice como carpetas. «copia_local_mas_vieja_con_vigente_en_google» es el aviso más liviano: la copia local "
+                        "vieja sigue fuera de OBSOLETO mientras la vigente vive en Google Sheets; no es un error en los datos. Los avisos de versión solo miran carpetas "
+                        "fuera de OBSOLETO: en las carpetas obsoletas se acepta todo.")
+
+
+def _con_carpetas_por_tipo(u, familia, r):
+    """Agrega al resumen cuántas CARPETAS tiene cada tipo de hallazgo y cómo se reparten los avisos de versión (para que nadie cuente avisos como carpetas)."""
+    filas, _meta = zstats._base(u, familia)
+    if not filas:
+        return r
+    por_tipo = {t: zstats.inconsistencias(u, t, familia, 200).get("total_filtrado", 0) for t in zstats.TIPOS if t not in zstats.TIPOS_DE_FILAS}
+    clases = dict.fromkeys((k for k, _ in _CLASES_VERSION), 0)
+    for f in filas:
+        vistas = {k for av in f.get("av", []) for k, frag in _CLASES_VERSION if frag in av}
+        for k in vistas:
+            clases[k] += 1
+    return r | {"carpetas_con_cada_hallazgo": por_tipo, "carpetas_con_aviso_de_version_por_clase": clases, "aclaracion": _ACLARACION_CARPETAS}
+
+
 def z_resumen(u, familia=""):
     """Números de las carpetas de Z (porcentajes con su base). Los calcula el portal: el agente solo los repite."""
     _agente(u, "z_leer", "z_resumen")
-    return zstats.resumen(u, str(familia or "")[:40])
+    r = zstats.resumen(u, str(familia or "")[:40])
+    return _con_carpetas_por_tipo(u, str(familia or "")[:40], r) if "carpetas" in r else r
 
 
 def z_inconsistencias(u, tipo="", familia="", limite=40):
@@ -584,7 +611,8 @@ def z_inconsistencias(u, tipo="", familia="", limite=40):
         limite = None if (tipo and int(limite) == 40) else int(limite)             # 40 es el valor por defecto del portal: con tipo se listan todas las carpetas (hasta 200)
     except (TypeError, ValueError):
         limite = None
-    return zstats.inconsistencias(u, tipo, str(familia or "")[:40], limite, rutas=_rutas_conocidas())
+    r = zstats.inconsistencias(u, tipo, str(familia or "")[:40], limite, rutas=_rutas_conocidas())
+    return _con_carpetas_por_tipo(u, str(familia or "")[:40], r) if "carpetas_revisadas" in r and not tipo else r
 
 
 def derivar_areas(u):
