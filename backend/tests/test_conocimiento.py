@@ -375,3 +375,13 @@ def test_la_basura_tecnica_no_entra():
     for n in (".venv", "site-packages", "__MACOSX", "wamp_old_11-05-2018", "phpMyAdmin-4.7.4", "Licencias_Software", "LICENSE.txt", "gestion_transformadores_slackbot"):
         assert C.bloqueado(n, es_carpeta=True), n
     assert not C.bloqueado("Instructivo de facturación.docx") and not C.bloqueado("I FP 06.07 Verificacion copa Ford")
+
+
+def test_un_recorrido_lento_avisa_que_sigue_vivo(z, tmp_path, monkeypatch):
+    """Si un paso tarda, el extractor lo cuenta cada tanto (antes se quedaba mudo y parecía trabado)."""
+    import time as _t
+    lento = C.limpiar
+    monkeypatch.setattr(C, "limpiar", lambda t: (_t.sleep(0.25), lento(t))[1])
+    avisos = []
+    C.construir(z, tmp_path / "c", log=avisos.append, latido=0.1)
+    assert any("sigue vivo" in a and "leyendo" in a for a in avisos)

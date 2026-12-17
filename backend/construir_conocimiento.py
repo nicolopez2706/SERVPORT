@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import zipfile
@@ -452,7 +453,20 @@ def _slug(rel):
     return f"{base}-{hashlib.sha1(rel.encode('utf-8')).hexdigest()[:8]}"
 
 
-def construir(raiz_z, salida, tiempo=0, solo="", log=print):
+def _latido(log, rep, estado, cada):
+    """Avisa cada `cada` segundos qué está haciendo (y desde cuándo), para que un recorrido silencioso no parezca trabado. Devuelve el Event que lo para."""
+    alto = threading.Event()
+
+    def avisar():
+        while not alto.wait(cada):
+            seg = int(time.monotonic() - estado["desde"])
+            log(f"  … sigue vivo: {rep['leidos']} leídos · {rep['guardados']} guardados · {rep['sin_cambios']} sin cambios · "
+                f"{estado['fase']}: {estado['rel'][:90]} (hace {seg} s en este paso)")
+    threading.Thread(target=avisar, daemon=True, name="latido").start()
+    return alto
+
+
+def construir(raiz_z, salida, tiempo=0, solo="", log=print, latido=30):
     """Lee los documentos y arma los .md. Devuelve un reporte (dict). Repetirlo continúa: no vuelve a leer lo que no cambió."""
     raiz_z, salida = Path(raiz_z), Path(salida)
     if not raiz_z.is_dir():
@@ -464,9 +478,20 @@ def construir(raiz_z, salida, tiempo=0, solo="", log=print):
     def omitir(motivo, rel):
         rep["omitidos"].setdefault(motivo, []).append(rel)
 
+    estado = {"fase": "buscando documentos en Z: (la unidad de red es lenta)", "rel": "", "desde": time.monotonic()}
+    alto = _latido(log, rep, estado, latido) if latido else None
+    try:
+        return _construir(raiz_z, salida, tiempo, solo, log, t0, rep, omitir, estado)
+    finally:
+        if alto:
+            alto.set()
+
+
+def _construir(raiz_z, salida, tiempo, solo, log, t0, rep, omitir, estado):
     rep["purgados"] = purgar(salida)
     hashes, indice = {}, []
     for real, rel, tipo in candidatos(raiz_z, solo):
+        estado.update(fase="revisando", rel=rel, desde=time.monotonic())
         if tiempo and time.monotonic() - t0 > tiempo:
             rep["cortado_por_tiempo"] = True
             break
@@ -485,6 +510,7 @@ def construir(raiz_z, salida, tiempo=0, solo="", log=print):
             indice.append((tipo, destino))
             continue
         rep["leidos"] += 1
+        estado.update(fase="leyendo", desde=time.monotonic())
         try:
             crudo = LECTORES[real.suffix.lower()](real)
         except Exception as e:  # un archivo roto no frena a los demás
