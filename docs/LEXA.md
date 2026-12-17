@@ -143,3 +143,7 @@ Auditoría de la familia RC contra Z: (solo nombres): las listas de RIT *Product
 - `agentes.corregir_rutas`: si una línea de la respuesta trae una ruta que no coincide con la del índice de Z para esa carpeta (y el nombre identifica una sola), se reemplaza por la real. Si el nombre es ambiguo o desconocido no se toca.
 - `agentes.sin_letras_ajenas` (portal) y `sinLetrasAjenas` («Verificar salida» de n8n) sacan caracteres chinos/japoneses/coreanos.
 - `REGLAS_DE_AVISOS_DESDE` (17/12/2026 12:16): un recorrido anterior se marca con `datos_anteriores_al_ajuste_de_reglas` (Lexa lo dice y manda a «Actualizar datos ahora») y la pantalla de Lexa lo vuelve a pedir sola.
+
+## La conversación sobrevive a recargar la página (17/12/2026)
+
+El chat de Lexa se guarda en el navegador (`localStorage`, clave `sv_chat_<correo>`) cada vez que se dibuja: hasta 60 mensajes, por 24 horas, solo de esa persona, con la sesión de charla (`agSes`) para que Lexa mantenga el hilo. Al abrir la pantalla de Lexa, si no hay chat en memoria, se restaura. Se borra al cerrar sesión o con el botón **Nueva conversación**. Si el navegador no deja guardar, todo sigue como antes (al recargar empieza de cero). Está en `index.html` (`chatGuardar`, `chatRestaurar`, `chatNuevo`).

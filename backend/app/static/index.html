@@ -270,7 +270,7 @@ const codeTag = (c) => `<span class="code">${esc(c)}</span>`;
 const nameOf = (email) => (S.names && S.names[email]) || email;
 
 /* ====================== ingreso ====================== */
-function logout() { localStorage.removeItem('sv_token'); S.token = null; S.user = null; S.perms = []; S.names = null; S.chat = []; S.cr = null; S.lexa = null; S.agSes = null; thinkStop(); clearTimeout(S.lxRelax); location.hash = ''; render(); }
+function logout() { try { localStorage.removeItem(chatClave()); } catch (e) { /* nada */ } localStorage.removeItem('sv_token'); S.chatRestaurado = null; S.token = null; S.user = null; S.perms = []; S.names = null; S.chat = []; S.cr = null; S.lexa = null; S.agSes = null; thinkStop(); clearTimeout(S.lxRelax); location.hash = ''; render(); }
 function loginView(msg) {
   $('#root').innerHTML = `<div class="loginwrap solo"><div class="lform"><div class="login"><img class="lg-m" src="/static/logo.png" alt="SERVELEC"><h2>Ingresá</h2>
   <p class="muted" style="margin:4px 0 18px">Usá tu correo de la empresa.</p>${msg ? `<div class="notice bad">${esc(msg)}</div>` : ''}
@@ -688,7 +688,30 @@ const chatHtml = () => S.chat.map((m, i) => {
   const bubble = `<div class="msg bot${r.error ? ' err' : ''}"><div class="lxt">${r.lexa ? lexaTexto(r.text) : esc(r.text)}</div>${r.bullets ? `<ul>${r.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${codes}${acts}${sug}${send}${nota}${meta}</div>`;
   return r.lexa ? `<div class="mrow">${lexaFace(r.error ? 'no_se' : r.animo, 'sm', i === S.chat.length - 1, true, r.fresh ? 'pensando' : null)}${bubble}</div>` : bubble;
 }).join('');
-function drawChat() { const el = $('#chat'); if (el) { el.innerHTML = chatHtml(); el.scrollTop = el.scrollHeight; } }
+// La conversación con Lexa sobrevive a recargar la página (F5, Ctrl+F5, cerrar y abrir la pestaña): se guarda en este navegador, solo de esta persona y por 24 horas.
+// Se borra al cerrar sesión o con «Nueva conversación». Si el navegador no deja guardar, todo sigue andando como antes (solo que al recargar empieza de cero).
+const CHAT_HORAS = 24, CHAT_MAX = 60;
+const chatClave = () => 'sv_chat_' + String((S.user && (S.user.email || S.user.name)) || '').toLowerCase();
+function chatGuardar() {
+  if (!S.user) return;
+  try {
+    const msgs = S.chat.filter((m) => !m.pending).slice(-CHAT_MAX).map((m) => (m.reply ? { ...m, reply: { ...m.reply, fresh: false } } : m));
+    if (!msgs.length) { localStorage.removeItem(chatClave()); return; }
+    localStorage.setItem(chatClave(), JSON.stringify({ t: Date.now(), ses: S.agSes || null, chat: msgs }));
+  } catch (e) { /* sin acceso al almacenamiento o sin lugar: no se guarda */ }
+}
+function chatRestaurar() {
+  if (!S.user || S.chatRestaurado === S.user.email) return;
+  S.chatRestaurado = S.user.email;
+  try {
+    const d = JSON.parse(localStorage.getItem(chatClave()) || 'null');
+    if (!d || !Array.isArray(d.chat) || !d.chat.length || Date.now() - d.t > CHAT_HORAS * 3600 * 1000) { localStorage.removeItem(chatClave()); return; }
+    S.chat = d.chat.filter((m) => m && (m.role === 'me' ? typeof m.text === 'string' : m.role === 'bot' && m.reply && typeof m.reply.text === 'string'));
+    if (d.ses && /^[A-Za-z0-9_-]{1,64}$/.test(d.ses)) S.agSes = d.ses;
+  } catch (e) { /* el guardado estaba dañado: se empieza de cero */ }
+}
+function chatNuevo() { S.chat = []; S.agSes = null; try { localStorage.removeItem(chatClave()); } catch (e) { /* nada que borrar */ } }
+function drawChat() { const el = $('#chat'); if (el) { el.innerHTML = chatHtml(); el.scrollTop = el.scrollHeight; } chatGuardar(); }
 async function chatAsk(body, shown) {
   if (shown) { S.chat.forEach((m) => { if (m.reply && m.reply.send) delete m.reply.send; }); S.chat.push({ role: 'me', text: shown }); }
   const lexa = !!body.__agentes; let mood = 'neutral';
@@ -737,12 +760,13 @@ V.asistente = async () => {
   try { S.lexa = await api('GET', '/api/lexa'); } catch (e) { S.lexa = { disponible: false, memoria: true, total: 0, maximo: 25 }; }
   if (S.agMode === undefined) { let p = null; try { p = localStorage.getItem('sv_lexa'); } catch (e) { /* sin acceso al almacenamiento */ } S.agMode = p !== '0'; }
   if (!S.lexa.disponible) S.agMode = false;
+  if (!S.chat.length) chatRestaurar();
   if (!S.chat.length) S.chat.push(S.agMode ? lexaHello() : { role: 'bot', reply: await api('POST', '/api/assistant', { message: 'ayuda' }) });
   const nm = esc((S.user.name || '').split(' ')[0]); const hr = new Date().getHours();
   const sal = hr < 12 ? 'Buen día' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
   const pasa = S.lexa.disponible ? '' : ' disabled title="Lexa todavía no está conectada"';
   return `<div class="lxhero"><div class="lxface" id="lxface">${lexaFace(S.agMode ? 'feliz' : 'neutral', 'lg', true, false, 'neutral')}</div><div class="lxtxt"><h1>${sal}${nm ? ', ' + nm : ''}</h1><p id="lxsub">${esc(lxSub())}</p></div>${S.lexa.disponible ? `<div><button type="button" class="btn sm" data-act="lexamem" title="Lo que Lexa anotó sobre vos: lo podés ver, borrar o apagar">${ic('eye', 'sm')} Lo que recuerda de mí</button></div>` : ''}</div>` +
-    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con Lexa el pedido lo resuelve la inteligencia artificial (solo lee y propone: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}${pasa}>${ic('sparkles', 'sm')} Lexa (IA)</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para Lexa (solo con Lexa prendida)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="${S.agMode ? 'Escribile a Lexa…' : 'Por ejemplo: cambiar DIS206AA por DIS206BA'}" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si Lexa no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button></p><p class="chathint" id="lxdatos" aria-live="polite"></p><p class="chathint" id="chathint">${S.agMode ? 'Lexa lee y propone; nada se aplica en Magnus ni en las planillas sin que una persona lo apruebe. Podés adjuntar un PDF o una foto (máx. 6 MB).' : 'Modo simple (sin IA). Prendé «Lexa» para charlar y adjuntar un PDF o una foto.'}</p></div>`;
+    `<div class="panel"><div class="chatbox" id="chat" aria-live="polite">${chatHtml()}</div><form data-form="chat" class="chatform"><label class="agtog" title="Con Lexa el pedido lo resuelve la inteligencia artificial (solo lee y propone: una persona aprueba)"><input type="checkbox" name="agentes" id="agmode" class="sr" ${S.agMode ? 'checked' : ''}${pasa}>${ic('sparkles', 'sm')} Lexa (IA)</label><label class="clip${S.agMode ? '' : ' dis'}" id="agclip" title="Adjuntar un PDF o una foto para Lexa (solo con Lexa prendida)"><input type="file" name="archivo" id="agfile" class="sr" accept="application/pdf,image/png,image/jpeg,image/webp"${S.agMode ? '' : ' disabled'}>${ic('file', 'sm')} <span id="agname">Adjuntar</span></label><input name="message" id="chatin" placeholder="${S.agMode ? 'Escribile a Lexa…' : 'Por ejemplo: cambiar DIS206AA por DIS206BA'}" autocomplete="off" maxlength="600" aria-label="Tu mensaje"><button class="btn primary" type="submit">${ic('send')} Enviar</button></form><p class="chathint"><button type="button" class="btn sm" data-act="derivmodal" title="Si Lexa no te resuelve algo, mandáselo a una persona por Slack o mail">${ic('users', 'sm')} Derivar a una persona</button> <button type="button" class="btn sm" data-act="chatnuevo" title="Empezar de cero: se borra esta conversación de la pantalla y de este navegador">${ic('refresh', 'sm')} Nueva conversación</button></p><p class="chathint" id="lxdatos" aria-live="polite"></p><p class="chathint" id="chathint">${S.agMode ? 'Lexa lee y propone; nada se aplica en Magnus ni en las planillas sin que una persona lo apruebe. Podés adjuntar un PDF o una foto (máx. 6 MB).' : 'Modo simple (sin IA). Prendé «Lexa» para charlar y adjuntar un PDF o una foto.'}</p></div>`;
 };
 
 V.pedidos = async (arg, q) => {
@@ -1147,6 +1171,7 @@ document.addEventListener('click', (e) => {
     if (a === 'docleanup') { const r = await api('POST', '/api/cleanup', { dry_run: false }); closeModal(); toast(`Listo: ${pl(r.moved.length, 'archivo')} a OBSOLETO`); return render(); }
     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
     if (a === 'usecode') { location.hash = t.dataset.href; return; }
+    if (a === 'chatnuevo') { if (!confirm('¿Empezar una conversación nueva? Se borra la actual de esta pantalla.')) return; chatNuevo(); return render(); }
     if (a === 'lexamem') return lexaMemModal();
     if (a === 'lexamemdel') { await api('POST', '/api/lexa/memoria/borrar', { id: Number(id) }); toast('Listo, lo olvidé'); return lexaMemModal(); }
     if (a === 'lexamemall') {
