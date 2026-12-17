@@ -222,54 +222,87 @@ def residuo_sensible(texto):
 
 
 # ---------------------------------------------------------------- recorrido de Z:
+_TOPS = {}
+
+
+def _carpetas_de_primer_nivel(raiz_z):
+    """Las carpetas de la raíz, una sola vez. Una entrada que da error de red (por ejemplo Dropbox) se saltea: no frena a las demás."""
+    clave = str(raiz_z)
+    if clave not in _TOPS:
+        tops = {}
+        try:
+            entradas = list(os.scandir(raiz_z))
+        except OSError:
+            entradas = []
+        for e in entradas:
+            try:
+                if e.is_dir():
+                    tops[e.name.lower()] = e.name
+            except OSError:
+                continue
+        _TOPS[clave] = tops
+    return _TOPS[clave]
+
+
 def _resolver_destino(lnk, raiz_z):
     """Si un acceso directo (.lnk) apunta a un archivo de Z:, devuelve su ruta real (con la unidad de ESTA computadora); si no, None."""
     try:
         info = links.read_link(lnk)
     except Exception:
         return None
-    tops = {p.name.lower(): p.name for p in Path(raiz_z).iterdir() if p.is_dir()}
+    tops = _carpetas_de_primer_nivel(raiz_z)
     for raw in list(info.get("raws", [])) + [info.get("rel", "")]:
         partes = [p for p in re.split(r"[\\/]+", str(raw)) if p and not re.fullmatch(r"[A-Za-z]:", p)]
         for i, p in enumerate(partes):
             if p.lower() in tops:
                 cand = Path(raiz_z, tops[p.lower()], *partes[i + 1:])
-                if cand.is_file():
-                    return cand
+                try:
+                    if cand.is_file():
+                        return cand
+                except OSError:
+                    continue
     return None
 
 
 def candidatos(raiz_z, solo=""):
-    """Rutas de documentos a leer: (ruta_real, ruta_mostrada_relativa_a_Z, tipo). Sigue los accesos directos hacia archivos que estén en Z:."""
+    """Rutas de documentos a leer: (ruta_real, ruta_mostrada_relativa_a_Z, tipo). Sigue los accesos directos hacia archivos que estén en Z:.
+    Cualquier error de red o de permisos en una carpeta o archivo se saltea (queda sin leer) y sigue con el resto."""
     raiz_z = Path(raiz_z)
     vistos = set()
     for rel, tipo in RAICES:
         if solo and sin_tildes(solo) not in sin_tildes(rel):
             continue
         base = raiz_z.joinpath(*rel.split("/"))
-        if not base.is_dir():
+        try:
+            if not base.is_dir():
+                continue
+        except OSError:
             continue
-        for dirpath, dirnames, archivos in os.walk(base):
+        for dirpath, dirnames, archivos in os.walk(base, onerror=lambda e: None):
             dirnames[:] = sorted(d for d in dirnames if not bloqueado(d))
             for nombre in sorted(archivos):
-                if bloqueado(nombre) or nombre.startswith("~$"):
-                    continue
-                p = Path(dirpath, nombre)
-                real = p
-                if p.suffix.lower() == ".lnk":
-                    real = _resolver_destino(p, raiz_z)
-                    if real is None or bloqueado(real.name) or any(bloqueado(x) for x in real.relative_to(raiz_z).parts[:-1]):
-                        continue
-                if real.suffix.lower() not in EXTENSIONES:
-                    continue
                 try:
-                    clave = str(real.resolve()).lower()
-                except OSError:
-                    clave = str(real).lower()
-                if clave in vistos:
+                    if bloqueado(nombre) or nombre.startswith("~$"):
+                        continue
+                    p = Path(dirpath, nombre)
+                    real = p
+                    if p.suffix.lower() == ".lnk":
+                        real = _resolver_destino(p, raiz_z)
+                        if real is None or bloqueado(real.name) or any(bloqueado(x) for x in real.relative_to(raiz_z).parts[:-1]):
+                            continue
+                    if real.suffix.lower() not in EXTENSIONES:
+                        continue
+                    try:
+                        clave = str(real.resolve()).lower()
+                    except OSError:
+                        clave = str(real).lower()
+                    if clave in vistos:
+                        continue
+                    vistos.add(clave)
+                    rel_mostrada = str(real.relative_to(raiz_z)).replace("\\", "/")
+                except (OSError, ValueError):
                     continue
-                vistos.add(clave)
-                yield real, str(real.relative_to(raiz_z)).replace("\\", "/"), tipo
+                yield real, rel_mostrada, tipo
 
 
 def _slug(rel):

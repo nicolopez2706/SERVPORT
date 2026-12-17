@@ -235,3 +235,59 @@ def test_la_limpieza_no_rompe_fechas_ni_codigos_de_instructivos():
     for s in ("CODIFICACION_EH_V2_R0_26‐04‐2021.pdf", "Última revisión: 26-04-2021", "RIM110_ RCMI-001 -", "Fecha 26/04/2021 rev 3", "I.FP02.05.G V1 R0", "Página 2 de 4 V2_R0_26-04-2021"):
         assert C.limpiar(s)[0] == s, s
     assert C.limpiar("Llamar al 351 4445566")[0] == "Llamar al [número]" and C.limpiar("Tel 0351-444-5566")[0] == "Tel [número]"
+
+
+def test_un_error_de_red_en_una_carpeta_no_frena_la_lectura(z, tmp_path, monkeypatch):
+    """En Z: hay carpetas (como Dropbox) que dan «error de red inesperado» al preguntarles qué son; el extractor las saltea y sigue."""
+    real_scandir = os.scandir
+
+    class Mala:
+        name = "Dropbox"
+
+        def is_dir(self):
+            raise OSError(59, "Error de red inesperado")
+
+    class Lista:
+        """Hace de os.scandir: se puede usar con «with» y como iterador."""
+
+        def __init__(self, entradas):
+            self._it = iter(entradas)
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            return next(self._it)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def close(self):
+            pass
+
+    def scandir(ruta):
+        entradas = list(real_scandir(ruta))
+        if str(ruta) == str(z):
+            entradas.append(Mala())
+        return Lista(entradas)
+    monkeypatch.setattr(C.os, "scandir", scandir)
+    C._TOPS.clear()
+    rep = C.construir(z, tmp_path / "c", log=lambda *_: None)
+    assert rep["guardados"] >= 4
+    todo = "\n".join(p.read_text(encoding="utf-8") for p in (tmp_path / "c").glob("*.md"))
+    assert "Instructivo de codificación de prueba" in todo                      # el acceso directo igual se resolvió
+
+
+def test_un_archivo_que_da_error_al_leerse_se_informa_y_los_demas_siguen(z, tmp_path, monkeypatch):
+    original = C.LECTORES[".docx"]
+
+    def mala(ruta):
+        if "IMPORTACIONES" in str(ruta):
+            raise OSError(59, "Error de red inesperado")
+        return original(ruta)
+    monkeypatch.setitem(C.LECTORES, ".docx", mala)
+    rep = C.construir(z, tmp_path / "c", log=lambda *_: None)
+    assert rep["guardados"] >= 2 and any("no se pudo leer" in m for m in rep["omitidos"])
