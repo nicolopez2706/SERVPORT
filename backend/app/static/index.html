@@ -1102,12 +1102,66 @@ V.magnus = async () => {
   return h;
 };
 
+/* ---- Revisiones y obsoletos: qué se ejecuta lo elige la persona (casillas), los casos dudosos se deciden acá ---- */
+const LIMP = { d: null, acc: new Set(), ven: new Set(), keep: {}, ign: new Set(), forzar: false };
+const limpFecha = (x) => String(x || '').replace('T', ' ').slice(0, 16);
+const limpTam = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((n || 0) / 1024)) + ' KB');
+const LMOTIVO = { distintos: 'El contenido es distinto', misma_fecha: 'Mismo contenido y misma fecha de modificación', misma_revision: 'Misma revisión con nombres distintos' };
+function limpSeleccion() {
+  const d = LIMP.d || { acciones: [], conflictos: [], vencidos: [] };
+  const acc = d.acciones.filter((a) => LIMP.acc.has(a.id)).map((a) => a.id);
+  const ven = d.vencidos.filter((v) => LIMP.ven.has(v.id)).map((v) => v.id);
+  const decisiones = []; let aObs = 0, ign = 0;
+  d.conflictos.forEach((c) => {
+    if (LIMP.ign.has(c.id)) { decisiones.push({ id: c.id, ignorar: true }); ign++; return; }
+    const k = (LIMP.keep[c.id] || []).filter((r) => c.archivos.some((f) => f.rel === r));
+    if (k.length >= 1 && k.length < c.archivos.length) { decisiones.push({ id: c.id, mantener: k }); aObs += c.archivos.length - k.length; }
+  });
+  return { acciones: acc.concat(ven), decisiones, nAcc: acc.length, nVen: ven.length, nDec: decisiones.filter((x) => x.mantener).length, nObsDec: aObs, nIgn: ign, total: acc.length + ven.length + decisiones.length };
+}
+function limpEstadoCaso(c) {
+  if (LIMP.ign.has(c.id)) return 'Se deja como está y no vuelve a preguntar (salvo que un archivo cambie)';
+  const k = (LIMP.keep[c.id] || []).filter((r) => c.archivos.some((f) => f.rel === r)).length;
+  if (!k) return 'Sin decidir: no se toca nada';
+  if (k >= c.archivos.length) return 'Marcaste mantener todos: no se mueve nada. Si no querés que vuelva a aparecer, usá «Dejar todos como están»';
+  return `${pl(c.archivos.length - k, 'archivo')} a OBSOLETO`;
+}
+function limpRefrescar() {
+  const s = limpSeleccion();
+  document.querySelectorAll('[data-lestado]').forEach((el) => { const c = LIMP.d.conflictos.find((x) => x.id === el.dataset.lestado); if (c) el.textContent = limpEstadoCaso(c); });
+  document.querySelectorAll('[data-lkeep]').forEach((el) => { el.disabled = LIMP.ign.has(el.dataset.lkeep); });
+  const b = $('#limp-run'); if (b) { b.disabled = !s.total; b.querySelector('span').textContent = s.total ? `Ejecutar lo marcado (${s.total})` : 'Nada marcado para ejecutar'; }
+  const r = $('#limp-resumen'); if (r) r.textContent = s.total ? [s.nAcc && `${s.nAcc} a OBSOLETO`, s.nDec && `${s.nDec} caso${s.nDec === 1 ? '' : 's'} decidido${s.nDec === 1 ? '' : 's'}`, s.nIgn && `${s.nIgn} dejado${s.nIgn === 1 ? '' : 's'} como está`, s.nVen && `${s.nVen} a la papelera`].filter(Boolean).join(' · ') : '';
+  const ca = $('#limp-cnt-acc'); if (ca) ca.textContent = `${s.nAcc} de ${LIMP.d.acciones.length} marcadas`;
+  const cv = $('#limp-cnt-ven'); if (cv) cv.textContent = `${s.nVen} de ${LIMP.d.vencidos.length} marcados`;
+}
+function limpCaso(c, puede) {
+  const ign = LIMP.ign.has(c.id), keeps = LIMP.keep[c.id] || [];
+  return `<div class="lcard"><div class="ph"><b>${esc(c.carpeta || '(raíz)')}</b>${c.motivos.map((m) => `<span class="pill p-pend">${esc(LMOTIVO[m] || m)}</span>`).join('')}</div>
+  <div style="overflow:auto"><table><tbody>${c.archivos.map((f) => `<tr>
+    <td style="width:120px">${puede ? `<label><input type="checkbox" data-lkeep="${esc(c.id)}" data-rel="${esc(f.rel)}" ${keeps.includes(f.rel) ? 'checked' : ''} ${ign ? 'disabled' : ''}> Mantener</label>` : ''}</td>
+    <td><b>${esc(f.nombre)}</b><div class="mono small muted" style="word-break:break-all">${esc(f.ruta)}</div></td>
+    <td class="small" style="white-space:nowrap">${esc(limpFecha(f.modificado))}<br><span class="muted">${esc(limpTam(f.tam))}</span></td>
+    <td style="white-space:nowrap"><button class="btn sm" data-act="limp-open" data-rel="${esc(f.rel)}" title="Descargar y abrir este archivo">${ic('file')} Abrir</button> <button class="btn sm" data-act="limp-copy" data-ruta="${esc(f.ruta)}" title="Copiar la ruta completa">Copiar ruta</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="acts" style="align-items:center">${c.comparable ? `<button class="btn sm" data-act="limp-diff" data-id="${esc(c.id)}">${ic('search')} Ver diferencias</button>` : ''}${puede ? `<label class="small"><input type="checkbox" data-lign="${esc(c.id)}" ${ign ? 'checked' : ''}> Dejar todos como están</label>` : ''}<span class="small muted" data-lestado="${esc(c.id)}">${esc(limpEstadoCaso(c))}</span></div></div>`;
+}
 V.revisiones = async () => {
-  const s = await api('GET', '/api/revisions');
-  return head('revisiones', 'Revisiones y obsoletos', 'En una familia pueden convivir varias versiones, pero nunca dos revisiones de la misma versión. La revisión anterior va a la carpeta OBSOLETO. Las carpetas con «obsolet» en el nombre (OBSOLETO, Obsoletos, «… codificación OBSOLETA») no se revisan: ahí es válido todo.')
-  + `<p class="small muted">Esta pantalla y Lexa usan la misma regla: solo se marca cuando hay dos revisiones de la <b>misma</b> versión. Una lista de una versión anterior (por ejemplo L1V1 en .ods) al lado de la nueva (L2V2 en Google Sheets) <b>no</b> es un problema, ni lo es el formato del nombre.</p>`
-  + `<div class="tiles">${tile(s.vigentes, 'documentos vigentes', 'file', 't-gr')}${tile(s.con_varias_versiones, 'familias con varias versiones', 'layers', 't-tl')}${tile(s.por_limpiar.length, 'por limpiar', 'refresh', s.por_limpiar.length ? 't-am' : 't-gr')}</div>
-  <div class="panel"><div class="ph">${h2i('layers', 'Qué detecta la limpieza')}${can('cleanup') ? `<button class="btn primary right" data-act="cleanup">${ic('refresh')} Ejecutar la limpieza ahora</button>` : ''}</div>${s.por_limpiar.length ? `<table><tbody>${s.por_limpiar.map((m) => `<tr><td class="mono small">${esc(m.file)}</td><td class="small">pasa a OBSOLETO; queda vigente <b>${esc(m.keep)}</b>${m.overwrote ? ' (pisa uno que ya estaba)' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Todo en orden: una sola revisión vigente por versión.</p>'}</div>`;
+  const s = await api('GET', '/api/revisions' + (LIMP.forzar ? '?forzar=1' : '')); LIMP.forzar = false;
+  const puede = !!s.puede_limpiar && can('cleanup');
+  LIMP.d = s; LIMP.acc = new Set(s.acciones.map((a) => a.id)); LIMP.ven = new Set(); LIMP.keep = {}; LIMP.ign = new Set();
+  const n = (k) => (s[k] || []).length;
+  let h = head('revisiones', 'Revisiones y obsoletos', 'En una familia pueden convivir varias versiones, pero nunca dos revisiones de la misma versión: la anterior va a la carpeta OBSOLETO. Dos archivos que son copia uno del otro («- copia», «(1)», mismo nombre en otro formato) se comparan por contenido: si son iguales, queda el último modificado. Si no, lo decidís vos.')
+    + `<p class="small muted">Esta pantalla y Lexa usan la misma regla: solo se marca cuando hay dos revisiones de la <b>misma</b> versión. Una lista de una versión anterior (por ejemplo L1V1 en .ods) al lado de la nueva (L2V2 en Google Sheets) <b>no</b> es un problema, ni lo es el formato del nombre.</p>`
+    + `<p class="small muted">Dentro de las carpetas con «obsolet» en el nombre (OBSOLETO, Obsoletos, «… codificación OBSOLETA») no se revisan versiones, revisiones ni repetidos: lo único que se controla es la antigüedad. Lo que lleva <b>más de 10 años</b> sin modificarse se puede mandar a la papelera (se puede recuperar). Esto vale en todo SERVPORT. Analizado ${esc(limpFecha(s.calculado))} en ${esc(String(s.segundos))} s.</p>`
+    + `<div class="tiles">${tile(s.vigentes, 'documentos vigentes', 'file', 't-gr')}${tile(s.con_varias_versiones, 'familias con varias versiones', 'layers', 't-tl')}${tile(n('acciones'), 'van a OBSOLETO', 'refresh', n('acciones') ? 't-am' : 't-gr')}${tile(n('conflictos'), 'para decidir', 'alert', n('conflictos') ? 't-rd' : 't-gr')}${tile(n('vencidos'), 'con más de 10 años', 'clock', n('vencidos') ? 't-am' : 't-gr')}</div>`;
+  h += `<div class="panel"><div class="ph">${h2i('refresh', 'Qué se va a ejecutar')}<span class="small muted" id="limp-resumen"></span><span class="right"></span><button class="btn" data-act="limp-reanalizar">${ic('refresh')} Volver a analizar</button>${puede ? `<button class="btn primary" id="limp-run" data-act="limp-run" disabled>${ic('check')} <span>Nada marcado para ejecutar</span></button>` : ''}</div>${puede ? '' : '<p class="small muted">Podés ver los resultados; ejecutar la limpieza lo hace Ingeniería o Sistemas.</p>'}</div>`;
+  h += `<div class="panel"><div class="ph">${h2i('layers', 'Mandar a OBSOLETO (sin dudas)')}<span class="small muted" id="limp-cnt-acc"></span>${puede && n('acciones') ? `<span class="right"></span><button class="btn sm" data-act="limp-todo" data-g="acc">Marcar todo</button><button class="btn sm" data-act="limp-nada" data-g="acc">Desmarcar todo</button>` : ''}</div>${n('acciones') ? `<div class="pick" style="max-height:420px"><table><tbody>${s.acciones.map((a) => `<tr><td style="width:34px">${puede ? `<input type="checkbox" data-lacc="${esc(a.id)}" checked aria-label="Ejecutar este cambio">` : ''}</td><td><span class="mono small">${esc(a.file)}</span><div class="small muted">${esc(a.motivo)}</div></td><td class="small"><span class="pill ${a.tipo === 'revision' ? 'p-run' : 'p-gray'}">${a.tipo === 'revision' ? 'revisión anterior' : 'copia'}</span><div class="muted">queda <b>${esc(a.keep)}</b></div></td><td class="small muted" style="white-space:nowrap">${esc(limpFecha(a.modificado))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Todo en orden: una sola revisión vigente por versión y ninguna copia repetida.</p>'}</div>`;
+  if (n('conflictos')) h += `<div class="panel"><div class="ph">${h2i('alert', 'Para decidir')}<span class="small muted">${pl(n('conflictos'), 'caso')}</span></div><p class="small muted">Marcá cuál mantener en cada caso: el resto va a OBSOLETO. Los casos sin decidir no se tocan.${s.ignorados ? ` Hay ${pl(s.ignorados, 'caso')} que dejaste como están (vuelven a aparecer si algún archivo cambia).` : ''}</p>${s.conflictos.map((c) => limpCaso(c, puede)).join('')}</div>`;
+  if (n('vencidos')) h += `<div class="panel"><div class="ph">${h2i('clock', 'Carpetas de obsoletos: más de 10 años sin modificarse')}<span class="small muted" id="limp-cnt-ven"></span>${puede ? `<span class="right"></span><button class="btn sm" data-act="limp-todo" data-g="ven">Marcar todo</button><button class="btn sm" data-act="limp-nada" data-g="ven">Desmarcar todo</button>` : ''}</div><p class="small muted">Van a la papelera del portal (<span class="mono">${esc(s.papelera)}</span>), no se borran para siempre, y la limpieza se puede deshacer. Vienen sin marcar: marcá lo que quieras sacar.</p><div class="pick" style="max-height:420px"><table><tbody>${s.vencidos.map((v) => `<tr><td style="width:34px">${puede ? `<input type="checkbox" data-lven="${esc(v.id)}" aria-label="Mandar a la papelera">` : ''}</td><td class="mono small" style="word-break:break-all">${esc(v.file)}</td><td class="small" style="white-space:nowrap">${esc(limpFecha(v.modificado))}<br><span class="muted">${esc(String(v.anios))} años · ${esc(limpTam(v.tam))}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+  if (n('fechas_dudosas')) h += `<div class="notice"><b>${pl(n('fechas_dudosas'), 'archivo')} en carpetas de obsoletos con fecha de modificación dudosa</b> (anterior a 1980 o en el futuro). No se tocan: la fecha no sirve para saber cuántos años tienen.<details><summary>Ver cuáles</summary><ul>${s.fechas_dudosas.map((x) => `<li class="mono small">${esc(x.file)} — ${esc(limpFecha(x.modificado))}</li>`).join('')}</ul></details></div>`;
+  if (n('omitidos')) h += `<div class="notice info"><b>${pl(n('omitidos'), 'caso')} que no se analizaron</b> (archivo abierto por otra persona, carpeta o archivo que no se pudo leer). No se movió nada de eso.<details><summary>Ver el detalle</summary><ul>${s.omitidos.map((x) => `<li class="small"><span class="mono">${esc(x.file)}</span> — ${esc(x.motivo)}</li>`).join('')}</ul></details></div>`;
+  if (n('limpiezas')) h += `<div class="panel"><h2>Últimas limpiezas</h2><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué se hizo</th><th></th></tr></thead><tbody>${s.limpiezas.map((l) => `<tr><td class="small">${esc(limpFecha(l.cuando))}</td><td class="small">${esc(l.usuario)}</td><td class="small">${pl(l.obsoleto, 'archivo')} a OBSOLETO${l.papelera ? ` · ${pl(l.papelera, 'archivo')} a la papelera` : ''}</td><td>${l.revertida ? '<span class="pill p-gray">deshecha</span>' : puede ? `<button class="btn sm" data-act="limp-undo" data-id="${esc(l.limpieza)}">Deshacer</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  return h;
 };
 
 V.historial = async (arg, q) => {
@@ -1161,6 +1215,7 @@ async function render() {
 }
 function afterRender(route) {
   if (route === 'asistente') { const el = $('#chat'); if (el) el.scrollTop = el.scrollHeight; const i = $('#chatin'); if (i) i.focus(); lxDatos(); }
+  if (route === 'revisiones') limpRefrescar();
   if (route === 'nuevo') { const t = $('#qon'); if (t) t.addEventListener('change', () => { $('#qbox').hidden = !t.checked; }); }
 }
 window.addEventListener('hashchange', () => { document.body.classList.remove('nav-open'); closeModal(); render(); });
@@ -1214,7 +1269,39 @@ document.addEventListener('click', (e) => {
     if (a === 'gen') return genModal({ request_id: id, what: t.dataset.what, kind: t.dataset.kind });
     if (a === 'rejreq') return modal(`${h2i('x', 'Rechazar el aviso')}<div class="f"><label for="cm">Motivo (por ejemplo: ya existe)</label><input id="cm"></div><div class="acts"><button class="btn bad" data-act="dorejreq" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'dorejreq') { await api('POST', `/api/requests/${id}/reject`, { note: $('#cm').value }); closeModal(); return render(); }
-    if (a === 'cleanup') return modal(`${h2i('refresh', 'Ejecutar la limpieza')}<p>Se mandan a OBSOLETO las revisiones más viejas de cada versión (pisando duplicados). Esto mueve archivos de verdad.</p><div class="acts"><button class="btn primary" data-act="docleanup">${ic('refresh')} Ejecutar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    if (a === 'limp-reanalizar') { LIMP.forzar = true; return render(); }
+    if (a === 'limp-todo' || a === 'limp-nada') { const g = t.dataset.g, on = a === 'limp-todo', set = g === 'acc' ? LIMP.acc : LIMP.ven, lista = g === 'acc' ? LIMP.d.acciones : LIMP.d.vencidos; lista.forEach((x) => (on ? set.add(x.id) : set.delete(x.id))); document.querySelectorAll(g === 'acc' ? '[data-lacc]' : '[data-lven]').forEach((c) => { c.checked = on; }); return limpRefrescar(); }
+    if (a === 'limp-copy') { try { await navigator.clipboard.writeText(t.dataset.ruta); toast('Ruta copiada'); } catch (err) { toast('No se pudo copiar. Seleccionala a mano.', true); } return; }
+    if (a === 'limp-open') { const r = await api('GET', '/api/cleanup/archivo?rel=' + encodeURIComponent(t.dataset.rel)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+    if (a === 'limp-diff') {
+      const r = await api('GET', '/api/cleanup/comparar?id=' + encodeURIComponent(t.dataset.id));
+      const vista = (f) => `<div style="overflow:auto;max-width:100%"><b>${esc(f.nombre)}</b> <span class="small muted">hoja «${esc(f.hoja_vista || '')}»</span><table class="small"><tbody>${(f.vista || []).map((fila) => `<tr>${fila.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      return modal(`${h2i('search', 'Diferencias')}${r.nota ? `<p class="small muted">${esc(r.nota)}</p>` : ''}${r.total_diferencias ? `<p>${pl(r.total_diferencias, 'celda')} distinta${r.total_diferencias === 1 ? '' : 's'}${r.total_diferencias > r.diferencias.length ? ` (se muestran ${r.diferencias.length})` : ''}. Los valores van en el orden: ${r.archivos.map((f) => esc(f.nombre)).join(' · ')}</p><div class="pick" style="max-height:240px"><table class="small"><thead><tr><th>Hoja</th><th>Celda</th><th>Valores</th></tr></thead><tbody>${r.diferencias.map((d) => `<tr><td>${esc(d.hoja)}</td><td class="mono">${esc(d.celda)}</td><td>${d.valores.map((v) => `<div class="mono small">${esc(v === '' ? '(vacía)' : v)}</div>`).join('')}</td></tr>`).join('')}</tbody></table></div>` : '<p>No se encontraron celdas distintas en las hojas que se pudieron leer.</p>'}<details><summary>Primeras filas de cada archivo</summary>${r.archivos.map(vista).join('')}</details><div class="acts"><button class="btn" data-act="mclose">${ic('arrow-left')} Cerrar</button></div>`);
+    }
+    if (a === 'limp-run') {
+      const s = limpSeleccion(); if (!s.total) return;
+      return modal(`${h2i('refresh', 'Ejecutar lo marcado')}<p>Esto mueve archivos de verdad:</p><ul>${s.nAcc ? `<li><b>${pl(s.nAcc, 'archivo')}</b> a la carpeta OBSOLETO de su carpeta (si no existe, se crea). Nunca se pisa nada: si ya hay uno con ese nombre, se le agrega un número.</li>` : ''}${s.nDec ? `<li><b>${pl(s.nDec, 'caso')}</b> que decidiste: ${pl(s.nObsDec, 'archivo')} a OBSOLETO.</li>` : ''}${s.nIgn ? `<li><b>${pl(s.nIgn, 'caso')}</b> se dejan como están y no vuelven a preguntar mientras no cambien.</li>` : ''}${s.nVen ? `<li><b>${pl(s.nVen, 'archivo')}</b> con más de 10 años van a la papelera del portal (se pueden recuperar).</li>` : ''}</ul><p class="small muted">Antes de mover cada archivo se vuelve a comprobar que nadie lo haya cambiado o abierto; los que cambiaron se saltean. Queda registrado y se puede deshacer desde esta pantalla.</p><div class="acts"><button class="btn primary" data-act="limp-do">${ic('check')} Ejecutar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    }
+    if (a === 'limp-do') {
+      const s = limpSeleccion(); if (!s.total) return closeModal();
+      t.disabled = true;
+      let r; try { r = await api('POST', '/api/cleanup', { dry_run: false, acciones: s.acciones, decisiones: s.decisiones }); } catch (err) { t.disabled = false; throw err; }
+      closeModal();
+      const nObs = (r.moved || []).length + (r.decididos || []).length, nPap = (r.vencidos || []).length, probl = (r.errores || []).length + (r.omitidos || []).length;
+      toast(`Listo: ${pl(nObs, 'archivo')} a OBSOLETO${nPap ? ` y ${pl(nPap, 'archivo')} a la papelera` : ''}${probl ? `. ${pl(probl, 'caso')} se saltearon: revisalos abajo` : ''}`, !!(r.errores || []).length);
+      LIMP.forzar = true; await render();
+      if (probl) modal(`${h2i('alert', 'Lo que no se movió')}<ul>${(r.errores || []).concat(r.omitidos || []).map((x) => `<li class="small">${x.file ? `<span class="mono">${esc(x.file)}</span> — ` : ''}${esc(x.motivo || '')}</li>`).join('')}</ul><div class="acts"><button class="btn primary" data-act="mclose">${ic('check')} Entendido</button></div>`);
+      return;
+    }
+    if (a === 'limp-undo') return modal(`${h2i('refresh', 'Deshacer la limpieza')}<p>Cada archivo vuelve a la carpeta donde estaba. Si en ese lugar apareció otro archivo con el mismo nombre, ese no se mueve y te lo aviso.</p><div class="acts"><button class="btn primary" data-act="limp-undo-do" data-id="${esc(t.dataset.id)}">${ic('refresh')} Deshacer</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    if (a === 'limp-undo-do') {
+      t.disabled = true;
+      let r; try { r = await api('POST', '/api/cleanup/deshacer', { limpieza: t.dataset.id }); } catch (err) { t.disabled = false; throw err; }
+      closeModal(); toast(`Se devolvieron ${pl(r.vueltos, 'archivo')}${(r.errores || []).length ? `. ${pl(r.errores.length, 'caso')} no se pudieron devolver` : ''}`, !!(r.errores || []).length);
+      LIMP.forzar = true; await render();
+      if ((r.errores || []).length) modal(`${h2i('alert', 'Lo que no se pudo devolver')}<ul>${r.errores.map((x) => `<li class="small">${x.file ? `<span class="mono">${esc(x.file)}</span> — ` : ''}${esc(x.motivo || '')}</li>`).join('')}</ul><div class="acts"><button class="btn primary" data-act="mclose">${ic('check')} Entendido</button></div>`);
+      return;
+    }
     if (a === 'repairlinks') { const r = await api('POST', '/api/links/repair', { dry_run: true }); return modal(`${h2i('wrench', 'Apuntar a la revisión vigente')}<p>Se van a actualizar <b>${pl(r.fixed.length, 'acceso directo')}</b>:</p><ul class="small" style="max-height:220px;overflow:auto">${r.fixed.map((x) => `<li><span class="mono">${esc(x.lnk)}</span> → ${esc(x.to)}</li>`).join('')}</ul><div class="acts"><button class="btn primary" data-act="dorepairlinks">${ic('check')} Actualizar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`); }
     if (a === 'dorepairlinks') { const r = await api('POST', '/api/links/repair', { dry_run: false }); closeModal(); toast(`Listo: ${pl(r.fixed.length, 'acceso directo')} actualizado${r.failed.length ? `, ${r.failed.length} con error` : ''}`, !!r.failed.length); return render(); }
     if (a === 'prodinit') return modal(`${h2i('check-circle', 'Línea de base')}<p>Los pedidos que <b>hoy</b> ya están en azul en Magnus quedan marcados como «ya conocidos»: Producción no los va a recibir como nuevos. Se hace una sola vez. A partir de ahora solo se avisa de los que pasen a azul después.</p><div class="acts"><button class="btn primary" data-act="doprodinit">${ic('check')} Marcar como ya conocidos</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
@@ -1234,7 +1321,6 @@ document.addEventListener('click', (e) => {
     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
-    if (a === 'docleanup') { const r = await api('POST', '/api/cleanup', { dry_run: false }); closeModal(); toast(`Listo: ${pl(r.moved.length, 'archivo')} a OBSOLETO`); return render(); }
     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
     if (a === 'usecode') { location.hash = t.dataset.href; return; }
     if (a === 'chatnuevo') { if (!confirm('¿Empezar una conversación nueva? Se borra la actual de esta pantalla.')) return; chatNuevo(); return render(); }
@@ -1304,6 +1390,10 @@ document.addEventListener('change', (e) => {
     guard(async () => { const r = await api('POST', '/api/lexa/memoria/ajuste', { activa: t.checked }); toast(r.activa ? 'Lexa va a recordar cosas de trabajo' : 'Lexa ya no anota ni usa recuerdos'); });
     return;
   }
+  if (t.dataset.lacc !== undefined) { t.checked ? LIMP.acc.add(t.dataset.lacc) : LIMP.acc.delete(t.dataset.lacc); return limpRefrescar(); }
+  if (t.dataset.lven !== undefined) { t.checked ? LIMP.ven.add(t.dataset.lven) : LIMP.ven.delete(t.dataset.lven); return limpRefrescar(); }
+  if (t.dataset.lkeep !== undefined) { const k = (LIMP.keep[t.dataset.lkeep] = LIMP.keep[t.dataset.lkeep] || []); const i = k.indexOf(t.dataset.rel); if (t.checked && i < 0) k.push(t.dataset.rel); if (!t.checked && i >= 0) k.splice(i, 1); return limpRefrescar(); }
+  if (t.dataset.lign !== undefined) { t.checked ? LIMP.ign.add(t.dataset.lign) : LIMP.ign.delete(t.dataset.lign); return limpRefrescar(); }
   if (t.dataset.pick !== undefined) { const o = window.__order; t.checked ? PICK[o.id].add(t.dataset.pick) : PICK[o.id].delete(t.dataset.pick); t.closest('.pickrow').classList.toggle('off', !t.checked); return pickCount(); }
   if (t.dataset.change === 'derivarea') {
     const a = (S.derivAreas || []).find((x) => x.id === t.value), box = t.closest('form');

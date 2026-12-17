@@ -83,6 +83,14 @@ CREATE TABLE IF NOT EXISTS conv (
   by TEXT,
   at TEXT
 );
+-- Revisiones y obsoletos: casos de archivos parecidos que una persona decidió dejar como están («Mantener todos»).
+-- La clave incluye fecha y tamaño de cada archivo: si alguno cambia, el caso vuelve a aparecer.
+CREATE TABLE IF NOT EXISTS limpieza_ignorados (
+  clave TEXT PRIMARY KEY,
+  por TEXT NOT NULL,
+  cuando TEXT NOT NULL,
+  detalle TEXT NOT NULL DEFAULT ''
+);
 
 -- ================= Cronos: grupos de trabajo, proyectos, tareas y tiempos =================
 CREATE TABLE IF NOT EXISTS cr_grupos (

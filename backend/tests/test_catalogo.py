@@ -77,7 +77,8 @@ def test_preview_avisos(env):
 def test_estado_revisiones_y_busqueda(env):
     services, u, *_ = env
     st = services.revision_status(u["ing@x"])
-    assert st["vigentes"] == 4 and st["por_limpiar"] == []
+    # «vigentes» cuenta las planillas de las carpetas vigentes sin leerlas (la pantalla ya no relee todo): incluye el .ods roto del ejemplo
+    assert st["vigentes"] == 5 and st["por_limpiar"] == []
     assert services.search(u["ab@x"], "disip")["items"]
     with pytest.raises(ValueError): services.search(u["ab@x"], "di")
     with pytest.raises(PermissionDenied): services.revision_status(u["ab@x"])

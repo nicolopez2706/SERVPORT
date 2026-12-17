@@ -351,4 +351,4 @@ def test_revisiones_y_obsoletos_no_recorre_z_dos_veces_y_da_lo_mismo_que_antes(e
     monkeypatch.setenv("SCAN_TTL", "30")
     engine.invalidate_scan()
     st = services.revision_status(u["ing@x"])
-    assert len(llamadas) == 1 and st["por_limpiar"]
+    assert len(llamadas) == 0 and st["por_limpiar"]       # el análisis nuevo no recorre Z: dos veces ni una: usa el que tiene guardado

@@ -51,9 +51,9 @@ apagado, el portal sigue igual (reintenta 3 veces y deja una línea en la consol
 ### Limpieza semanal (paso A4)
 
 `workflows/portal-limpieza-semanal.json`: cada lunes a las 9:00 n8n le pregunta al portal (`GET /api/cleanup/preview`, solo mira)
-qué archivos de revisiones viejas irían a OBSOLETO y, si hay alguno, arma el aviso. **La limpieza en sí la ejecuta una persona**
+qué archivos de revisiones viejas y copias idénticas irían a OBSOLETO y, si hay alguno, arma el aviso (la respuesta también trae `conflictos` y `vencidos`, que el flujo todavía no menciona). **La limpieza en sí la ejecuta una persona**
 de Ingeniería o Sistemas desde el portal; el usuario de servicio no puede. Hay que pegar su token (`python servicio_n8n.py`)
-en el nodo HTTP, reemplazando `PEGAR_ACA_EL_TOKEN`. El último nodo de cada flujo es «Enviar correo» (Gmail, correo con formato HTML): al importar hay que elegirle la credencial de Gmail. Los avisos de prueba salen a `cobranzas@servelec.com.ar`; para producción hay que cambiar el destinatario y usar una cuenta de la empresa.
+en el nodo HTTP, reemplazando `PEGAR_ACA_EL_TOKEN`. En la pantalla «Revisiones y obsoletos» se elige con casillas qué se ejecuta; lo de más de 10 años en carpetas obsoletas va a la papelera del portal (`PAPELERA_DIR`, por defecto `backend\data\papelera`) y cada limpieza se puede deshacer. El último nodo de cada flujo es «Enviar correo» (Gmail, correo con formato HTML): al importar hay que elegirle la credencial de Gmail. Los avisos de prueba salen a `cobranzas@servelec.com.ar`; para producción hay que cambiar el destinatario y usar una cuenta de la empresa.
 
 ### Control contra Magnus (paso A7)
 
