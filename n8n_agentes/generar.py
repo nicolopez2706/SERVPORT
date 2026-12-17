@@ -173,9 +173,9 @@ def t_z_resumen(a, pos):
 
 
 def t_z_incons(a, pos):
-    return herramienta(a, "z_inconsistencias", "Inconsistencias de las carpetas de Doc_Productos: sin lista, acceso roto, ilegible, solo Google Sheets, código inválido o sin regla, duplicados, versiones. Se puede filtrar por tipo y por familia.",
+    return herramienta(a, "z_inconsistencias", "Inconsistencias de las carpetas de Doc_Productos: sin lista, acceso roto, ilegible, solo Google Sheets, código inválido o sin regla, duplicados, versiones. Se puede filtrar por tipo y por familia. Cada hallazgo trae la `ruta` completa de la carpeta.",
                        "GET", "/api/agente/z/inconsistencias", [("tipo", "sin_lista, acceso_roto, ilegible, solo_google, codigo_invalido, codigo_sin_regla, duplicado, version, varias_listas, o vacío para todos"),
-                                                                ("familia", "Texto de la familia (ej. RC) o vacío para todas"), ("limite", "Máximo de hallazgos a devolver (número, ej. 20)")], pos=pos)
+                                                                ("familia", "Texto de la familia (ej. RC) o vacío para todas"), ("limite", "Máximo a devolver (número, hasta 200). Con tipo se devuelve una entrada por carpeta con su ruta; para listar todas, 200")], pos=pos)
 
 
 def t_derivar_areas(a, pos):

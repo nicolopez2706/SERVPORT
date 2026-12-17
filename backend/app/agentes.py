@@ -187,6 +187,14 @@ def _indice(esperar=False):
     return _cache["idx"]
 
 
+def _rutas_conocidas():
+    """{(familia, carpeta): ruta} del índice que ya está en memoria o en disco (nunca recorre la red)."""
+    idx = _cache["idx"]
+    if idx is None:
+        idx, _ = _cargar_indice(settings.docs_root)
+    return {(fam, nom): str(ruta) for lst in (idx or {}).values() for fam, nom, ruta in lst}
+
+
 def _articulos():
     """{código: descripción} de la exportación de Magnus (se relee solo si el archivo cambió)."""
     try:
@@ -492,7 +500,12 @@ def z_resumen(u, familia=""):
 
 def z_inconsistencias(u, tipo="", familia="", limite=40):
     _agente(u, "z_leer", "z_inconsistencias")
-    return zstats.inconsistencias(u, str(tipo or "")[:30], str(familia or "")[:40], limite)
+    tipo = str(tipo or "")[:30]
+    try:
+        limite = None if (tipo and int(limite) == 40) else int(limite)             # 40 es el valor por defecto del portal: con tipo se listan todas las carpetas (hasta 200)
+    except (TypeError, ValueError):
+        limite = None
+    return zstats.inconsistencias(u, tipo, str(familia or "")[:40], limite, rutas=_rutas_conocidas())
 
 
 def derivar_areas(u):

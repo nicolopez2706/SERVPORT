@@ -74,7 +74,7 @@ def _registro(fam, nom, carpeta):
     chk = codificacion.leer(cod)
     arch = str(f.get("archivo") or "")
     arch = "Google Sheets" if arch.startswith("google:") else Path(arch).name if arch else ""
-    return {"fam": fam, "prod": nom, "est": f["estado"], "pase": f.get("pase", ""), "filas": f["filas"], "b": f["blanco"], "a": f["amarillo"],
+    return {"fam": fam, "prod": nom, "ruta": str(carpeta), "est": f["estado"], "pase": f.get("pase", ""), "filas": f["filas"], "b": f["blanco"], "a": f["amarillo"],
             "n": f["naranja"], "o": f["otro"], "det": str(f.get("detalle", ""))[:160], "otras": f.get("otras_listas", 0), "av": [str(x)[:200] for x in av[:4]],
             "arch": arch[:160], "hoja": str(f.get("hoja") or "")[:60],
             "lin": [[x["fila"], x["color"][0], x["codigo"], x["detalle"], x["cantidad"], x["texto"]] for x in f.get("lineas", [])],      # n = naranja, a = amarillo
@@ -235,7 +235,9 @@ def resumen(u, familia=""):
                                    "Una carpeta cuenta como «con naranja» si tiene al menos una fila naranja en la última revisión de su lista."}
 
 
-def inconsistencias(u, tipo="", familia="", limite=40):
+def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
+    """Hallazgos del último recorrido. Con `tipo` se devuelve UNA entrada por carpeta (con su ruta y todos sus detalles) y hasta 200; sin
+    `tipo`, hasta 40 hallazgos sueltos. `rutas` {(familia, producto): ruta} completa las rutas de recorridos guardados antes de que se anotaran."""
     filas, meta = _base(u, familia)
     if filas is None:
         return meta
@@ -245,7 +247,7 @@ def inconsistencias(u, tipo="", familia="", limite=40):
         if r["clave"]:
             por_clave[r["clave"]].append(r)
     for r in filas:
-        base = {"familia": r["fam"], "producto": r["prod"]}
+        base = {"familia": r["fam"], "producto": r["prod"], "ruta": r.get("ruta") or (rutas or {}).get((r["fam"], r["prod"]), "")}
         if r["est"] == "sin_lista":
             hall.append(base | {"tipo": "sin_lista", "detalle": r["det"]})
         elif r["est"] == "acceso_roto":
@@ -264,16 +266,22 @@ def inconsistencias(u, tipo="", familia="", limite=40):
             hall.append(base | {"tipo": "varias_listas", "detalle": f"{r['otras'] + 1} listas vigentes en la carpeta"})
     for lst in por_clave.values():
         if len(lst) > 1:
-            hall.append({"familia": lst[0]["fam"], "producto": lst[0]["prod"], "tipo": "duplicado",
+            hall.append({"familia": lst[0]["fam"], "producto": lst[0]["prod"], "ruta": lst[0].get("ruta") or (rutas or {}).get((lst[0]["fam"], lst[0]["prod"]), ""), "tipo": "duplicado",
                          "detalle": "mismo código en: " + "; ".join(f"{x['fam']}/{x['prod']}" for x in lst[:4])})
     conteo = Counter(h["tipo"] for h in hall)
     if tipo:
         if tipo not in TIPOS:
             return meta | {"error": f"Tipo desconocido «{tipo}». Tipos válidos: {', '.join(TIPOS)}."}
         hall = [h for h in hall if h["tipo"] == tipo]
-    limite = max(1, min(int(limite or 40), 200))
+        por_carpeta = {}                                        # una entrada por carpeta, con todos sus detalles juntos
+        for h in hall:
+            e = por_carpeta.setdefault((h["familia"], h["producto"]), dict(h, detalle=[]))
+            e["detalle"].append(h["detalle"])
+        hall = [dict(e, cantidad=len(e["detalle"]), detalle=" | ".join(d[:160] for d in e["detalle"][:4])) for e in por_carpeta.values()]
+    limite = max(1, min(int(limite or (200 if tipo else 40)), 200))
     return meta | {"carpetas_revisadas": len(filas), "cantidad_por_tipo": dict(conteo), "descripcion_de_tipos": TIPOS,
-                   "total_filtrado": len(hall), "hallazgos": hall[:limite], "recortado": len(hall) > limite}
+                   "total_filtrado": len(hall), "hallazgos": hall[:limite], "recortado": len(hall) > limite,
+                   **({"nota": "total_filtrado son CARPETAS (una entrada por carpeta); cantidad_por_tipo cuenta hallazgos sueltos."} if tipo else {})}
 
 
 def vacio_para_pruebas():

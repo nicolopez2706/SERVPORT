@@ -164,3 +164,21 @@ def test_el_asistente_cuenta_el_estado_de_un_pedido_de_magnus(zs):
     assert assistant.responder(u["ab@x"], "pedido 12")["text"].startswith("No existe el pedido #12") or "pedido" in assistant.responder(u["ab@x"], "pedido 12")["text"].lower()
     r = assistant.responder(u["ab@x"], "estado en azul del pedido 123456")
     assert "no tiene registro" in r["text"]
+
+
+def test_los_hallazgos_traen_la_ruta_y_con_tipo_se_listan_por_carpeta(zs):
+    """«Decime las rutas de las carpetas con problemas de versión»: una entrada por carpeta, con su ruta completa y todos sus detalles."""
+    u, docs = zs
+    (docs / "RD" / P / "SINLISTA01").mkdir(parents=True)
+    Z.escanear_ahora()
+    sl = Z.inconsistencias(u["ing@x"], "sin_lista")["hallazgos"][0]
+    assert sl["ruta"].endswith("SINLISTA01") and str(docs) in sl["ruta"]
+    r0 = Z._est["datos"]["productos"][0]                                         # un recorrido viejo: sin ruta y con 3 avisos de versión
+    viejo = dict(r0, av=["una", "dos", "tres"])
+    viejo.pop("ruta", None)
+    Z._est["datos"]["productos"] = [viejo]
+    r = Z.inconsistencias(u["ing@x"], "version", rutas={(viejo["fam"], viejo["prod"]): "Z:\\X\\Y\\carpeta"})
+    assert r["total_filtrado"] == 1 and r["cantidad_por_tipo"]["version"] == 3           # 1 carpeta, 3 avisos
+    e = r["hallazgos"][0]
+    assert e["ruta"] == "Z:\\X\\Y\\carpeta" and e["cantidad"] == 3 and "una" in e["detalle"] and "tres" in e["detalle"]
+    assert Z.inconsistencias(u["ing@x"], "version")["hallazgos"][0]["ruta"] == ""        # sin dato, queda vacía: nunca se inventa
