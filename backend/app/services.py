@@ -1024,6 +1024,8 @@ def revision_status(user, forzar=False):
     else:
         res, edad, actualizando = limpieza.analizar_rapido(settings.docs_root)
     out = dict(res)
+    out["omitidos"] = limpieza.clasificar_omitidos(res.get("omitidos", []))
+    out["categorias_omitidos"] = [{"id": i, "titulo": t, "que_pasa": q, "que_hacer": h} for i, t, q, h in limpieza.CATEGORIAS_OMITIDOS]
     out["sin_abrir"] = sum(1 for o in res.get("omitidos", []) if o.get("sin_abrir") or "no se pudo abrir la carpeta" in o.get("motivo", ""))
     out["edad_segundos"] = round(edad)
     out["actualizando"] = actualizando

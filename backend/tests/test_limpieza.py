@@ -163,16 +163,16 @@ def test_no_se_mueve_nada_si_no_se_puede_leer_el_contenido(docs):
     assert any("no se pudo leer" in o["motivo"] for o in r["omitidos"])
 
 
-def test_archivos_que_no_son_planillas_se_comparan_por_contenido(docs):
+def test_archivos_que_no_son_planillas_no_se_revisan_ni_se_comparan(docs):
+    """La regla es solo para planillas: PDF, planos, fotos y copias de seguridad (Altium ~(1), «- copia») se dejan como están."""
     p = docs / "RIT"
-    for nom, datos, t in (("Plano.pdf", b"AAA", T0), ("Plano (1).pdf", b"AAA", T0 + 10), ("Plano.dwg", b"AAA", T0 + 20), ("Otro.pdf", b"BBB", T0), ("Otro - copia.pdf", b"CCC", T0 + 5)):
+    for nom, datos, t in (("Plano.pdf", b"AAA", T0), ("Plano (1).pdf", b"AAA", T0 + 10), ("Plano.dwg", b"AAA", T0 + 20), ("Otro.pdf", b"BBB", T0),
+                          ("Otro - copia.pdf", b"CCC", T0 + 5), ("foto.jpeg", b"1", T0), ("foto (1).jpeg", b"2", T0), ("PdA.~(1).PcbDoc", b"x", T0), ("PdA.~(2).PcbDoc", b"y", T0)):
         (p / nom).parent.mkdir(parents=True, exist_ok=True)
         (p / nom).write_bytes(datos)
         fecha(p / nom, t)
     r = an(docs)
-    assert [a["file"].split("/")[-1] for a in r["acciones"]] == ["Plano.pdf"]          # el .dwg no es copia del .pdf
-    assert [c["carpeta"] for c in r["conflictos"]] == ["RIT"] and nombres(r["conflictos"][0]["archivos"], "nombre") == ["Otro - copia.pdf", "Otro.pdf"]
-    assert r["conflictos"][0]["comparable"] is False
+    assert r["acciones"] == [] and r["conflictos"] == [] and r["omitidos"] == []
 
 
 def test_accesos_directos_iguales_o_distintos(docs):
@@ -789,3 +789,34 @@ def test_el_analisis_incompleto_se_rehace_pronto(docs, monkeypatch):
 
 def test_la_pantalla_avisa_cuando_el_analisis_esta_incompleto():
     assert "Análisis incompleto" in HTML and "s.sin_abrir" in HTML
+
+
+# ------------------------------------------------------------------ lo que no se pudo leer / abrir / analizar, con su razón
+def test_los_omitidos_se_clasifican_con_su_razon():
+    om = [{"file": "UPS", "motivo": "no se pudo abrir la carpeta (FileNotFoundError): no se analizó lo que hay adentro", "sin_abrir": True},
+          {"file": "a.xlsx", "motivo": "abierto por otra persona"},
+          {"file": "b.ods", "motivo": "parece haber copias, pero no se pudo leer el contenido de b.ods, c.xls: no se movió nada"},
+          {"file": "c.pdf", "motivo": "no se pudo leer (PermissionError)"},
+          {"file": "d", "motivo": "otra cosa"},
+          {"file": "e", "motivo": "no se pudo abrir la carpeta (PermissionError)"}]
+    cats = [o["categoria"] for o in limpieza.clasificar_omitidos(om)]
+    assert cats == ["sin_abrir", "abierto", "ilegible", "no_leido", "otro", "sin_abrir"]
+    assert all(c in {x[0] for x in limpieza.CATEGORIAS_OMITIDOS} for c in cats)
+    assert all(q and h for _i, _t, q, h in limpieza.CATEGORIAS_OMITIDOS)                 # cada categoría explica qué pasó y qué hacer
+
+
+def test_la_pantalla_muestra_que_no_se_pudo_leer_con_el_motivo_y_que_hacer():
+    for texto in ("Lo que no se pudo leer, abrir o analizar", "categorias_omitidos", "Qué pasó:", "Qué hacer:", 'id="limp-omitidos"', "sin analizar (ver motivo)"):
+        assert texto in HTML
+
+
+def test_el_estado_de_la_pantalla_trae_los_omitidos_clasificados(docs):
+    from app import services
+    p = docs / "X" / "abierto"
+    hacer(p / "A_L1V1R0.xlsx", mtime=T0)
+    hacer(p / "A_L1V1R1.xlsx", mtime=T0 + 60)
+    (p / "~$A_L1V1R0.xlsx").write_bytes(b"x")
+    limpieza.invalidar()
+    out = services.revision_status({"role": "Sistemas", "email": "t@t"}, forzar=True)
+    assert out["omitidos"] and out["omitidos"][0]["categoria"] == "abierto"
+    assert {c["id"] for c in out["categorias_omitidos"]} >= {"sin_abrir", "abierto", "ilegible"}

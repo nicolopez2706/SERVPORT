@@ -38,6 +38,7 @@ OBS = engine.OBS
 ANIOS_VENCIMIENTO = 10
 FECHA_MINIMA_CONFIABLE = dt.datetime(1980, 1, 2)      # 0 / 1970 / 1980: la fecha se perdió al copiar; no sirve para decidir un borrado
 PLANILLAS = frozenset(engine.EXTS)                    # .xlsx .xlsm .ods .xls: entre estos formatos un archivo puede ser copia de otro
+COMPARABLES = PLANILLAS | frozenset({".lnk", ".url"})            # lo que se revisa por copias: planillas y los accesos directos a ellas
 ENLACES = frozenset({".lnk", ".url"})
 _BASURA_NOMBRES = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
 MAX_DESCARGA = 60 * 1024 * 1024
@@ -390,7 +391,7 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
     # ---- 1b. duplicados
     grupos = {}
     for a in archivos:
-        if a in por_rev:
+        if a in por_rev or a.ext not in COMPARABLES:           # la regla es solo para planillas (y sus accesos directos): fotos, PDF, planos, copias de seguridad de Altium… no se comparan
             continue
         grupos.setdefault((_familia_formato(a.ext), nombre_base(a.nombre)), []).append(a)
     unidades = []                                       # cada unidad: archivos que quedan vigentes de un grupo de nombres parecidos
@@ -634,6 +635,42 @@ def analizar_rapido(root):
                     _ACTUALIZANDO[clave] = False
         threading.Thread(target=_rehacer, daemon=True, name="limpieza-analisis").start()
     return hit[2], edad, True
+
+
+CATEGORIAS_OMITIDOS = (
+    ("sin_abrir", "Carpetas que no se pudieron abrir",
+     "Windows no pudo abrir la carpeta (casi siempre un corte de la red o de la VPN a Z:, o falta de permiso). No se revisó nada de lo que hay adentro.",
+     "Con la conexión estable, tocá «Volver a analizar». Si se repite siempre en la misma carpeta, probá abrirla a mano en el Explorador y revisá los permisos."),
+    ("abierto", "Archivos abiertos por otra persona",
+     "Hay una marca de Excel o LibreOffice (~$ o .~lock) junto al archivo: alguien lo está usando. Se lo saltea para no mover un archivo en uso.",
+     "Pedí que lo cierren. Si nadie lo tiene abierto, la marca quedó vieja (por un cierre mal hecho) y se puede borrar a mano."),
+    ("ilegible", "Copias cuyo contenido no se pudo leer",
+     "Parece haber copias, pero no se pudo leer el contenido de alguna para compararlas (archivo dañado, protegido, cortado por la red, o un .xls sin LibreOffice para abrirlo).",
+     "Abrí los archivos a mano y decidí cuál queda. Si es un .xls, instalar LibreOffice en esta PC permite compararlos solos."),
+    ("no_leido", "Archivos que no se pudieron consultar",
+     "Windows no devolvió los datos del archivo (fecha o tamaño), así que no se lo tuvo en cuenta.",
+     "Volvé a analizar. Si sigue, abrí la carpeta a mano para ver si el archivo está dañado."),
+    ("otro", "Otros", "Casos que el portal no pudo analizar.", "Revisá el detalle de cada uno."),
+)
+
+
+def clasificar_omitidos(omitidos):
+    """Agrega a cada omitido su categoría (para mostrar qué no se pudo leer, abrir o analizar, y por qué). No cambia los originales."""
+    out = []
+    for o in omitidos:
+        m = o.get("motivo", "")
+        if o.get("sin_abrir") or "no se pudo abrir la carpeta" in m:
+            cat = "sin_abrir"
+        elif "abierto por otra persona" in m:
+            cat = "abierto"
+        elif "no se pudo leer el contenido" in m:
+            cat = "ilegible"
+        elif m.startswith("no se pudo leer"):
+            cat = "no_leido"
+        else:
+            cat = "otro"
+        out.append({**o, "categoria": cat})
+    return out
 
 
 def automaticas(res):
