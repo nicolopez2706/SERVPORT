@@ -659,7 +659,7 @@ _ACLARACION_CARPETAS = ("«carpetas_con_cada_hallazgo» cuenta CARPETAS distinta
 
 # Los avisos de versión se calculan al hacer el recorrido de Z. Un recorrido hecho antes de este ajuste (carpetas con «obsolet» en el nombre = obsoletas)
 # puede traer avisos de más: se le avisa a Lexa para que lo diga y mande a actualizar.
-REGLAS_DE_AVISOS_DESDE = "2026-12-17T12:30:00"
+REGLAS_DE_AVISOS_DESDE = "2026-12-17T11:50:00"
 
 
 def _datos_viejos(r):
