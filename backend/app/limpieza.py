@@ -535,7 +535,7 @@ def _analizar_ahora(root, ahora=None):
     visibles.sort(key=lambda c: c["carpeta"].lower())
     vencidos.sort(key=lambda x: x["file"].lower())
     sin_abrir = sum(1 for o in omitidos if o.get("sin_abrir"))
-    return {"calculado": ahora.isoformat(timespec="seconds"), "segundos": round(time.monotonic() - t0, 2), "sin_abrir": sin_abrir,
+    return {"calculado": ahora.isoformat(timespec="seconds"), "segundos": round(time.monotonic() - t0, 2), "sin_abrir": sin_abrir, "carpetas": len(carpetas),
             "vigentes": vigentes, "con_varias_versiones": sum(1 for v in familias_v.values() if len(v) > 1),
             "acciones": acciones, "conflictos": visibles, "vencidos": vencidos, "fechas_dudosas": dudosos,
             "omitidos": omitidos, "ignorados": n_ign, "papelera": str(settings.papelera_dir)}

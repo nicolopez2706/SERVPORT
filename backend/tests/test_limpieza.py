@@ -840,3 +840,10 @@ def test_el_recorrido_abre_las_carpetas_en_paralelo_y_da_el_mismo_resultado(docs
     assert len(hilos) > 1                                     # se usaron varios hilos
     assert [a["file"] for a in r1["acciones"]] == [a["file"] for a in r2["acciones"]] and len(r2["acciones"]) == 12
     assert r1["vigentes"] == r2["vigentes"]
+
+
+def test_la_pantalla_dice_cuando_no_se_salto_nada_y_el_analisis_cuenta_las_carpetas(docs):
+    hacer(docs / "A" / "X_L1V1R0.xlsx", mtime=T0)
+    r = an(docs)
+    assert r["omitidos"] == [] and r["carpetas"] >= 2
+    assert "Se pudo abrir y leer todo." in HTML and "no se salteó nada" in HTML

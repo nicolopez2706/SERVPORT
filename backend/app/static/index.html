@@ -1174,6 +1174,7 @@ V.revisiones = async () => {
           + (resto.length ? `<details><summary class="small">Ver los ${resto.length} restantes</summary><table><tbody>${resto.map(fila).join('')}</tbody></table></details>` : '') + '</div>';
       }).join('') + '</div>';
   }
+  else h += `<div class="notice ok"><b>Se pudo abrir y leer todo.</b> ${s.carpetas ? esc(s.carpetas.toLocaleString('es-AR')) + ' carpetas recorridas' : 'Todas las carpetas recorridas'}, ninguna sin abrir, ningún archivo abierto por otra persona y ninguna copia ilegible: no se salteó nada. Si en otro análisis algo no se puede abrir o leer, acá aparece la lista con el motivo.</div>`;
   if (n('limpiezas')) h += `<div class="panel"><h2>Últimas limpiezas</h2><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué se hizo</th><th></th></tr></thead><tbody>${s.limpiezas.map((l) => `<tr><td class="small">${esc(limpFecha(l.cuando))}</td><td class="small">${esc(l.usuario)}</td><td class="small">${pl(l.obsoleto, 'archivo')} a OBSOLETO${l.papelera ? ` · ${pl(l.papelera, 'archivo')} a la papelera` : ''}</td><td>${l.revertida ? '<span class="pill p-gray">deshecha</span>' : puede ? `<button class="btn sm" data-act="limp-undo" data-id="${esc(l.limpieza)}">Deshacer</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
   return h;
 };
