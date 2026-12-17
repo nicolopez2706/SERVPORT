@@ -68,10 +68,11 @@ def test_un_recorrido_anterior_al_ajuste_avisa_y_uno_nuevo_no():
 
 
 def test_la_lista_para_pegar_tiene_la_ruta_real_y_la_cantidad_exacta():
-    r = {"hallazgos": [{"familia": "SISTEMAS_CC/RC/RIM", "producto": "A", "ruta": RIM_CAT}, {"familia": "SISTEMAS_CC/RC/RIT", "producto": "B", "ruta": ""}]}
+    r = {"hallazgos": [{"familia": "SISTEMAS_CC/RC/RIM", "producto": "A", "ruta": RIM_CAT, "detalle": "hay una versión anterior fuera de OBSOLETO (L1V1R0, archivo local)"},
+                       {"familia": "SISTEMAS_CC/RC/RIT", "producto": "B", "ruta": ""}]}
     out = agentes._lista_para_pegar(r)
     assert out["cantidad_exacta_de_carpetas_listadas"] == 2
-    assert out["lista_para_pegar"].split("\n") == [f"- {RIM_CAT}", "- SISTEMAS_CC/RC/RIT/B"]
+    assert out["lista_para_pegar"].split("\n") == [f"- {RIM_CAT} — hay una versión anterior fuera de OBSOLETO (L1V1R0, archivo local)", "- SISTEMAS_CC/RC/RIT/B"]
     assert agentes._lista_para_pegar({"hallazgos": []}) == {}
 
 

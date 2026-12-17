@@ -674,9 +674,13 @@ def _lista_para_pegar(r):
     hs = r.get("hallazgos") or []
     if not hs:
         return {}
-    lineas = [f"- {h.get('ruta') or (str(h.get('familia', '')) + '/' + str(h.get('producto', '')))}" for h in hs]
+    lineas = []
+    for h in hs:
+        ruta = h.get("ruta") or (str(h.get("familia", "")) + "/" + str(h.get("producto", "")))
+        motivo = " ".join(str(h.get("detalle") or "").split())[:220]
+        lineas.append(f"- {ruta}" + (f" — {motivo}" if motivo else ""))
     return {"cantidad_exacta_de_carpetas_listadas": len(lineas), "lista_para_pegar": "\n".join(lineas),
-            "como_listar": "Copiá cada línea de «lista_para_pegar» TAL CUAL (no armes ni cambies rutas) y decí la cantidad exacta de líneas que listás."}
+            "como_listar": "Copiá cada línea de «lista_para_pegar» TAL CUAL, con su motivo (no armes ni cambies rutas) y decí la cantidad exacta de líneas que listás."}
 
 
 def _con_carpetas_por_tipo(u, familia, r):
