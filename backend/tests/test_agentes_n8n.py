@@ -524,3 +524,26 @@ def test_lexa_distingue_procedimientos_de_administracion_de_sus_datos():
     for f in ("lexa.md", "_lexa_persona.md"):
         t = (RAIZ / "n8n_agentes" / "prompts" / f).read_text(encoding="utf-8")
         assert "procedimientos" in t and "Administración" in t, f
+
+
+def test_las_herramientas_devuelven_el_motivo_real_de_un_rechazo():
+    """Sin neverError, n8n tapa el error del portal con «Bad request - please check your parameters» y el agente adivina la causa."""
+    for n in F["nodes"]:
+        if n["type"] == "n8n-nodes-base.httpRequestTool":
+            assert n["parameters"]["options"]["response"]["response"]["neverError"] is True, n["name"]
+
+
+def test_los_prompts_no_mandan_a_revisar_cosas_que_no_corresponden():
+    textos = "".join(p.read_text(encoding="utf-8") for p in (RAIZ / "n8n_agentes" / "prompts").glob("*.md"))
+    lexa = (RAIZ / "n8n_agentes" / "prompts" / "lexa.md").read_text(encoding="utf-8")
+    assert "nunca para un «Bad request», un error de Magnus o de Google" in lexa   # el comando de agentes solo se sugiere ante un error de autorización
+    assert "Bad request" in textos and "dos veces" in textos                    # regla: leer el motivo real y no insistir con el mismo error
+    assert "una sola barra invertida" in textos and "Formato en pantalla" in textos
+
+
+def test_el_mensaje_de_falla_tecnico_solo_lo_ve_sistemas():
+    assert "N8N_AGENTES_SECRET" in agentes._falla_http(403, True)
+    assert "publicado" in agentes._falla_http(404, True)
+    for cod in (403, 404, 500):
+        gente = agentes._falla_http(cod, False)
+        assert "n8n" not in gente and "N8N" not in gente and "403" not in gente

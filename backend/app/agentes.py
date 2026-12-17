@@ -802,6 +802,18 @@ def recordar_turno(u, sesion, mensaje, respuesta):
         h["t"] = ahora
 
 
+def _falla_http(codigo, es_sistemas):
+    """Qué le decimos a la persona cuando n8n contesta con un error. Los detalles técnicos solo los ve Sistemas."""
+    if not es_sistemas:
+        return "Lexa no está disponible en este momento. Probá de nuevo en un minuto o avisale a Sistemas."
+    if codigo in (401, 403):
+        return (f"n8n rechazó el aviso del portal (error {codigo}): el secreto del webhook no coincide. Revisá en n8n la credencial del nodo «Webhook» "
+                "(tiene que ser la misma que N8N_AGENTES_SECRET del archivo .env) y que el flujo esté publicado.")
+    if codigo == 404:
+        return "n8n no encontró el flujo (error 404): ¿está publicado (Publish) y coincide la dirección N8N_AGENTES_URL del .env?"
+    return f"n8n respondió con un error ({codigo}). Mirá la última ejecución del flujo en n8n para ver qué pasó."
+
+
 def consultar(u, body):
     """Manda la consulta de una persona a Lexa (el flujo de n8n) y devuelve su respuesta. El portal valida antes, limita el ritmo, le pasa a Lexa lo que
     recuerda de ESA persona (solo de ella) y, después, guarda lo que Lexa pidió anotar (filtrado otra vez acá)."""
@@ -848,14 +860,15 @@ def consultar(u, body):
             detalle = json.loads(e.read().decode("utf-8")).get("error", "")
         except Exception:
             detalle = ""
-        falla = detalle or f"Los agentes respondieron con un error ({e.code})."
+        falla = detalle or _falla_http(e.code, _AREA_DE_ROL.get(u["role"]) == "sistemas")
     except Exception as e:
         motivo = getattr(e, "reason", e)
         if isinstance(motivo, TimeoutError) or "timed out" in str(motivo).lower():
             falla = ("Los agentes tardaron más de 3 minutos y dejé de esperar (n8n puede seguir trabajando por su cuenta). "
                      "Probá con un pedido más acotado (una familia o un producto) o repetilo en un minuto.")
         else:
-            falla = f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?"
+            falla = ("No pude conectarme con los agentes" + (f" ({type(e).__name__}): ¿está prendido n8n y publicado el flujo?" if _AREA_DE_ROL.get(u["role"]) == "sistemas"
+                                                              else " en este momento. Probá de nuevo en un minuto o avisale a Sistemas."))
     seg = round(time.monotonic() - t0, 1)
     con = connect()
     try:

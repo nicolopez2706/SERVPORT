@@ -94,7 +94,10 @@ def fromai(nombre, desc, tipo="string"):
 def herramienta(agente, nombre, desc, metodo, ruta, consulta=None, cuerpo=None, pos=(0, 0)):
     """HTTP Request Tool con URL fija y la credencial propia del agente."""
     p = {"descriptionType": "manual", "toolDescription": desc, "method": metodo, "url": PORTAL + ruta,
-         "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth", "options": {"timeout": 60000}}
+         "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
+         # neverError: si el portal rechaza el pedido (400, 404, 429…) el agente recibe el MOTIVO real («detail») y no el genérico
+         # «Bad request - please check your parameters» de n8n, que lo llevaba a culpar a los parámetros o a las credenciales.
+         "options": {"timeout": 60000, "response": {"response": {"neverError": True}}}}
     if consulta:
         p["sendQuery"] = True
         p["queryParameters"] = {"parameters": [{"name": k, "value": "=" + fromai(k, d)} for k, d in consulta]}

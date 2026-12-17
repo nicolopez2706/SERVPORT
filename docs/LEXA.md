@@ -116,3 +116,10 @@ Doc_Productos está en una unidad de red (Z:): recorrerla entera lleva minutos. 
 - Que las dos memorias de n8n (Lexa y Lexa charla) se mantengan separadas (se usan claves de sesión distintas).
 - Los tiempos reales con Mistral (no hay mediciones: se irán viendo en Auditoría) y si n8n ejecuta en paralelo las llamadas a subagentes.
 - El lector de adjuntos (llamada directa a Mistral).
+
+## Cómo se lee una respuesta de Lexa y qué hacer si Magnus «no responde» (17/12/2026)
+
+- **Formato en pantalla.** El chat dibuja párrafos, listas (`- ` y `1. `), **negrita** y `código` (función `lexaTexto` de `index.html`; todo se escapa antes de marcar, no deja pasar HTML). Los prompts piden respuestas cortas: primero la respuesta en una frase, después una lista, y las rutas con una sola barra invertida.
+- **«Bad request - please check your parameters».** Es el mensaje genérico de n8n cuando el portal contesta 400. Antes tapaba el motivo real. Ahora las herramientas del flujo usan `neverError`, así el agente recibe el `detail` del portal. En esta PC lo más probable es que el motivo sea «Todavía no está configurada la exportación de Magnus» (falta `MAGNUS_EXPORT` en `backend\.env`): sin esa exportación ninguna consulta a Magnus (buscar, comparar, proponer altas) puede responder.
+- **Errores al hablar con n8n.** Sistemas ve el detalle (secreto del webhook, flujo sin publicar); el resto ve «Lexa no está disponible en este momento».
+- **Reglas nuevas de Lexa:** un error que no es de permisos no se adivina (se dice el motivo real); el mismo error dos veces corta; «alguna lista» es una sola; sin sermones ni palabras técnicas.
