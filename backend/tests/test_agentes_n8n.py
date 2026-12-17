@@ -585,5 +585,5 @@ def test_el_flujo_apaga_el_streaming_y_repara_los_pedacitos():
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "v.js"
         f.write_text("const $input={first:()=>({json:{output:%s}})};\nconst f=()=>{%s};\nconsole.log(JSON.stringify(f()[0].json));" % (json.dumps(MUESTRA_PEDACITOS), codigo), encoding="utf-8")
-        r = json.loads(subprocess.run(["node", str(f)], capture_output=True, text=True, check=True).stdout)
+        r = json.loads(subprocess.run(["node", str(f)], capture_output=True, encoding="utf-8", errors="replace", check=True).stdout)
     assert r["respuesta"].startswith("Acá va el panorama de **RC**") and "`RIT4H2MA 110 50 CD L`" in r["respuesta"]

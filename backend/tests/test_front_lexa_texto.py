@@ -19,7 +19,7 @@ const a = lexaTexto("Panorama de **RC**:\\n\\n- Naranja: 1\\n- Amarillas: 20\\n\
 const b = lexaTexto("1. Uno\\n2. Dos\\n<script>alert(1)</script>");
 console.log(JSON.stringify([a, b, lexaTexto('')]));""", encoding="utf-8")
     import json
-    a, b, vacio = json.loads(subprocess.run(["node", str(js)], capture_output=True, text=True, check=True).stdout)
+    a, b, vacio = json.loads(subprocess.run(["node", str(js)], capture_output=True, encoding="utf-8", errors="replace", check=True).stdout)
     assert "<ul><li>Naranja: 1</li><li>Amarillas: 20</li></ul>" in a and "<b>RC</b>" in a and '<code class="mono">Z:\\Doc\\RC</code>' in a
     assert "<ol><li>Uno</li><li>Dos</li></ol>" in b and "<script>" not in b and "&lt;script&gt;" in b
     assert vacio == ""
@@ -33,7 +33,7 @@ def test_lexa_texto_una_lista_con_lineas_en_blanco_sigue_siendo_una(tmp_path):
     js.write_text("const esc=" + esc + ";\n" + fn + """
 console.log(JSON.stringify(lexaTexto("Hola\\n\\n- Uno\\n\\n- Dos\\n- Tres\\n\\nChau")));""", encoding="utf-8")
     import json
-    out = json.loads(subprocess.run(["node", str(js)], capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run(["node", str(js)], capture_output=True, encoding="utf-8", errors="replace", check=True).stdout)
     assert out.count("<ul>") == 1 and "<li>Uno</li><li>Dos</li><li>Tres</li>" in out and out.endswith("<p>Chau</p>")
 
 
