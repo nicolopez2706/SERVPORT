@@ -602,7 +602,7 @@ HTML = (Path(__file__).resolve().parents[1] / "app" / "static" / "index.html").r
 
 def test_la_pantalla_manda_lo_marcado_y_las_decisiones():
     assert "V.revisiones" in HTML and "'/api/cleanup', { dry_run: false, acciones: s.acciones, decisiones: s.decisiones }" in HTML
-    for k in ("data-lacc", "data-lven", "data-lkeep", "data-lign", "limp-run", "limp-do", "limp-diff", "limp-open", "limp-copy", "limp-undo-do", "limp-reanalizar"):
+    for k in ("data-lacc", "data-lven", "data-lmov", "data-lign", "limp-run", "limp-do", "limp-diff", "limp-open", "limp-copy", "limp-undo-do", "limp-reanalizar"):
         assert k in HTML, k
     assert "/api/cleanup/comparar" in HTML and "/api/cleanup/archivo" in HTML and "/api/cleanup/deshacer" in HTML
     assert "pisando duplicados" not in HTML and "docleanup" not in HTML                # el texto y el botón viejos ya no están
@@ -715,3 +715,77 @@ def test_despues_de_limpiar_no_queda_un_analisis_viejo_en_disco(docs, usuarios):
     assert limpieza._archivo_ultimo().exists()
     services.run_cleanup(u["ing@x"], dry_run=False)
     assert not limpieza._archivo_ultimo().exists()
+
+
+def test_un_par_que_no_se_pudo_leer_no_aparece_tambien_como_caso_para_decidir(docs, monkeypatch):
+    """xls + xlsx de la misma revisión: si el .xls no se puede leer, queda en «no se analizaron» (con el motivo) y no como conflicto."""
+    p = docs / "MODULOS" / "CH500"
+    hacer(p / "LDM-CH500U060AAA-D1V1R1.xlsx", mtime=T0)
+    (p / "LDM-CH500U060AAA-D1V1R1.xls").write_bytes(b"no es una planilla")
+    fecha(p / "LDM-CH500U060AAA-D1V1R1.xls", T0 + 30)
+    monkeypatch.setattr(engine, "find_soffice", lambda: None)
+    limpieza._FIRMAS.clear()
+    r = an(docs)
+    assert r["conflictos"] == [] and r["acciones"] == []
+    assert any("falta LibreOffice" in o["motivo"] for o in r["omitidos"])
+
+
+def test_la_pantalla_marca_lo_que_va_a_obsoleto_tambien_en_los_casos_para_decidir():
+    assert "data-lmov" in HTML and "A OBSOLETO</label>" in HTML and "data-lkeep" not in HTML
+
+
+# ------------------------------------------------------------------ cortes de red: no dar por revisado lo que no se abrió
+def _scandir_que_falla(monkeypatch, carpeta, veces):
+    real = os.scandir
+    cuenta = {"n": 0}
+
+    def falso(p, *a, **k):
+        if Path(p).name == carpeta:
+            cuenta["n"] += 1
+            if cuenta["n"] <= veces:
+                raise FileNotFoundError(2, "red caída", str(p))
+        return real(p, *a, **k)
+    monkeypatch.setattr(os, "scandir", falso)
+    monkeypatch.setattr(limpieza, "PAUSAS_REINTENTO", (0, 0, 0))
+    return cuenta
+
+
+def _par_con_revision_vieja(docs):
+    p = docs / "TRANSFORMADORES" / "ATT30K003AA"
+    hacer(p / "HC-ATT30K001AA-D1V1R1.xlsx", mtime=T0)
+    hacer(p / "HC-ATT30K001AA-D1V1R2.xlsx", mtime=T0 + 60)
+
+
+def test_un_corte_de_red_breve_se_reintenta_y_la_carpeta_se_analiza(docs, monkeypatch):
+    _par_con_revision_vieja(docs)
+    _scandir_que_falla(monkeypatch, "ATT30K003AA", veces=2)           # falla 2 veces y a la tercera abre
+    r = an(docs)
+    assert r["sin_abrir"] == 0 and len(r["acciones"]) == 1 and r["omitidos"] == []
+
+
+def test_si_la_carpeta_no_abre_el_analisis_queda_marcado_incompleto_y_no_se_guarda(docs, monkeypatch):
+    _par_con_revision_vieja(docs)
+    limpieza.invalidar()
+    _scandir_que_falla(monkeypatch, "ATT30K003AA", veces=99)
+    r = limpieza.analizar(docs, forzar=True)
+    assert r["sin_abrir"] == 1 and r["acciones"] == []
+    assert any(o.get("sin_abrir") and "no se analizó" in o["motivo"] for o in r["omitidos"])
+    assert not limpieza._archivo_ultimo().exists()                       # un análisis incompleto no queda como «lo último»
+    monkeypatch.undo()
+    monkeypatch.setattr(limpieza, "PAUSAS_REINTENTO", (0, 0, 0))
+    r2 = limpieza.analizar(docs, forzar=True)
+    assert r2["sin_abrir"] == 0 and len(r2["acciones"]) == 1
+
+
+def test_el_analisis_incompleto_se_rehace_pronto(docs, monkeypatch):
+    _par_con_revision_vieja(docs)
+    limpieza.invalidar()
+    _scandir_que_falla(monkeypatch, "ATT30K003AA", veces=99)
+    limpieza.analizar(docs, forzar=True)
+    clave = limpieza._clave_cache(docs)
+    monto, _g, _r = limpieza._CACHE[clave]
+    assert time.monotonic() - monto >= limpieza.TTL_ANALISIS - limpieza.TTL_INCOMPLETO - 1     # ya casi vencido: la próxima vez se rehace
+
+
+def test_la_pantalla_avisa_cuando_el_analisis_esta_incompleto():
+    assert "Análisis incompleto" in HTML and "s.sin_abrir" in HTML

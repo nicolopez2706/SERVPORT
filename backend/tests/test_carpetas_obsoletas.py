@@ -6,12 +6,12 @@ import pytest
 from app import engine, ldm
 
 
-@pytest.mark.parametrize("nombre", ["OBSOLETO", "Obsoleto", "Obsoletos", "obsoletos viejos", "RIT4H2MA - codificacion OBSOLETA", "OBSOLETA"])
+@pytest.mark.parametrize("nombre", ["OBSOLETO", "Obsoleto", "Obsoletos", "obsoletos viejos", "RIT4H2MA - codificacion OBSOLETA", "OBSOLETA", "obs", "OBS", " Obs "])
 def test_se_reconoce_la_carpeta_obsoleta(nombre):
     assert engine.es_carpeta_obsoleta(nombre) and ldm._es_obsoleto(nombre)
 
 
-@pytest.mark.parametrize("nombre", ["02 - Listado de Materiales", "Topografico", "RIT4H2MA 110 50 CD L", "Documentos"])
+@pytest.mark.parametrize("nombre", ["02 - Listado de Materiales", "Topografico", "RIT4H2MA 110 50 CD L", "Documentos", "Observaciones", "obs viejas"])
 def test_una_carpeta_comun_no_es_obsoleta(nombre):
     assert not engine.es_carpeta_obsoleta(nombre) and not ldm._es_obsoleto(nombre)
 

@@ -41,6 +41,7 @@ PLANILLAS = frozenset(engine.EXTS)                    # .xlsx .xlsm .ods .xls: e
 ENLACES = frozenset({".lnk", ".url"})
 _BASURA_NOMBRES = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
 MAX_DESCARGA = 60 * 1024 * 1024
+TTL_INCOMPLETO = 20                                   # segundos que dura un análisis incompleto antes de rehacerse
 TTL_ANALISIS = 90                                      # segundos que se reutiliza el análisis al abrir la pantalla
 
 Archivo = namedtuple("Archivo", "ruta nombre ext mtime_ns tam obs")
@@ -90,6 +91,9 @@ def _es_papelera(p):
         return False
 
 
+PAUSAS_REINTENTO = (0, 0.5, 1.5)                        # 3 intentos para abrir cada carpeta
+
+
 def _recorrer(root):
     """Una sola pasada por las carpetas. Devuelve ({carpeta: {"archivos": [Archivo], "marcas": {nombres en minúscula}, "obs": bool}}, omitidos)."""
     carpetas, omitidos = {}, []
@@ -99,11 +103,19 @@ def _recorrer(root):
         pila = [(base, False)]
         while pila:
             d, obs = pila.pop()
-            try:
-                with os.scandir(d) as it:
-                    entradas = list(it)
-            except OSError as e:
-                omitidos.append({"file": _rel(root, d), "motivo": f"no se pudo abrir la carpeta ({type(e).__name__})"})
+            entradas, error = None, None
+            for pausa in PAUSAS_REINTENTO:                   # la red de Z: (VPN) a veces falla un instante en carpetas que sí existen
+                try:
+                    with os.scandir(d) as it:
+                        entradas = list(it)
+                    break
+                except OSError as e:
+                    error = e
+                    if pausa:
+                        time.sleep(pausa)
+            if entradas is None:
+                omitidos.append({"file": _rel(root, d), "sin_abrir": True,
+                                 "motivo": f"no se pudo abrir la carpeta ({type(error).__name__}): no se analizó lo que hay adentro"})
                 continue
             archivos, marcas, subs = [], set(), []
             for e in entradas:
@@ -393,7 +405,8 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
         firmas = _firmas(grupo)
         if any(f is None for f in firmas.values()):
             malos = ", ".join(a.nombre for a in grupo if firmas[a] is None)
-            omitidos.append({"file": _rel(root, grupo[0].ruta), "motivo": f"parece haber copias, pero no se pudo leer el contenido de {malos}: no se movió nada"})
+            falta_lo = " (falta LibreOffice en esta PC para leer los .xls)" if any(a.ext == ".xls" and firmas[a] is None for a in grupo) and not engine.find_soffice() else ""
+            omitidos.append({"file": _rel(root, grupo[0].ruta), "motivo": f"parece haber copias, pero no se pudo leer el contenido de {malos}{falta_lo}: no se movió nada"})
             unidades.append((grupo, "omitido"))
             continue
         clases = {}
@@ -426,7 +439,7 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
         if len(sobr) >= 2 and estado in ("clases", "igual"):
             sumar(sobr, {"distintos" if estado == "clases" else "misma_fecha"})
     # misma revisión repetida con nombres distintos (por ejemplo, dos fechas en el nombre): no se sabe cuál es el vigente
-    vivos = {a for sobr, _e in unidades for a in sobr}
+    vivos = {a for sobr, e in unidades if e != "omitido" for a in sobr}         # lo que no se pudo analizar no se muestra también como conflicto
     for lst in familias.values():
         rmax = max(fi["r"] for fi, _ in lst)
         tope = [a for fi, a in lst if fi["r"] == rmax and a in vivos]
@@ -508,7 +521,8 @@ def _analizar_ahora(root, ahora=None):
     acciones.sort(key=lambda x: x["file"].lower())
     visibles.sort(key=lambda c: c["carpeta"].lower())
     vencidos.sort(key=lambda x: x["file"].lower())
-    return {"calculado": ahora.isoformat(timespec="seconds"), "segundos": round(time.monotonic() - t0, 2),
+    sin_abrir = sum(1 for o in omitidos if o.get("sin_abrir"))
+    return {"calculado": ahora.isoformat(timespec="seconds"), "segundos": round(time.monotonic() - t0, 2), "sin_abrir": sin_abrir,
             "vigentes": vigentes, "con_varias_versiones": sum(1 for v in familias_v.values() if len(v) > 1),
             "acciones": acciones, "conflictos": visibles, "vencidos": vencidos, "fechas_dudosas": dudosos,
             "omitidos": omitidos, "ignorados": n_ign, "papelera": str(settings.papelera_dir)}
@@ -572,10 +586,13 @@ def analizar(root, ttl=None, forzar=False, ahora=None):
     gen = engine._GEN[0]
     res = _analizar_ahora(root, ahora)
     if ahora is None:
+        # un análisis incompleto (carpetas que no se pudieron abrir) dura poco y no se guarda en disco: no tiene que
+        # quedar como «lo último» ni mostrarse como si estuviera todo revisado
+        vigencia = time.monotonic() if not res["sin_abrir"] else time.monotonic() - TTL_ANALISIS + TTL_INCOMPLETO
         with _CACHE_LOCK:
             if gen == engine._GEN[0]:
-                _CACHE[clave] = (time.monotonic(), gen, res)
-        if gen == engine._GEN[0]:
+                _CACHE[clave] = (vigencia, gen, res)
+        if gen == engine._GEN[0] and not res["sin_abrir"]:
             _guardar_ultimo(clave, res)
     return res
 

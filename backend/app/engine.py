@@ -32,9 +32,10 @@ OBS = "OBSOLETO"
 
 
 def es_carpeta_obsoleta(nombre):
-    """Una carpeta es obsoleta cuando su nombre CONTIENE «obsolet»: OBSOLETO, Obsoletos, «<código viejo> - codificacion OBSOLETA»… (sin importar mayúsculas).
+    """Una carpeta es obsoleta cuando su nombre CONTIENE «obsolet» o es exactamente «obs»: OBSOLETO, Obsoletos, «<código viejo> - codificacion OBSOLETA»… (sin importar mayúsculas).
     Dentro de una carpeta obsoleta todo es válido (versiones y revisiones repetidas): no se revisa ni se manda a limpiar."""
-    return "obsolet" in str(nombre).lower()
+    n = str(nombre).strip().lower()
+    return "obsolet" in n or n == "obs"
 CTL_SHEET = "Control de cambios"
 SUG_HEADER = "Sugerencias"
 FILE_RE = re.compile(r"(^|[_\-\s])([LD])(\d+)V(\d+)R(\d+)(?=$|[_\-\s.])", re.I)
