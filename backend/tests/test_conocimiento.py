@@ -210,3 +210,28 @@ def test_los_temas_nuevos_de_ayuda_se_encuentran_por_las_preguntas_que_haria_alg
     for pregunta, tema in casos.items():
         r = ayuda.buscar(pregunta, n=2)
         assert r and tema in [x["id"] for x in r], (pregunta, [x["id"] for x in r])
+
+
+def test_cronos_y_el_resto_del_portal_estan_cubiertos_por_la_ayuda():
+    """Las preguntas de uso diario de SERVPORT y de Cronos tienen que caer en el tema correcto."""
+    from app import ayuda
+    casos = {"cómo derivo una tarea a otra persona": "cronos-tareas-mes", "qué son las tareas fijas": "cronos-tareas-mes", "cómo funciona el cronómetro": "cronos-cronometro-reloj",
+             "qué es el reloj flotante": "cronos-cronometro-reloj", "cómo corrijo un tiempo": "cronos-tiempos-informes", "cómo se calcula la facturación": "cronos-tiempos-informes",
+             "qué grupos de administración hay en cronos": "cronos-administracion-catalogo", "cómo derivo una consulta a ingeniería": "derivaciones",
+             "la api de magnus permite pasar a azul": "magnus-api", "qué hace el escáner de listas": "escaner-listas", "cómo conecto google sheets": "google-cuenta-servicio",
+             "cómo inicio el portal": "instalacion-actualizacion", "qué es un supervisor": "cronos", "qué tareas se crean para un transformador": "cronos-pedidos-tareas"}
+    for pregunta, tema in casos.items():
+        assert tema in [x["id"] for x in ayuda.buscar(pregunta, n=2)], pregunta
+
+
+def test_la_ayuda_no_trae_claves_ni_datos_personales():
+    import re
+    rx = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\b\d{9,}\b|(clave|contraseña|password|token)\s*[:=]\s*\S+|\bsk-[A-Za-z0-9]{10,}", re.I)
+    for p in AYUDA.glob("*.md"):
+        assert not rx.search(p.read_text(encoding="utf-8")), p.name
+
+
+def test_la_limpieza_no_rompe_fechas_ni_codigos_de_instructivos():
+    for s in ("CODIFICACION_EH_V2_R0_26‐04‐2021.pdf", "Última revisión: 26-04-2021", "RIM110_ RCMI-001 -", "Fecha 26/04/2021 rev 3", "I.FP02.05.G V1 R0", "Página 2 de 4 V2_R0_26-04-2021"):
+        assert C.limpiar(s)[0] == s, s
+    assert C.limpiar("Llamar al 351 4445566")[0] == "Llamar al [número]" and C.limpiar("Tel 0351-444-5566")[0] == "Tel [número]"

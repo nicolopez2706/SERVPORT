@@ -72,7 +72,7 @@ _SUSTITUCIONES = [
     (re.compile(r"\b\d{22}\b"), "[CBU]"),
     (re.compile(r"\b\d{1,2}\.\d{3}\.\d{3}\b"), "[DNI]"),
     (re.compile(r"\$\s?\d[\d.,]*"), "[importe]"),
-    (re.compile(r"(?<!\d)(\+?\d[\d ()\-]{7,}\d)(?!\d)"), "[número]"),
+    (re.compile(r"(?<![\w\-./‐])(?:\+\d{1,3}[ .-]?)?\(?\d{2,5}\)?[ .-](?:\d{3,4}[ .-]\d{3,4}|\d{6,8})(?![\w\-/])"), "[número]"),   # teléfonos: 351 444 5566, 0351-444-5566, +54 9 351…
     (re.compile(r"\b\d{9,}\b"), "[número]"),
     (re.compile(r"(https?://[^\s?#]+)[?#]\S*"), r"\1"),
 ]

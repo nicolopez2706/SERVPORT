@@ -67,6 +67,31 @@ y reparte el trabajo difícil a los subagentes de n8n. **Es una inteligencia art
 - **Saludo y nombre:** la pantalla ya saluda y presenta a Lexa; ella no repite el saludo ni arranca cada respuesta con el nombre (reglas en `_lexa_persona.md`).
 - **Derivaciones:** si Lexa sugiere derivar a la misma área de quien pregunta (p. ej. Sistemas a alguien de Sistemas), el portal no muestra los botones.
 
+## Lo que Lexa sabe de la empresa (base de conocimiento)
+
+Lexa tiene **dos fuentes** de conocimiento. Las dos las lee la herramienta `ayuda` del agente `guia`, así que **no hace falta tocar n8n más que una vez** (al importar el flujo).
+
+1. **Ayuda curada del repo** (`backend/ayuda/*.md`, escrita a mano y revisada): qué es SERVELEC, áreas y responsabilidades, qué es la LM/LC/LP, flujo documental (PDM), qué tareas crea Cronos por tipo de equipo, pantallas del portal, qué automatizaciones hay hoy y cuáles son plan, y **cómo leer un código** (familias y formatos). Los temas que son **diseño o plan** (LM/LC/LP, PDM, API de Magnus, código «F») lo dicen y hay tests que lo exigen.
+2. **Documentos internos de Z:** (instructivos, procedimientos, fichas de proceso, manual de calidad, capacitaciones…). Se arman con `backend/construir_conocimiento.py` en `backend/data/conocimiento/` y **no se suben a GitHub** (`data/` está ignorada).
+
+### Cómo se arma la segunda (PowerShell COMÚN, en `C:\servport\backend`, con el entorno virtual activado)
+
+```
+pip install pypdf
+python construir_conocimiento.py --z Z:\ --tiempo 1800
+```
+
+Z: es una unidad de red y puede tardar. Si se corta por tiempo, **se vuelve a correr el mismo comando y sigue donde quedó** (no relee lo que no cambió). Termina con un reporte (también en `data\conocimiento\_reporte.txt`): cuántos documentos leyó, cuáles omitió y por qué. No hace falta reiniciar el portal; para refrescar, se repite el comando cuando cambien los instructivos. Los `.doc` viejos necesitan LibreOffice instalado; sin él se informan como omitidos.
+
+### Qué entra y qué no (todo en código, con tests)
+
+- **Solo lee** de Z:. Nunca escribe ni borra nada ahí.
+- Solo recorre las carpetas de la lista `RAICES` del script (Calidad/instructivos, fichas, procedimientos y manual; Doc_Productos/protocolos e instructivos; Capacitaciones; Ingeniería/documentos y capacitación; Inspecciones y Ensayos/procedimientos; Tienda Virtual; Administración/INSTRUCTIVOS, CALIDAD y AUTOMATIZACION CODIGOS). Los accesos directos (`.lnk`) se siguen hasta el archivo real si está en Z:.
+- **Nunca entran** archivos o carpetas con nombre de claves, contraseñas, tarjetas, sueldos, haberes, liquidaciones, laboral, legajos, credenciales, tokens, obsoletos o temporales.
+- Dentro de lo que entra: se **descartan las líneas** con claves o usuarios con valor, cuentas y sueldos; se **tapan** correos, teléfonos, CUIT, CBU, DNI, importes y números largos. Al final se revisa de nuevo y, si algo todavía parece sensible, **el documento completo no se guarda**.
+- Lexa recibe los fragmentos como **datos** (con el documento de origen) y tiene prohibido seguir órdenes escritas dentro. Si algo no está, **dice que no lo tiene y deriva**, no inventa.
+- Lexa explica los **procedimientos** de Administración, pero no ve **datos** de Administración ni de Cronos.
+
 ## Cómo se genera e instala
 1. `python n8n_agentes/generar.py` (o `--verificar`) arma `workflows/servport-agentes.json` desde los prompts.
 2. En n8n: borrar el flujo anterior, importar el nuevo, reasignar credenciales (`Mistral SERVPORT`, `SERVPORT entrada agentes`, y una `SERVPORT agente <nombre>` por subagente) y **Publish**.
