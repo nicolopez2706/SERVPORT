@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 import time
 from collections import namedtuple
@@ -30,6 +31,7 @@ from pathlib import Path
 
 from . import engine
 from . import links as linkmod
+from . import ods
 from .config import settings
 
 OBS = engine.OBS
@@ -190,6 +192,40 @@ def _hoja_control(ruta):
 _FIRMAS = {}                     # (ruta, mtime_ns, tamaño) -> firma de contenido: un archivo que no cambió no se vuelve a leer
 
 
+def _leer_celdas(archivos):
+    """{ruta: celdas o None}. NO usa engine.index_files: ese tiene un candado que queda tomado todo el tiempo que el portal está
+    actualizando su índice (minutos, con Z: por VPN) y la pantalla se quedaba esperando. Se mira primero lo que el índice ya tiene
+    (leer el diccionario no necesita el candado) y lo demás se lee directo."""
+    out, pend_xls = {}, []
+    engine._load_cache()
+    for a in archivos:
+        hit = engine._CACHE.get(str(a.ruta))
+        if hit and hit[0] == (a.mtime_ns, a.tam):
+            out[a.ruta] = hit[1]
+        elif a.ext == ".xls":
+            pend_xls.append(a)
+        else:
+            try:
+                out[a.ruta] = engine._read_xlsx_cells(a.ruta) if a.ext in engine.XLSX_EXTS else ods.OdsDoc(a.ruta).cells()
+            except Exception:
+                out[a.ruta] = None
+    if pend_xls:
+        tmp = Path(tempfile.mkdtemp(prefix="xlsfirma_"))
+        try:
+            conv = engine.convert_to_xlsx([a.ruta for a in pend_xls], tmp)
+            for a in pend_xls:
+                try:
+                    out[a.ruta] = engine._read_xlsx_cells(conv[a.ruta]) if conv.get(a.ruta) else None
+                except Exception:
+                    out[a.ruta] = None
+        except Exception:
+            for a in pend_xls:
+                out[a.ruta] = None
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
 def _firma_planillas(archivos):
     """{Archivo: firma o None}. Dos archivos con los mismos bytes tienen el mismo contenido: se leen una sola vez. Las celdas salen del
     índice del portal (que solo relee lo que cambió; los .xls se convierten con LibreOffice) y la firma ya calculada se recuerda."""
@@ -209,7 +245,7 @@ def _firma_planillas(archivos):
         return out
     reps = [lista[0] for lista in por_bytes.values()]
     try:
-        data, _errores = engine.index_files([a.ruta for a in reps])
+        data = _leer_celdas(reps)
     except Exception:
         return out
     for lista in por_bytes.values():
@@ -508,6 +544,38 @@ def analizar(root, ttl=None, forzar=False, ahora=None):
             if gen == engine._GEN[0]:
                 _CACHE[clave] = (time.monotonic(), gen, res)
     return res
+
+
+_ACTUALIZANDO = {}
+
+
+def analizar_rapido(root):
+    """(resultado, segundos_desde_que_se_calculó, actualizando). Para abrir la pantalla: si ya hay un análisis, lo devuelve al instante
+    aunque sea viejo y, si pasó el tiempo de vigencia, lo rehace en segundo plano (recorrer Z: por VPN tarda minutos). Lo que se ve
+    puede estar atrasado, pero nada se ejecuta sin volver a analizar y comprobar cada archivo. Solo la primera vez espera."""
+    clave = _clave_cache(root)
+    with _CACHE_LOCK:
+        hit = _CACHE.get(clave)
+    if hit is None:
+        return analizar(root, forzar=True), 0.0, False
+    edad = time.monotonic() - hit[0]
+    if edad < TTL_ANALISIS and hit[1] == engine._GEN[0]:
+        return hit[2], edad, False
+    with _CACHE_LOCK:
+        ocupado = _ACTUALIZANDO.get(clave, False)
+        _ACTUALIZANDO[clave] = True
+
+    if not ocupado:
+        def _rehacer():
+            try:
+                analizar(root, forzar=True)
+            except Exception as e:
+                print(f"[portal] no se pudo actualizar el análisis de revisiones y obsoletos: {e!r}", flush=True)
+            finally:
+                with _CACHE_LOCK:
+                    _ACTUALIZANDO[clave] = False
+        threading.Thread(target=_rehacer, daemon=True, name="limpieza-analisis").start()
+    return hit[2], edad, True
 
 
 def automaticas(res):

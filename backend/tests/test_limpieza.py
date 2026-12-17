@@ -572,12 +572,12 @@ def test_copias_con_los_mismos_bytes_se_leen_una_sola_vez(docs, monkeypatch):
     fecha(p / "Lista - copia.xlsx", T0 + 9)
     fecha(p / "Lista (1).xlsx", T0 + 20)
     vistos = []
-    real = engine.index_files
+    real = limpieza._leer_celdas
 
-    def contar(rutas, *a, **k):
-        vistos.extend(rutas)
-        return real(rutas, *a, **k)
-    monkeypatch.setattr(engine, "index_files", contar)
+    def contar(archivos):
+        vistos.extend(a.ruta for a in archivos)
+        return real(archivos)
+    monkeypatch.setattr(limpieza, "_leer_celdas", contar)
     limpieza._FIRMAS.clear()
     r = an(docs)
     assert len(vistos) == 1 and len(r["acciones"]) == 2          # tres copias iguales: se leyó una y las dos más viejas van a OBSOLETO
@@ -619,3 +619,64 @@ def test_el_javascript_de_la_pantalla_no_tiene_errores_de_sintaxis(tmp_path):
     f.write_text(js, encoding="utf-8")
     r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+# ------------------------------------------------------------------ no esperar al índice del portal
+def test_el_analisis_no_espera_el_candado_del_indice_del_portal(docs):
+    """Con el portal actualizando su índice (candado tomado), abrir la pantalla no debe quedarse esperando."""
+    import threading
+    p = docs / "RIT"
+    hacer(p / "Lista.xlsx", [["AA1", "uno", 1]], mtime=T0)
+    hacer(p / "Lista - copia.xlsx", [["AA1", "uno", 1]], mtime=T0 + 9)
+    limpieza._FIRMAS.clear()
+    tomado, listo = threading.Event(), threading.Event()
+
+    def retener():
+        with engine._IDX_LOCK:
+            tomado.set()
+            listo.wait(30)
+    t = threading.Thread(target=retener, daemon=True)
+    t.start()
+    assert tomado.wait(5)
+    resultado = []
+    h = threading.Thread(target=lambda: resultado.append(an(docs)), daemon=True)
+    h.start()
+    h.join(20)
+    listo.set()
+    t.join(5)
+    assert resultado and len(resultado[0]["acciones"]) == 1, "el análisis quedó esperando el candado del índice"
+
+
+def test_abrir_la_pantalla_muestra_lo_ultimo_al_instante_y_actualiza_por_detras(docs, usuarios, monkeypatch):
+    services, u = usuarios
+    p = docs / "RIT"
+    hacer(p / "Lista.xlsx", mtime=T0)
+    limpieza.invalidar()
+    a = services.revision_status(u["ing@x"])                          # la primera vez calcula
+    assert a["por_limpiar"] == [] and not a["actualizando"]
+    hacer(p / "Lista - copia.xlsx", mtime=T0 + 9)
+    monkeypatch.setattr(limpieza, "TTL_ANALISIS", 0)                  # el análisis guardado ya venció
+    import threading
+    hechos = threading.Event()
+    real = limpieza._analizar_ahora
+
+    def lento(*x, **k):
+        r = real(*x, **k)
+        hechos.set()
+        return r
+    monkeypatch.setattr(limpieza, "_analizar_ahora", lento)
+    b = services.revision_status(u["ing@x"])
+    assert b["por_limpiar"] == [] and b["actualizando"]               # devuelve lo anterior sin esperar
+    assert hechos.wait(20)
+    for _ in range(100):                                              # y el nuevo queda listo enseguida
+        if not limpieza._ACTUALIZANDO.get(limpieza._clave_cache(settings_docs(docs)), False):
+            break
+        time.sleep(0.05)
+    monkeypatch.setattr(limpieza, "TTL_ANALISIS", 90)
+    c = services.revision_status(u["ing@x"])
+    assert len(c["por_limpiar"]) == 1 and not c["actualizando"]
+
+
+def settings_docs(docs):
+    from app.config import settings
+    return settings.docs_root

@@ -1019,8 +1019,13 @@ def revision_status(user, forzar=False):
     """Pantalla «Revisiones y obsoletos». No lee el contenido de las planillas ni resuelve accesos directos: una sola pasada
     por los nombres (antes recorría Z: dos veces y releía todo cada vez que se abría)."""
     require(user, "revs")
-    res = limpieza.analizar(settings.docs_root, forzar=bool(forzar))
+    if forzar:
+        res, edad, actualizando = limpieza.analizar(settings.docs_root, forzar=True), 0.0, False
+    else:
+        res, edad, actualizando = limpieza.analizar_rapido(settings.docs_root)
     out = dict(res)
+    out["edad_segundos"] = round(edad)
+    out["actualizando"] = actualizando
     out["por_limpiar"] = res["acciones"]                  # nombre de siempre: lo que va a OBSOLETO sin preguntar
     out["limpiezas"] = limpieza.limpiezas_recientes()
     out["puede_limpiar"] = can(user["role"], "cleanup")
