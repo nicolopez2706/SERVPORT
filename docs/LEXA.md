@@ -77,17 +77,17 @@ Lexa tiene **dos fuentes** de conocimiento. Las dos las lee la herramienta `ayud
 ### Cómo se arma la segunda (PowerShell COMÚN, en `C:\servport\backend`, con el entorno virtual activado)
 
 ```
-pip install pypdf
-python construir_conocimiento.py --z Z:\ --tiempo 1800
+pip install pypdf olefile
+python construir_conocimiento.py --z Z:\ --tiempo 3000
 ```
 
-Z: es una unidad de red y puede tardar. Si se corta por tiempo, **se vuelve a correr el mismo comando y sigue donde quedó** (no relee lo que no cambió). Termina con un reporte (también en `data\conocimiento\_reporte.txt`): cuántos documentos leyó, cuáles omitió y por qué. No hace falta reiniciar el portal; para refrescar, se repite el comando cuando cambien los instructivos. Los `.doc` viejos necesitan LibreOffice instalado; sin él se informan como omitidos.
+Z: es una unidad de red y puede tardar. Si se corta por tiempo, **se vuelve a correr el mismo comando y sigue donde quedó** (no relee lo que no cambió). Termina con un reporte (también en `data\conocimiento\_reporte.txt`): cuántos documentos leyó, cuáles omitió y por qué. No hace falta reiniciar el portal; para refrescar, se repite el comando cuando cambien los instructivos. Los `.doc` viejos se leen con `olefile` (o con LibreOffice si está); sin ninguno se informan como omitidos. Cada corrida **borra de la carpeta de salida** lo que hoy estaría bloqueado (RR.HH., registros, currículums), así que se puede volver a correr tras agregar un bloqueo.
 
 ### Qué entra y qué no (todo en código, con tests)
 
 - **Solo lee** de Z:. Nunca escribe ni borra nada ahí.
 - Solo recorre las carpetas de la lista `RAICES` del script (Calidad/instructivos, fichas, procedimientos y manual; Doc_Productos/protocolos e instructivos; Capacitaciones; Ingeniería/documentos y capacitación; Inspecciones y Ensayos/procedimientos; Tienda Virtual; Administración/INSTRUCTIVOS, CALIDAD y AUTOMATIZACION CODIGOS). Los accesos directos (`.lnk`) se siguen hasta el archivo real si está en Z:.
-- **Nunca entran** archivos o carpetas con nombre de claves, contraseñas, tarjetas, sueldos, haberes, liquidaciones, laboral, legajos, credenciales, tokens, obsoletos o temporales.
+- **Nunca entran** archivos o carpetas con nombre de claves, contraseñas, tarjetas, sueldos, haberes, liquidaciones, laboral, RR.HH., currículums, antecedentes, legajos, credenciales, tokens, obsoletos o temporales, y las carpetas «Registros» (formularios ya completados).
 - Dentro de lo que entra: se **descartan las líneas** con claves o usuarios con valor, cuentas y sueldos; se **tapan** correos, teléfonos, CUIT, CBU, DNI, importes y números largos. Al final se revisa de nuevo y, si algo todavía parece sensible, **el documento completo no se guarda**.
 - Lexa recibe los fragmentos como **datos** (con el documento de origen) y tiene prohibido seguir órdenes escritas dentro. Si algo no está, **dice que no lo tiene y deriva**, no inventa.
 - Lexa explica los **procedimientos** de Administración, pero no ve **datos** de Administración ni de Cronos.
