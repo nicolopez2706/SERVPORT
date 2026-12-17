@@ -820,3 +820,23 @@ def test_el_estado_de_la_pantalla_trae_los_omitidos_clasificados(docs):
     out = services.revision_status({"role": "Sistemas", "email": "t@t"}, forzar=True)
     assert out["omitidos"] and out["omitidos"][0]["categoria"] == "abierto"
     assert {c["id"] for c in out["categorias_omitidos"]} >= {"sin_abrir", "abierto", "ilegible"}
+
+
+def test_el_recorrido_abre_las_carpetas_en_paralelo_y_da_el_mismo_resultado(docs, monkeypatch):
+    import threading
+    for i in range(12):
+        hacer(docs / f"P{i}" / "sub" / f"X{i}_L1V1R0.xlsx", mtime=T0)
+        hacer(docs / f"P{i}" / "sub" / f"X{i}_L1V1R1.xlsx", mtime=T0 + 5)
+    r1 = an(docs)
+    hilos = set()
+    real = limpieza._abrir_carpeta
+
+    def con_pausa(d):
+        hilos.add(threading.current_thread().name)
+        time.sleep(0.02)                                     # como la espera de la red
+        return real(d)
+    monkeypatch.setattr(limpieza, "_abrir_carpeta", con_pausa)
+    r2 = an(docs)
+    assert len(hilos) > 1                                     # se usaron varios hilos
+    assert [a["file"] for a in r1["acciones"]] == [a["file"] for a in r2["acciones"]] and len(r2["acciones"]) == 12
+    assert r1["vigentes"] == r2["vigentes"]

@@ -95,56 +95,68 @@ def _es_papelera(p):
 PAUSAS_REINTENTO = (0, 0.5, 1.5)                        # 3 intentos para abrir cada carpeta
 
 
+HILOS_RECORRIDO = 8                                     # carpetas que se abren a la vez: por la red (VPN) cada una tarda por la espera, no por el trabajo
+
+
+def _abrir_carpeta(d):
+    """(entradas, error): abre una carpeta con reintentos (la red de Z: a veces falla un instante en carpetas que sí existen)."""
+    error = None
+    for pausa in PAUSAS_REINTENTO:
+        try:
+            with os.scandir(d) as it:
+                return list(it), None
+        except OSError as e:
+            error = e
+            if pausa:
+                time.sleep(pausa)
+    return None, error
+
+
 def _recorrer(root):
-    """Una sola pasada por las carpetas. Devuelve ({carpeta: {"archivos": [Archivo], "marcas": {nombres en minúscula}, "obs": bool}}, omitidos)."""
+    """Una sola pasada por las carpetas, por tandas: las carpetas de cada nivel se abren en paralelo (la espera de la red es lo que
+    más tarda). Devuelve ({carpeta: {"archivos": [Archivo], "marcas": {nombres en minúscula}, "obs": bool}}, omitidos)."""
+    from concurrent.futures import ThreadPoolExecutor
     carpetas, omitidos = {}, []
-    for _label, base in engine.roots_list(root):
-        if not base.exists():
-            continue
-        pila = [(base, False)]
-        while pila:
-            d, obs = pila.pop()
-            entradas, error = None, None
-            for pausa in PAUSAS_REINTENTO:                   # la red de Z: (VPN) a veces falla un instante en carpetas que sí existen
-                try:
-                    with os.scandir(d) as it:
-                        entradas = list(it)
-                    break
-                except OSError as e:
-                    error = e
-                    if pausa:
-                        time.sleep(pausa)
-            if entradas is None:
-                omitidos.append({"file": _rel(root, d), "sin_abrir": True,
-                                 "motivo": f"no se pudo abrir la carpeta ({type(error).__name__}): no se analizó lo que hay adentro"})
+    with ThreadPoolExecutor(max_workers=HILOS_RECORRIDO, thread_name_prefix="limpieza-recorrido") as pool:
+        for _label, base in engine.roots_list(root):
+            if not base.exists():
                 continue
-            archivos, marcas, subs = [], set(), []
-            for e in entradas:
-                nombre = e.name
-                try:
-                    if e.is_dir(follow_symlinks=False):
-                        p = d / nombre
-                        if engine._skip_sistema(nombre) or _es_papelera(p):
+            nivel = [(base, False)]
+            while nivel:
+                resultados = list(pool.map(lambda t: _abrir_carpeta(t[0]), nivel))     # conserva el orden: el resultado no depende de los hilos
+                siguiente = []
+                for (d, obs), (entradas, error) in zip(nivel, resultados):
+                    if entradas is None:
+                        omitidos.append({"file": _rel(root, d), "sin_abrir": True,
+                                         "motivo": f"no se pudo abrir la carpeta ({type(error).__name__}): no se analizó lo que hay adentro"})
+                        continue
+                    archivos, marcas = [], set()
+                    for e in entradas:
+                        nombre = e.name
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                p = d / nombre
+                                if engine._skip_sistema(nombre) or _es_papelera(p):
+                                    continue
+                                siguiente.append((p, obs or engine.es_carpeta_obsoleta(nombre)))
+                                continue
+                            if not e.is_file(follow_symlinks=False):
+                                continue
+                        except OSError:
                             continue
-                        subs.append((p, obs or engine.es_carpeta_obsoleta(nombre)))
-                        continue
-                    if not e.is_file(follow_symlinks=False):
-                        continue
-                except OSError:
-                    continue
-                if nombre.startswith(("~$", ".~lock")):
-                    marcas.add(nombre.lower())
-                    continue
-                if _es_basura(nombre):
-                    continue
-                try:
-                    st = e.stat(follow_symlinks=False)
-                except OSError as ex:
-                    omitidos.append({"file": _rel(root, d / nombre), "motivo": f"no se pudo leer ({type(ex).__name__})"})
-                    continue
-                archivos.append(Archivo(d / nombre, nombre, Path(nombre).suffix.lower(), st.st_mtime_ns, st.st_size, obs))
-            carpetas[d] = {"archivos": archivos, "marcas": marcas, "obs": obs}
-            pila.extend(reversed(subs))
+                        if nombre.startswith(("~$", ".~lock")):
+                            marcas.add(nombre.lower())
+                            continue
+                        if _es_basura(nombre):
+                            continue
+                        try:
+                            st = e.stat(follow_symlinks=False)
+                        except OSError as ex:
+                            omitidos.append({"file": _rel(root, d / nombre), "motivo": f"no se pudo leer ({type(ex).__name__})"})
+                            continue
+                        archivos.append(Archivo(d / nombre, nombre, Path(nombre).suffix.lower(), st.st_mtime_ns, st.st_size, obs))
+                    carpetas[d] = {"archivos": archivos, "marcas": marcas, "obs": obs}
+                nivel = siguiente
     return carpetas, omitidos
 
 
