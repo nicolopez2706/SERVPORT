@@ -408,3 +408,34 @@ def test_el_diagnostico_no_muestra_el_dato_sensible(z, monkeypatch):
     todo = "\n".join(salida)
     assert "correo" in todo and "clave/contraseña" in todo and "número largo" in todo
     assert "maria.perez" not in todo and "Secreta99" not in todo and "20123456789" not in todo
+
+
+def test_las_carpetas_de_producto_no_se_leen():
+    import construir_conocimiento as C
+    for n in ("RC - RIM Productos_Especiales", "RD - Productos_Catalogo", "MODULOS - MRC - TOTALMENTE CONTROLADO - TRIFASICO", "MCD_RC_especial"):
+        assert C.bloqueado(n, True), n
+    for n in ("INSTRUCTIVOS", "Comercio exterior - Aduana", "Facturación y portales- expedición"):
+        assert not C.bloqueado(n, True), n
+
+
+def test_un_archivo_colgado_se_saltea_y_la_red_colgada_corta_limpio():
+    import time
+    import construir_conocimiento as C
+    assert C._con_limite(lambda x: x * 2, 21, 5) == 42
+    with pytest.raises(ValueError):
+        C._con_limite(lambda x: (_ for _ in ()).throw(ValueError("roto")), 1, 5)
+    t0 = time.monotonic()
+    with pytest.raises(TimeoutError):
+        C._con_limite(lambda x: time.sleep(5), 1, 0.2)
+    assert time.monotonic() - t0 < 2
+
+    def colgado():
+        yield 1
+        time.sleep(5)
+        yield 2
+    got = []
+    with pytest.raises(TimeoutError):
+        for x in C._vigilado(colgado(), 0.3):
+            got.append(x)
+    assert got == [1]
+    assert list(C._vigilado(iter([1, 2, 3]), 1)) == [1, 2, 3]

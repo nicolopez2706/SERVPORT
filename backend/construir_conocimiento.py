@@ -19,6 +19,7 @@ import argparse
 import bisect
 import hashlib
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -58,6 +59,8 @@ EXTENSIONES = {".docx", ".pdf", ".odt", ".pptx", ".txt", ".md", ".doc"}
 MAX_BYTES_ARCHIVO = 40 * 1024 * 1024
 MAX_TEXTO = 80_000            # caracteres por documento
 MIN_TEXTO = 200
+LIMITE_LECTURA_SEG = 120      # un archivo que tarda más que esto se saltea (la red de Z: a veces se cuelga con un archivo)
+LIMITE_SIN_NOVEDAD_SEG = 240  # si la búsqueda de documentos no avanza en este tiempo (carpeta de red colgada), se corta limpio y se guarda lo hecho
 
 # Palabras (ya sin tildes ni mayúsculas) que, en el nombre de un archivo o carpeta, lo dejan afuera.
 # Además: recursos humanos y sus registros, currículums, antecedentes y certificados de personas, y las carpetas de «registros» (formularios ya completados: calibraciones,
@@ -155,6 +158,10 @@ def bloqueado(nombre, es_carpeta=False):
     if es_carpeta and re.search(r"\bregistros\b|\bseguimiento\b|diseno_historial|^(reclamo|queja)(?![a-z])|\bantecedentes\b", n):
         # «Registros»: formularios ya completados · «seguimiento»: no conformidades y reclamos con datos de clientes y proveedores ·
         # DISEÑO_HISTORIAL: historial de proyectos de diseño (planos, hojas de datos, correos), no instructivos
+        return True
+    if es_carpeta and re.search(r"productos[_ ](especiales|catalogo)|^modulos\b|^mcd_", n):
+        # carpetas de PRODUCTO (planos, software de los equipos, serigrafías, manuales de cada modelo): no son procedimientos y son enormes y lentas por la red;
+        # las listas de materiales y los datos de producto los lee Lexa con sus propias herramientas
         return True
     return any(p in n for p in BLOQUEADO)
 
@@ -470,6 +477,50 @@ def candidatos(raiz_z, solo=""):
                 yield real, rel_mostrada, tipo
 
 
+def _con_limite(fn, arg, segundos):
+    """Corre fn(arg) con un tope de tiempo. Si se pasa, levanta TimeoutError (el hilo queda colgado pero ya no frena el recorrido)."""
+    res = {}
+
+    def trabajo():
+        try:
+            res["v"] = fn(arg)
+        except BaseException as e:           # se devuelve al que llamó
+            res["e"] = e
+    th = threading.Thread(target=trabajo, daemon=True, name="lector")
+    th.start()
+    th.join(segundos)
+    if th.is_alive():
+        raise TimeoutError(f"tardó más de {segundos} s")
+    if "e" in res:
+        raise res["e"]
+    return res["v"]
+
+
+def _vigilado(gen, segundos):
+    """Entrega lo que produce `gen` (que recorre carpetas de red) con un vigía: si pasan `segundos` sin que salga nada nuevo, levanta TimeoutError."""
+    cola = queue.Queue(maxsize=16)
+    fin = object()
+
+    def produce():
+        try:
+            for x in gen:
+                cola.put(x)
+        except BaseException as e:
+            cola.put(e)
+        cola.put(fin)
+    threading.Thread(target=produce, daemon=True, name="buscador").start()
+    while True:
+        try:
+            x = cola.get(timeout=segundos)
+        except queue.Empty:
+            raise TimeoutError(f"la red no respondió en {segundos} s")
+        if x is fin:
+            return
+        if isinstance(x, BaseException):
+            raise x
+        yield x
+
+
 def _ruta_bloqueada(rel):
     """¿Esta ruta relativa a Z: hoy está bloqueada (por nombre de archivo o de cualquiera de sus carpetas)?"""
     partes = [p for p in re.split(r"[\\/]+", rel) if p]
@@ -542,61 +593,71 @@ def construir(raiz_z, salida, tiempo=0, solo="", log=print, latido=30):
 def _construir(raiz_z, salida, tiempo, solo, log, t0, rep, omitir, estado):
     rep["purgados"] = purgar(salida)
     hashes, indice = {}, []
-    for real, rel, tipo in candidatos(raiz_z, solo):
-        estado.update(fase="revisando", rel=rel, desde=time.monotonic())
-        if tiempo and time.monotonic() - t0 > tiempo:
-            rep["cortado_por_tiempo"] = True
-            break
-        destino = salida / (_slug(rel) + ".md")
-        try:
-            st = real.stat()
-        except OSError as e:
-            omitir("no se pudo abrir", rel)
-            continue
-        if st.st_size > MAX_BYTES_ARCHIVO:
-            omitir("archivo muy grande", rel)
-            continue
-        marca = f"{int(st.st_mtime)}-{st.st_size}"
-        if destino.exists() and f"origen: {marca}" in destino.read_text(encoding="utf-8", errors="replace")[:600]:
-            rep["sin_cambios"] += 1
-            indice.append((tipo, destino))
-            continue
-        rep["leidos"] += 1
-        estado.update(fase="leyendo", desde=time.monotonic())
-        try:
-            crudo = LECTORES[real.suffix.lower()](real)
-        except Exception as e:  # un archivo roto no frena a los demás
-            omitir(f"no se pudo leer ({type(e).__name__}: {str(e)[:70]})", rel)
-            continue
-        texto, desc, tap = limpiar(crudo)
-        rep["lineas_descartadas"] += desc
-        rep["datos_tapados"] += tap
-        if len(texto) < MIN_TEXTO:
-            omitir("sin texto útil (escaneado o vacío)", rel)
-            continue
-        if residuo_sensible(texto):
-            # una línea suelta con algo raro no tira un instructivo entero: se la saca. Si son muchas (una lista de contactos, por ejemplo) o no queda texto, se omite el documento.
-            texto, quitadas, total = _sin_lineas_con_residuo(texto)
-            rep["lineas_descartadas"] += quitadas
-            if residuo_sensible(texto) or len(texto) < MIN_TEXTO or quitadas > max(3, total * 0.1):
-                omitir("quedó algo con forma de dato sensible", rel)
-                continue
-        h = hashlib.sha1(texto.encode("utf-8")).hexdigest()
-        if h in hashes:
-            omitir("repetido", rel)
-            continue
-        hashes[h] = rel
-        recortado = len(texto) > MAX_TEXTO
-        titulo = real.stem.replace("_", " ").strip()
-        encabezado = (f"---\ntitulo: {titulo}\nfuente: Z:/{rel}\ntipo: {tipo}\nfecha: {time.strftime('%Y-%m-%d', time.localtime(st.st_mtime))}\n"
-                      f"origen: {marca}\n---\n")
-        destino.write_text(encabezado + texto[:MAX_TEXTO] + ("\n\n[documento recortado]" if recortado else "") + "\n", encoding="utf-8")
-        rep["guardados"] += 1
-        indice.append((tipo, destino))
-        if rep["guardados"] % 25 == 0:
-            log(f"  {rep['guardados']} guardados…")
+    try:
+        for real, rel, tipo in _vigilado(candidatos(raiz_z, solo), LIMITE_SIN_NOVEDAD_SEG):
+            if not _procesar(real, rel, tipo, raiz_z, salida, tiempo, t0, rep, omitir, estado, hashes, indice, log):
+                break
+    except TimeoutError as e:
+        rep["red_colgada"] = f"{estado.get('rel', '')} ({e})"
     _escribir_indice(salida)
     return rep
+
+
+def _procesar(real, rel, tipo, raiz_z, salida, tiempo, t0, rep, omitir, estado, hashes, indice, log):
+    """Lee un documento y lo guarda. Devuelve False si hay que cortar el recorrido (se acabó el tiempo)."""
+    estado.update(fase="revisando", rel=rel, desde=time.monotonic())
+    if tiempo and time.monotonic() - t0 > tiempo:
+        rep["cortado_por_tiempo"] = True
+        return False
+    destino = salida / (_slug(rel) + ".md")
+    try:
+        st = real.stat()
+    except OSError:
+        omitir("no se pudo abrir", rel)
+        return True
+    if st.st_size > MAX_BYTES_ARCHIVO:
+        omitir("archivo muy grande", rel)
+        return True
+    marca = f"{int(st.st_mtime)}-{st.st_size}"
+    if destino.exists() and f"origen: {marca}" in destino.read_text(encoding="utf-8", errors="replace")[:600]:
+        rep["sin_cambios"] += 1
+        indice.append((tipo, destino))
+        return True
+    rep["leidos"] += 1
+    estado.update(fase="leyendo", desde=time.monotonic())
+    try:
+        crudo = _con_limite(LECTORES[real.suffix.lower()], real, LIMITE_LECTURA_SEG)
+    except Exception as e:  # un archivo roto o colgado no frena a los demás
+        omitir(f"no se pudo leer ({type(e).__name__}: {str(e)[:70]})", rel)
+        return True
+    texto, desc, tap = limpiar(crudo)
+    rep["lineas_descartadas"] += desc
+    rep["datos_tapados"] += tap
+    if len(texto) < MIN_TEXTO:
+        omitir("sin texto útil (escaneado o vacío)", rel)
+        return True
+    if residuo_sensible(texto):
+        # una línea suelta con algo raro no tira un instructivo entero: se la saca. Si son muchas (una lista de contactos, por ejemplo) o no queda texto, se omite el documento.
+        texto, quitadas, total = _sin_lineas_con_residuo(texto)
+        rep["lineas_descartadas"] += quitadas
+        if residuo_sensible(texto) or len(texto) < MIN_TEXTO or quitadas > max(3, total * 0.1):
+            omitir("quedó algo con forma de dato sensible", rel)
+            return True
+    h = hashlib.sha1(texto.encode("utf-8")).hexdigest()
+    if h in hashes:
+        omitir("repetido", rel)
+        return True
+    hashes[h] = rel
+    recortado = len(texto) > MAX_TEXTO
+    titulo = real.stem.replace("_", " ").strip()
+    encabezado = (f"---\ntitulo: {titulo}\nfuente: Z:/{rel}\ntipo: {tipo}\nfecha: {time.strftime('%Y-%m-%d', time.localtime(st.st_mtime))}\n"
+                  f"origen: {marca}\n---\n")
+    destino.write_text(encabezado + texto[:MAX_TEXTO] + ("\n\n[documento recortado]" if recortado else "") + "\n", encoding="utf-8")
+    rep["guardados"] += 1
+    indice.append((tipo, destino))
+    if rep["guardados"] % 25 == 0:
+        log(f"  {rep['guardados']} guardados…")
+    return True
 
 
 def _escribir_indice(salida):
@@ -620,6 +681,8 @@ def texto_reporte(rep):
          f"Líneas descartadas por ser claves, cuentas o sueldos: {rep['lineas_descartadas']} · datos tapados (correos, números, importes): {rep['datos_tapados']}"]
     if rep["cortado_por_tiempo"]:
         l.append("SE CORTÓ POR TIEMPO: volvé a correrlo para seguir.")
+    if rep.get("red_colgada"):
+        l.append(f"SE CORTÓ PORQUE LA RED DE Z: NO RESPONDIÓ en: {rep['red_colgada']}. Lo hecho quedó guardado; volvé a correrlo (suele pasar en la segunda).")
     if rep.get("purgados"):
         l.append(f"Borrados de la carpeta de salida por estar hoy bloqueados (RR.HH., registros, currículums…): {rep['purgados']}")
     for motivo, lista in sorted(rep["omitidos"].items()):
