@@ -341,3 +341,12 @@ def test_lee_documentos_doc_viejos_sin_libreoffice_con_tablas_y_acentos(tmp_path
     texto = C._limpiar_marcas_word(C._texto_doc_binario(tmp_path / "t.doc"))
     assert "Abastecimiento verifica el precio." in texto and "ñandú, “comillas”" in texto
     assert "Etapa | Responsable\nPedido | Abastecimiento" in texto
+
+
+def test_historial_de_diseno_y_seguimiento_de_reclamos_quedan_afuera():
+    for carpeta in ("DISEÑO_HISTORIAL", "seguimiento NC", "Reclamo 161", "Queja_110_111_Electroingenieria", "REGISTROS PG 03", "Antecedentes Virginia"):
+        assert C.bloqueado(carpeta, True), carpeta
+    assert C.bloqueado("datasheet_tms320f28035.pdf") and C.bloqueado("Queja 161 Tecme SA.pdf")
+    assert not C.bloqueado("FP 10 RECLAMOS DE CLIENTES", True)               # la ficha del proceso sí entra
+    assert C._ruta_bloqueada("Z:/Ingenieria/DOCUMENTOS de INGENIERIA/DISEÑO_HISTORIAL/D 12 034/x.pdf")
+    assert not C._ruta_bloqueada("Z:/Ingenieria/DOCUMENTOS de INGENIERIA/I.FP02.05.G Instructivo.pdf")

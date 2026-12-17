@@ -60,7 +60,7 @@ MIN_TEXTO = 200
 # Palabras (ya sin tildes ni mayúsculas) que, en el nombre de un archivo o carpeta, lo dejan afuera.
 # Además: recursos humanos y sus registros, currículums, antecedentes y certificados de personas, y las carpetas de «registros» (formularios ya completados: calibraciones,
 # auditorías con antecedentes de auditores, etc.). Los instructivos que explican cómo se llena un registro están en la carpeta del instructivo, no en «Registros».
-BLOQUEADO = ("recursos humanos", "rrhh", "descripciones de puestos", "curriculum", "curriculo", "antecedentes", "descartados", "cv-", "cv ", " cv.",
+BLOQUEADO = ("recursos humanos", "rrhh", "descripciones de puestos", "curriculum", "curriculo", "antecedentes", "descartados", "datasheet", "data sheet", "queja ", "cv-", "cv ", " cv.",
              "clave", "contrasena", "password", "tarjeta", "sueldo", "salario", "haberes", "liquidacion de", "recibo de", "aguinaldo", "laboral",
              "legajo", "listado de personal", "finanzas", "cuenta bancaria", "cuentas bancarias", "cbu", "credencial", "token", "obsoleto", "thumbs", "copia de seguridad", ".bak", "papelera")
 # En una línea: palabras que marcan un dato de acceso o de sueldo. Se descartan si traen además un valor.
@@ -90,7 +90,9 @@ def sin_tildes(s):
 
 def bloqueado(nombre, es_carpeta=False):
     n = sin_tildes(nombre)
-    if es_carpeta and re.search(r"\bregistros\b", n):                 # carpetas «Registros»: formularios ya completados
+    if es_carpeta and re.search(r"\bregistros\b|\bseguimiento\b|diseno_historial|^(reclamo|queja)\b|\bantecedentes\b", n):
+        # «Registros»: formularios ya completados · «seguimiento»: no conformidades y reclamos con datos de clientes y proveedores ·
+        # DISEÑO_HISTORIAL: historial de proyectos de diseño (planos, hojas de datos, correos), no instructivos
         return True
     return any(p in n for p in BLOQUEADO)
 
