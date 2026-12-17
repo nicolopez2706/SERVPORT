@@ -14,9 +14,9 @@ CONOCIDAS = [RIM_ESP, RIT_CAT, RIT_ESP, RIM_CAT]
 
 def test_una_ruta_armada_en_el_contenedor_equivocado_se_corrige():
     mala = RIM_ESP.replace("Productos_Especiales", "Productos_Catalogo")
-    texto, n = agentes.corregir_rutas(f"- {mala} — versión anterior fuera de OBSOLETO", CONOCIDAS)
+    texto, n = agentes.corregir_rutas(f"- {mala} — dos revisiones de la misma versión fuera de OBSOLETO", CONOCIDAS)
     assert n == 1
-    assert texto == f"- {RIM_ESP} — versión anterior fuera de OBSOLETO"
+    assert texto == f"- {RIM_ESP} — dos revisiones de la misma versión fuera de OBSOLETO"
 
 
 def test_una_ruta_correcta_o_desconocida_no_se_toca():
@@ -68,11 +68,11 @@ def test_un_recorrido_anterior_al_ajuste_avisa_y_uno_nuevo_no():
 
 
 def test_la_lista_para_pegar_tiene_la_ruta_real_y_la_cantidad_exacta():
-    r = {"hallazgos": [{"familia": "SISTEMAS_CC/RC/RIM", "producto": "A", "ruta": RIM_CAT, "detalle": "hay una versión anterior fuera de OBSOLETO (L1V1R0, archivo local)"},
+    r = {"hallazgos": [{"familia": "SISTEMAS_CC/RC/RIM", "producto": "A", "ruta": RIM_CAT, "detalle": "hay una dos revisiones de la misma versión fuera de OBSOLETO (L1V1R0, archivo local)"},
                        {"familia": "SISTEMAS_CC/RC/RIT", "producto": "B", "ruta": ""}]}
     out = agentes._lista_para_pegar(r)
     assert out["cantidad_exacta_de_carpetas_listadas"] == 2
-    assert out["lista_para_pegar"].split("\n") == [f"- {RIM_CAT} — hay una versión anterior fuera de OBSOLETO (L1V1R0, archivo local)", "- SISTEMAS_CC/RC/RIT/B"]
+    assert out["lista_para_pegar"].split("\n") == [f"- {RIM_CAT} — hay una dos revisiones de la misma versión fuera de OBSOLETO (L1V1R0, archivo local)", "- SISTEMAS_CC/RC/RIT/B"]
     assert agentes._lista_para_pegar({"hallazgos": []}) == {}
 
 
@@ -82,3 +82,25 @@ def test_los_prompts_piden_copiar_las_rutas_y_contar_bien():
     assert "lista_para_pegar" in z and "Productos_Catalogo" in z and "Solo español" in z
     lexa = (base / "lexa.md").read_text(encoding="utf-8")
     assert "letra por letra" in lexa and "tiene que ser igual a las líneas" in lexa
+
+
+def test_la_regla_de_versiones_es_la_de_nico(tmp_path):
+    """Conviven versiones y no importa el formato del nombre; solo se avisa de dos revisiones de la misma versión (o dos archivos idénticos en versión y revisión)."""
+    from app import ldm
+    def carpeta(nombre, archivos):
+        d = tmp_path / nombre / "Listado de Materiales"
+        d.mkdir(parents=True)
+        for a in archivos:
+            (d / a).write_bytes(b"")
+        return tmp_path / nombre
+    # versión vieja .ods al lado del Google Sheets nuevo (RIT4M2MA) y nombre sin LnVnRn (RIM2F1BMA): ningún aviso
+    assert ldm.versiones_producto(carpeta("A", ["RIT4M2MA_L1V1R1_23-05-23.ods", "RIT4M2MA_L2V2R0_10-12-2025.gsheet - Acceso directo.lnk"]))[1] == []
+    assert ldm.versiones_producto(carpeta("B", ["RIM2F1BMA_Ldm_V1_R1.ods"]))[1] == []
+    # dos revisiones de la misma versión: aviso
+    av = ldm.versiones_producto(carpeta("C", ["X_L1V1R1_01-01-25.ods", "X_L1V1R2_02-02-25.ods"]))[1]
+    assert len(av) == 1 and "dos revisiones de la misma versión" in av[0]
+    # mismo L, V y R en dos archivos: aviso aparte (posible copia)
+    av = ldm.versiones_producto(carpeta("D", ["X_L1V1R1_01-01-25.ods", "X_L1V1R1_02-02-25.xlsx"]))[1]
+    assert len(av) == 1 and "misma versión y revisión" in av[0]
+    # L1V1 y L2V1 son listas distintas (otro número de lista): no se mezclan
+    assert ldm.versiones_producto(carpeta("E", ["X_L1V1R1_01-01-25.ods", "X_L2V1R2_02-02-25.ods"]))[1] == []

@@ -714,7 +714,7 @@ async function chatAsk(body, shown) {
 // están viejos (Z_RESUMEN_HORAS en .env); si hay uno en marcha se muestra el avance y se vuelve a mirar cada 15 segundos mientras esta pantalla esté abierta.
 let LXD_T = null;
 // Los avisos de versión se calculan al recorrer Z: un recorrido anterior a este ajuste de reglas (17/12/2026 11:50) se rehace solo.
-const REGLAS_DE_AVISOS_DESDE = '2026-12-17T11:50:00';
+const REGLAS_DE_AVISOS_DESDE = '2026-12-17T12:16:00';
 async function lxDatos() {
   clearTimeout(LXD_T);
   const el = $('#lxdatos'); if (!el || !can('zstats_ver')) return;
@@ -1023,7 +1023,7 @@ V.magnus = async () => {
 V.revisiones = async () => {
   const s = await api('GET', '/api/revisions');
   return head('revisiones', 'Revisiones y obsoletos', 'En una familia pueden convivir varias versiones, pero nunca dos revisiones de la misma versión. La revisión anterior va a la carpeta OBSOLETO. Las carpetas con «obsolet» en el nombre (OBSOLETO, Obsoletos, «… codificación OBSOLETA») no se revisan: ahí es válido todo.')
-  + `<p class="small muted">Esta pantalla solo marca dos revisiones de la <b>misma</b> versión. Una lista de una versión anterior (por ejemplo L1V1 en .ods) que sigue al lado de la nueva (L2V2 en Google Sheets) <b>no</b> se marca acá: eso lo cuenta Lexa como «versión anterior fuera de OBSOLETO».</p>`
+  + `<p class="small muted">Esta pantalla y Lexa usan la misma regla: solo se marca cuando hay dos revisiones de la <b>misma</b> versión. Una lista de una versión anterior (por ejemplo L1V1 en .ods) al lado de la nueva (L2V2 en Google Sheets) <b>no</b> es un problema, ni lo es el formato del nombre.</p>`
   + `<div class="tiles">${tile(s.vigentes, 'documentos vigentes', 'file', 't-gr')}${tile(s.con_varias_versiones, 'familias con varias versiones', 'layers', 't-tl')}${tile(s.por_limpiar.length, 'por limpiar', 'refresh', s.por_limpiar.length ? 't-am' : 't-gr')}</div>
   <div class="panel"><div class="ph">${h2i('layers', 'Qué detecta la limpieza')}${can('cleanup') ? `<button class="btn primary right" data-act="cleanup">${ic('refresh')} Ejecutar la limpieza ahora</button>` : ''}</div>${s.por_limpiar.length ? `<table><tbody>${s.por_limpiar.map((m) => `<tr><td class="mono small">${esc(m.file)}</td><td class="small">pasa a OBSOLETO; queda vigente <b>${esc(m.keep)}</b>${m.overwrote ? ' (pisa uno que ya estaba)' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Todo en orden: una sola revisión vigente por versión.</p>'}</div>`;
 };

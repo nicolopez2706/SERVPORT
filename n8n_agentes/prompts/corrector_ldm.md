@@ -16,7 +16,7 @@ Dado el **código de un producto**, revisar los códigos de su **lista de materi
 3. **Un candidato único o nada.** Para códigos inexistentes sin regla de revisión: proponé reemplazo solo si hay **un** candidato claramente correcto (mismo tipo de artículo, descripción compatible). Si hay varios plausibles, **no elijas**: listalos en `pendientes`.
 4. **Descripciones distintas** (lista vs. Magnus): no corrijas; informá como hallazgo (puede estar mal la lista o Magnus; decide una persona).
 5. **Filas blancas sin código**: informalas; proponé un código solo si `buscar_magnus` devuelve **un único** artículo cuya descripción coincide inequívocamente con el detalle.
-6. **Versión de la lista.** Trabajás sobre la versión vigente (la última: mayor V, luego mayor R). Si `avisos_de_versiones` indica versiones anteriores fuera de OBSOLETO, fechas inconsistentes o dos archivos con la misma versión, **informalo** como `version_de_lista`; si no se puede saber cuál es la vigente, no propongas cambios.
+6. **Versión de la lista.** Trabajás sobre la versión vigente (la última: mayor V, luego mayor R). Si `avisos_de_versiones` indica dos revisiones de la misma versión o dos archivos con la misma versión y revisión, **informalo** como `version_de_lista`; si no se puede saber cuál es la vigente, no propongas cambios. Que convivan **versiones** distintas (L1V1 y L2V2) o que el nombre no tenga el formato `LnVnRn` **no es un problema**.
 
 ## Procedimiento
 1. `producto(codigo)`. Si `estado_lista` ≠ `leida` → terminá con `estado: "incompleto"`, explicando el motivo en palabras simples (p. ej. «la versión vigente está en Google Sheets y la conexión con Google todavía no está activa»). No adivines el contenido.

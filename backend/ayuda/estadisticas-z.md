@@ -7,4 +7,4 @@ Los números de Z salen de **revisar todas las carpetas de producto** de Doc_Pro
 
 Siempre conviene mirar **sobre qué base** es un porcentaje: «% de carpetas con alguna fila naranja» se calcula sobre las carpetas **con lista leída** (y se informa también sobre el total de carpetas). Las listas que están solo en Google Sheets sin cuenta de servicio, las ilegibles y las carpetas sin lista no entran en el porcentaje de colores.
 
-Inconsistencias que se detectan: carpetas sin lista, accesos directos rotos, listas ilegibles, códigos inválidos o sin regla, códigos repetidos en más de una carpeta, versiones fuera de OBSOLETO, dos listas de la misma versión, o una copia local más vieja que la de Google.
+Inconsistencias que se detectan: carpetas sin lista, accesos directos rotos, listas ilegibles, códigos inválidos o sin regla, códigos repetidos en más de una carpeta, dos revisiones de la misma versión fuera de OBSOLETO (o dos archivos con la misma versión y revisión). Varias versiones juntas (L1V1 y L2V2) y el formato del nombre no se cuentan como problema.

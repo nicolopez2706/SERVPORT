@@ -646,20 +646,21 @@ def resumen(u):
 
 
 # Cómo se agrupan los avisos de versión del recorrido (texto que arma ldm.versiones_producto → clase para contarlos aparte).
-_CLASES_VERSION = (("version_anterior_fuera_de_obsoleto", "hay una versión anterior fuera de OBSOLETO"),
-                   ("misma_version_repetida", "dos archivos con la misma versión"),
-                   ("fecha_posterior_a_la_vigente", "la fecha de"),
-                   ("copia_local_mas_vieja_con_vigente_en_google", "la vigente está en Google Sheets"),
-                   ("nombre_sin_version", "no tiene versión/revisión"))
+_CLASES_VERSION = (("revisiones_de_la_misma_version", "dos revisiones de la misma versión"),
+                   ("misma_version_y_revision_repetida", "la misma versión y revisión"))
 _ACLARACION_CARPETAS = ("«carpetas_con_cada_hallazgo» cuenta CARPETAS distintas (una carpeta con varios avisos cuenta una sola vez): usá estos números cuando digas «N carpetas». "
-                        "«cantidad_por_tipo» cuenta avisos sueltos y NO se dice como carpetas. «copia_local_mas_vieja_con_vigente_en_google» es el aviso más liviano: la copia local "
-                        "vieja sigue fuera de OBSOLETO mientras la vigente vive en Google Sheets; no es un error en los datos. Los avisos de versión solo miran carpetas "
-                        "fuera de OBSOLETO: en las carpetas obsoletas se acepta todo.")
+                        "«cantidad_por_tipo» cuenta avisos sueltos y NO se dice como carpetas. REGLA DE VERSIONES: en una carpeta pueden convivir varias VERSIONES (por ejemplo un .ods "
+                        "L1V1 junto al Google Sheets L2V2 es válido), pero NUNCA dos REVISIONES de la misma versión (L1V1R1 y L1V1R2): la anterior va a OBSOLETO. El formato del "
+                        "nombre del archivo no es una regla estricta. El tipo «version» es solo eso: revisiones repetidas. Las carpetas obsoletas (nombre con «obsolet») aceptan todo.")
 
 
 # Los avisos de versión se calculan al hacer el recorrido de Z. Un recorrido hecho antes de este ajuste (carpetas con «obsolet» en el nombre = obsoletas)
 # puede traer avisos de más: se le avisa a Lexa para que lo diga y mande a actualizar.
-REGLAS_DE_AVISOS_DESDE = "2026-12-17T11:50:00"
+REGLAS_DE_AVISOS_DESDE = "2026-12-17T12:16:00"
+
+
+DESCRIPCION_TIPO_VERSION = ("Dos revisiones de la misma versión fuera de OBSOLETO (por ejemplo L1V1R1 y L1V1R2) o dos archivos con la misma versión y revisión. "
+                            "Varias versiones juntas (L1V1 y L2V2) NO son un problema, ni el formato del nombre.")
 
 
 def _datos_viejos(r):
@@ -712,6 +713,8 @@ def z_inconsistencias(u, tipo="", familia="", limite=40):
     except (TypeError, ValueError):
         limite = None
     r = zstats.inconsistencias(u, tipo, str(familia or "")[:40], limite, rutas=_rutas_conocidas())
+    if isinstance(r.get("descripcion_de_tipos"), dict):
+        r["descripcion_de_tipos"] = r["descripcion_de_tipos"] | {"version": DESCRIPCION_TIPO_VERSION}
     if "carpetas_revisadas" not in r:
         return r
     return (_con_carpetas_por_tipo(u, str(familia or "")[:40], r) if not tipo else r | _lista_para_pegar(r)) | _datos_viejos(r)

@@ -54,5 +54,5 @@ def test_la_pantalla_de_revisiones_explica_que_regla_usa():
 
 def test_el_recorrido_anterior_al_ajuste_de_reglas_se_rehace_solo():
     html = (Path(__file__).resolve().parents[1] / "app" / "static" / "index.html").read_text(encoding="utf-8")
-    assert "REGLAS_DE_AVISOS_DESDE = '2026-12-17T11:50:00'" in html
+    assert "REGLAS_DE_AVISOS_DESDE = '2026-12-17T12:16:00'" in html
     assert "String(m.actualizado || '') < REGLAS_DE_AVISOS_DESDE" in html
