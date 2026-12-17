@@ -50,3 +50,9 @@ def test_lexa_muestra_de_cuando_son_sus_datos_y_tiene_boton_para_actualizarlos()
 
 def test_la_pantalla_de_revisiones_explica_que_regla_usa():
     assert "no se revisan: ahí es válido todo" in HTML and "misma</b> versión" in HTML
+
+
+def test_el_recorrido_anterior_al_ajuste_de_reglas_se_rehace_solo():
+    html = (Path(__file__).resolve().parents[1] / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    assert "REGLAS_DE_AVISOS_DESDE = '2026-12-17T11:50:00'" in html
+    assert "String(m.actualizado || '') < REGLAS_DE_AVISOS_DESDE" in html

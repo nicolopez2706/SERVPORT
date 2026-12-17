@@ -474,6 +474,8 @@ const juntarFragmentos = (x) => {
   if (lineas.length < 8 || sospechosas < 6 || sospechosas * 4 < lineas.length) return t;
   return t.replace(/\n+/g, (corrida, pos) => (corrida.length === 1 ? (esLista(t.slice(pos + 1, pos + 9)) ? '\n' : '') : '\n\n'));
 };
+// El modelo a veces cuela una palabra china/japonesa/coreana en medio de una frase en español («es整理 de carpetas»): se saca.
+const sinLetrasAjenas = (x) => String(x ?? '').replace(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]+/g, '').replace(/[ \t]{2,}/g, ' ');
 const intentar = (x) => { try { return JSON.parse(x); } catch (e) { return null; } };
 const leerJson = (crudo) => {
   const sinBloque = quitarBloque(crudo);
@@ -537,12 +539,12 @@ if (!obj || typeof obj.respuesta !== 'string' || !obj.respuesta.trim()) {
   // Si Lexa contestó en prosa (sin JSON), esa prosa es la respuesta: no se la tapa con un error. Un JSON roto o vacío sí es una falla.
   const prosa = quitarBloque(crudo);
   if (prosa && !/^[\[{]/.test(prosa) && !/^ESCALAR\b/i.test(prosa)) {
-    const r = limpiar(juntarFragmentos(prosa)).slice(0, 12000);
+    const r = limpiar(sinLetrasAjenas(juntarFragmentos(prosa))).slice(0, 12000);
     return [{ json: { ok: true, respuesta: afirmaAccion(r) ? r + AVISO_ACCION : r, animo: 'neutral', ...vacio, formato_invalido: true } }];
   }
   return [{ json: { ok: true, respuesta: CIERRE_RESCATE, animo: 'no_se', ...vacio, derivacion: { area: '', motivo: 'El asistente no pudo armar una respuesta clara.', mensaje: '' }, formato_invalido: true } }];
 }
-let respuesta = limpiar(juntarFragmentos(obj.respuesta)).trim().slice(0, 12000);
+let respuesta = limpiar(sinLetrasAjenas(juntarFragmentos(obj.respuesta))).trim().slice(0, 12000);
 if (afirmaAccion(respuesta)) respuesta += AVISO_ACCION;
 return [{ json: { ok: true, respuesta, animo: animoDe(obj.animo),
   acciones: lista(obj.acciones, 10).filter((a) => a && typeof a === 'object').map((a) => ({ tipo: TIPOS.includes(String(a.tipo ?? '')) ? String(a.tipo) : 'enlace', id: a.id ?? null, descripcion: limpiar(a.descripcion).slice(0, 300), enlace: String(a.enlace ?? '').startsWith('#/') ? a.enlace : '' })),

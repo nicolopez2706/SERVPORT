@@ -762,12 +762,14 @@ async function chatAsk(body, shown) {
 // De cuándo son los datos de las carpetas de Z que usa Lexa (el «recorrido»), con el botón para actualizarlos. Abrir Lexa ya lanza un recorrido solo si los datos
 // están viejos (Z_RESUMEN_HORAS en .env); si hay uno en marcha se muestra el avance y se vuelve a mirar cada 15 segundos mientras esta pantalla esté abierta.
 let LXD_T = null;
+// Los avisos de versión se calculan al recorrer Z: un recorrido anterior a este ajuste de reglas (17/12/2026 11:50) se rehace solo.
+const REGLAS_DE_AVISOS_DESDE = '2026-12-17T11:50:00';
 async function lxDatos() {
   clearTimeout(LXD_T);
   const el = $('#lxdatos'); if (!el || !can('zstats_ver')) return;
   let m = null; try { m = await api('GET', '/api/zstats'); } catch (e) { el.textContent = ''; return; }
   // Si los datos tienen más de 6 horas (o no hay), se pide un recorrido solo, una vez por cada vez que se abre el portal; el botón sirve para pedirlo cuando se quiera.
-  if (!S.lxAuto && !m.actualizando && can('zstats_refrescar') && (!m.disponible || m.antiguedad_horas > 6)) {
+  if (!S.lxAuto && !m.actualizando && can('zstats_refrescar') && (!m.disponible || m.antiguedad_horas > 6 || String(m.actualizado || '') < REGLAS_DE_AVISOS_DESDE)) {
     S.lxAuto = true;
     try { const r = await api('POST', '/api/zstats/refrescar', {}); if (r['arrancó']) return lxDatos(); } catch (e) { /* el botón queda para reintentar */ }
   }

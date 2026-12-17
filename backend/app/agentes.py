@@ -462,6 +462,60 @@ def juntar_fragmentos(texto):
             return "\n" if _MARCA_LISTA.match(t[m.end():m.end() + 8]) else ""
         return "\n\n"                   # varios: había un corte de párrafo de verdad
     return re.sub(r"\n+", _corrida, t)
+
+
+# Letras de otros alfabetos (chino, japonés, coreano) que el modelo a veces cuela en medio de una frase en español («Todo esto es整理 de carpetas»).
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]+")
+
+
+def sin_letras_ajenas(texto):
+    """Saca las letras chinas/japonesas/coreanas sueltas (el portal habla en español) y deja un solo espacio donde quedó un hueco."""
+    t = str(texto or "")
+    if not _CJK.search(t):
+        return t
+    return re.sub(r"[ \t]{2,}", " ", _CJK.sub("", t))
+
+
+_INICIO_RUTA = re.compile(r"[A-Za-z]:[\\/]")
+
+
+def _normal(ruta):
+    return str(ruta).replace("/", "\\").lower()
+
+
+def corregir_rutas(texto, rutas):
+    """(texto, cuántas): si una línea trae una ruta de carpeta que NO es la real (el modelo la armó a mano: «…\\RIM\\Productos_Catalogo\\X» cuando X vive
+    en «…\\RIM\\Productos_Especiales»), se reemplaza por la que figura en el índice de Z. Solo se corrige cuando el nombre de la carpeta identifica
+    una sola carpeta del índice; si no, se deja como está (nunca se inventa)."""
+    por_nombre = {}
+    for r in rutas or ():
+        nombre = re.split(r"[\\/]", str(r).rstrip("\\/"))[-1].strip()
+        if len(nombre) >= 6:
+            por_nombre.setdefault(nombre.lower(), set()).add(str(r))
+    unicas = sorted(((n, next(iter(v))) for n, v in por_nombre.items() if len(v) == 1), key=lambda x: -len(x[0]))
+    if not unicas:
+        return str(texto or ""), 0
+    out, cambios = [], 0
+    for linea in str(texto or "").split("\n"):
+        ini = _INICIO_RUTA.search(linea)
+        if ini:
+            bajo = linea.lower()
+            for nombre, real in unicas:
+                fin = bajo.find(nombre, ini.start())
+                if fin < 0:
+                    continue
+                fin += len(nombre)
+                if fin < len(linea) and (linea[fin].isalnum() or linea[fin] in "-_"):      # «RIT4M2MA» dentro de «RIT4M2MA-1110»: no es esta carpeta
+                    continue
+                dicha = linea[ini.start():fin]
+                if _normal(dicha) != _normal(real):
+                    linea = linea[:ini.start()] + real + linea[fin:]
+                    cambios += 1
+                break
+        out.append(linea)
+    return "\n".join(out), cambios
+
+
 ESCANEO_PRESUPUESTO_SEG = 40          # la herramienta de n8n corta a los 60 s: se contesta antes, con lo que haya
 ESCANEO_VIGENCIA_SEG = 600            # un escaneo terminado se reutiliza 10 minutos (no se vuelve a recorrer la red por cada pregunta)
 _ESCANEOS = {}                        # (raíz, familia) -> estado del escaneo que corre (o corrió) en segundo plano
@@ -603,6 +657,28 @@ _ACLARACION_CARPETAS = ("«carpetas_con_cada_hallazgo» cuenta CARPETAS distinta
                         "fuera de OBSOLETO: en las carpetas obsoletas se acepta todo.")
 
 
+# Los avisos de versión se calculan al hacer el recorrido de Z. Un recorrido hecho antes de este ajuste (carpetas con «obsolet» en el nombre = obsoletas)
+# puede traer avisos de más: se le avisa a Lexa para que lo diga y mande a actualizar.
+REGLAS_DE_AVISOS_DESDE = "2026-12-17T11:50:00"
+
+
+def _datos_viejos(r):
+    if str(r.get("actualizado") or "9") >= REGLAS_DE_AVISOS_DESDE:
+        return {}
+    return {"datos_anteriores_al_ajuste_de_reglas": "El recorrido es anterior al ajuste de las reglas de obsoletos y versiones del 17/12/2026: algunos avisos "
+            "pueden estar de más (carpetas con «Obsoleto» en el nombre) o faltar. Decilo y recomendá el botón «Actualizar datos ahora» antes de confiar en las listas."}
+
+
+def _lista_para_pegar(r):
+    """Con un tipo pedido: una línea por carpeta con su ruta REAL, lista para copiar, y la cantidad exacta (para que no se armen rutas ni se cuente de más)."""
+    hs = r.get("hallazgos") or []
+    if not hs:
+        return {}
+    lineas = [f"- {h.get('ruta') or (str(h.get('familia', '')) + '/' + str(h.get('producto', '')))}" for h in hs]
+    return {"cantidad_exacta_de_carpetas_listadas": len(lineas), "lista_para_pegar": "\n".join(lineas),
+            "como_listar": "Copiá cada línea de «lista_para_pegar» TAL CUAL (no armes ni cambies rutas) y decí la cantidad exacta de líneas que listás."}
+
+
 def _con_carpetas_por_tipo(u, familia, r):
     """Agrega al resumen cuántas CARPETAS tiene cada tipo de hallazgo y cómo se reparten los avisos de versión (para que nadie cuente avisos como carpetas)."""
     filas, _meta = zstats._base(u, familia)
@@ -614,7 +690,7 @@ def _con_carpetas_por_tipo(u, familia, r):
         vistas = {k for av in f.get("av", []) for k, frag in _CLASES_VERSION if frag in av}
         for k in vistas:
             clases[k] += 1
-    return r | {"carpetas_con_cada_hallazgo": por_tipo, "carpetas_con_aviso_de_version_por_clase": clases, "aclaracion": _ACLARACION_CARPETAS}
+    return r | {"carpetas_con_cada_hallazgo": por_tipo, "carpetas_con_aviso_de_version_por_clase": clases, "aclaracion": _ACLARACION_CARPETAS} | _datos_viejos(r)
 
 
 def z_resumen(u, familia=""):
@@ -632,7 +708,9 @@ def z_inconsistencias(u, tipo="", familia="", limite=40):
     except (TypeError, ValueError):
         limite = None
     r = zstats.inconsistencias(u, tipo, str(familia or "")[:40], limite, rutas=_rutas_conocidas())
-    return _con_carpetas_por_tipo(u, str(familia or "")[:40], r) if "carpetas_revisadas" in r and not tipo else r
+    if "carpetas_revisadas" not in r:
+        return r
+    return (_con_carpetas_por_tipo(u, str(familia or "")[:40], r) if not tipo else r | _lista_para_pegar(r)) | _datos_viejos(r)
 
 
 def derivar_areas(u):
@@ -932,7 +1010,11 @@ def consultar(u, body):
         return {"respuesta": falla, "animo": "no_se", "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
                 "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla), "memoria": {"anotadas": [], "olvidadas": 0}, "segundos": seg}
     der = derivacion_validada(data.get("derivacion"), u)
-    respuesta = juntar_fragmentos(data.get("respuesta", ""))[:RESPUESTA_MAX]
+    respuesta = sin_letras_ajenas(juntar_fragmentos(data.get("respuesta", "")))[:RESPUESTA_MAX]
+    try:
+        respuesta = corregir_rutas(respuesta, _rutas_conocidas().values())[0]
+    except Exception:                      # sin índice no se corrige nada: la respuesta sale como vino
+        pass
     if con_hilo:
         recordar_turno(u, sesion, mensaje + (f" [adjunto: {_limpio(payload['adjunto']['nombre'], 80)}]" if payload.get("adjunto") else ""), respuesta)
     return {"respuesta": respuesta, "animo": lexa.animo(data.get("animo")), "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),

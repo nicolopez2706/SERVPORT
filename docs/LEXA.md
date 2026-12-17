@@ -135,3 +135,12 @@ Doc_Productos está en una unidad de red (Z:): recorrerla entera lleva minutos. 
   de OBSOLETO» (por ejemplo `L1V1` en `.ods` al lado de la nueva `L2V2` en Google Sheets, sin ninguna carpeta OBSOLETO). Son reglas distintas.
 - **Texto partido en pedacitos.** Si el agente de n8n entrega la respuesta con un salto de línea entre cada fragmento (`Fil` / `as`), el nodo «Verificar salida» y el portal
   (`agentes.juntar_fragmentos`) la vuelven a juntar. Además el flujo apaga `enableStreaming` en los dos agentes.
+
+## Rutas, cantidades y letras ajenas en las listas de Z (17/12/2026, tarde)
+
+Auditoría de la familia RC contra Z: (solo nombres): las listas de RIT *Productos_Especiales* eran correctas; en RIM el modelo armó rutas a mano (carpetas de `Productos_Especiales` dichas como `Productos_Catalogo`), contó mal (28 vs 29 líneas) y coló una palabra en chino. Qué hace ahora el portal:
+
+- `z_inconsistencias` con `tipo` devuelve además `lista_para_pegar` (una línea por carpeta con su ruta real) y `cantidad_exacta_de_carpetas_listadas`; los prompts de `analista_z` y Lexa piden copiarla tal cual y que la cantidad anunciada sea igual a las líneas escritas.
+- `agentes.corregir_rutas`: si una línea de la respuesta trae una ruta que no coincide con la del índice de Z para esa carpeta (y el nombre identifica una sola), se reemplaza por la real. Si el nombre es ambiguo o desconocido no se toca.
+- `agentes.sin_letras_ajenas` (portal) y `sinLetrasAjenas` («Verificar salida» de n8n) sacan caracteres chinos/japoneses/coreanos.
+- `REGLAS_DE_AVISOS_DESDE` (17/12/2026 11:50): un recorrido anterior se marca con `datos_anteriores_al_ajuste_de_reglas` (Lexa lo dice y manda a «Actualizar datos ahora») y la pantalla de Lexa lo vuelve a pedir sola.
