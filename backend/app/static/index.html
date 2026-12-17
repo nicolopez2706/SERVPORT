@@ -184,11 +184,27 @@ tr.gone td{opacity:.55}tr.gone td:first-child{text-decoration:line-through}
 .tile b{white-space:nowrap}.tile b.tsm{font-size:18px;line-height:1.2}.tile>div{min-width:0}
 .inline-sel{width:auto;padding:4px 8px;font-size:13.5px;font-weight:600;border-radius:999px}
 @media(max-width:900px){.phead .right{flex:1 1 100%;min-width:0}.runpill{max-width:180px}.runpill a{display:none}.bigclock{text-align:left}.hide-s{display:none}}
+/* ===== tareas en curso (barra de progreso) ===== */
+#progreso{position:fixed;right:20px;bottom:84px;z-index:55;display:grid;gap:10px;width:min(390px,calc(100vw - 40px))}#progreso:empty{display:none}
+.pg{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:var(--sh-h);animation:slide .25s}
+.pg .pgt{display:flex;gap:8px;align-items:center;font-weight:700;font-size:14.5px}.pg .pgt>span:first-child{flex:1;min-width:0}.pg .pgt .pgp{margin-left:auto;font:700 14px var(--mono);color:var(--btn);white-space:nowrap;flex:none}
+.pg .pge{font-size:13px;color:var(--mute);margin:3px 0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg .pgb{height:9px;border-radius:99px;background:var(--line2);overflow:hidden;position:relative}.pg .pgb i{display:block;height:100%;background:var(--btn);border-radius:99px;transition:width .6s}
+.pg .pgb.ind i{position:absolute;width:34%;animation:pgind 1.3s ease-in-out infinite}
+@keyframes pgind{0%{left:-34%}100%{left:100%}}
+.pg .pgm{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin-top:7px}
+.pg.ok{border-color:#B5DEC4;background:var(--green-bg)}.pg.ok .pgb i{background:var(--green)}.pg.bad{border-color:#EDBDB9;background:var(--red-bg)}.pg.bad .pgb i{background:var(--red)}
+.pg .pgt .pgx{display:flex;gap:2px;margin-left:8px;flex:none}.pg .pgx button{border:0;background:transparent;color:var(--mute);width:26px;height:26px;border-radius:8px;font:700 17px/1 var(--display);cursor:pointer;display:grid;place-items:center}
+.pg .pgx button:hover{background:var(--line2);color:var(--ink)}.pg .pgx button.stop:hover{background:var(--red-bg);color:var(--red)}.pg .pgx button:disabled{opacity:.4;cursor:default}
+.pg.mute{opacity:.85}.pg.mute .pgb i{background:var(--mute)}
+#pgtab{position:fixed;right:0;bottom:84px;z-index:55;display:none;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;padding:8px 12px 8px 10px;box-shadow:var(--sh-h);cursor:pointer;font:700 13px var(--display);color:var(--ink);animation:slide .25s}
+#pgtab.on{display:flex}#pgtab .dot{background:var(--btn)}#pgtab.ok{background:var(--green-bg);border-color:#B5DEC4}#pgtab.ok .dot{background:var(--green);animation:none}#pgtab.bad{background:var(--red-bg);border-color:#EDBDB9}#pgtab.bad .dot{background:var(--red);animation:none}
+#pgtab .pgmini{width:46px;height:5px;border-radius:99px;background:var(--line2);overflow:hidden}#pgtab .pgmini i{display:block;height:100%;background:var(--btn)}
 </style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol><symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h6"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4"/><path d="M3 11V9a2 2 0 0 1 2-2h16"/><path d="M7 21l-4-4 4-4"/><path d="M21 13v2a2 2 0 0 1-2 2H3"/></symbol><symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.3 1 2.3h6c0-1 .3-1.7 1-2.3A7 7 0 0 0 12 2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2l10 5-10 5L2 7z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></symbol><symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol><symbol id="i-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.3A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol><symbol id="i-alert-tri" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol><symbol id="i-check-circle" viewBox="0 0 24 24"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="M22 4L12 14l-3-3"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></symbol><symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></symbol><symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></symbol><symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></symbol><symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9.5 2h5"/><path d="M12 2v3"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M11 10v8M15 6v12M19 12v6"/></symbol><symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol><symbol id="i-forward" viewBox="0 0 24 24"><path d="M15 17l5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol><symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></symbol><symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></symbol></svg>
-<div id="root"></div><div id="toast"></div><div id="modalbox"></div>
+<div id="root"></div><div id="progreso" aria-live="polite"></div><div id="pgtab" role="button" tabindex="0" data-act="pgmax" title="Mostrar las tareas en curso"></div><div id="toast"></div><div id="modalbox"></div>
 <script>
 'use strict';
 /* ====================== utilidades ====================== */
@@ -242,13 +258,46 @@ const avatar = (n, c = '') => `<span class="av ${c}" style="background:${avc(n)}
 const orderChip = (o, c = 'xs') => o.type === 'reemplazos' ? chip('lightbulb', 't-am', c) : chip('swap', 't-or', c);
 const sbox = (name, val, ph) => `<div class="sbox">${ic('search')}<input name="${name}" value="${esc(val)}" placeholder="${ph}" aria-label="Buscar" autocomplete="off"></div>`;
 
+/* Cualquier pedido al portal que tarda más de ~1 s muestra una tarjeta de «trabajando» (pgCli*): así TODAS las pantallas tienen barra, sin tocar cada una. */
+const API_ETIQ = [[/^\/api\/preview/, 'Buscando el código en las planillas'], [/^\/api\/orders$/, 'Armando el pedido'], [/^\/api\/orders\/\d+\/approve/, 'Aplicando el cambio en las planillas'], [/^\/api\/orders\/\d+\/revert/, 'Revirtiendo el cambio'],
+  [/^\/api\/search/, 'Buscando en las planillas'], [/^\/api\/codes/, 'Leyendo los códigos'], [/^\/api\/zstats\/exportar/, 'Armando el Excel de naranjas y amarillos'], [/^\/api\/zstats/, 'Leyendo el recorrido de listas'],
+  [/^\/api\/pase-azul/, 'Revisando los pedidos para pasar a azul'], [/^\/api\/magnus/, 'Leyendo Magnus'], [/^\/api\/cleanup/, 'Revisando los obsoletos'], [/^\/api\/links/, 'Revisando los accesos directos'],
+  [/^\/api\/revisions/, 'Abriendo Revisiones y obsoletos'], [/^\/api\/assistant/, 'Consultando al asistente'], [/^\/api\/agente/, 'Consultando al agente'], [/^\/api\/propuestas-agentes/, 'Procesando la propuesta'],
+  [/^\/api\/codificacion/, 'Leyendo la codificación'], [/^\/api\/produccion/, 'Procesando el aviso a Producción']];
+const PGC = { n: 0, vivos: {}, timer: null };
+function pgCliInicio(method, path) {
+  if (path.startsWith('/api/progreso') || path.startsWith('/api/crono/reloj') || path === '/api/me' || path === '/api/health') return 0;   // los sondeos de fondo no llevan tarjeta
+  const id = ++PGC.n, et = API_ETIQ.find(([re]) => re.test(path));
+  PGC.vivos[id] = { titulo: et ? et[1] : 'Esperando al portal', t0: Date.now() };
+  if (!PGC.timer) PGC.timer = setInterval(pgCliTick, 1000);
+  return id;
+}
+function pgCliFin(id) { if (!id) return; delete PGC.vivos[id]; if (!Object.keys(PGC.vivos).length) { clearInterval(PGC.timer); PGC.timer = null; } pgDibujar(); }
+function pgCliTick() {
+  const lentos = Object.values(PGC.vivos).filter((v) => Date.now() - v.t0 > 1200);
+  if (lentos.length && !PG.ult.some((t) => t.estado === 'en_curso') && !PGC.sondeo) { PGC.sondeo = true; pgKick(); setTimeout(() => { PGC.sondeo = false; }, 2500); }   // trae las tareas del servidor: si el índice se está armando, se ve
+  pgDibujar();
+}
+function pgCliTareas() {   // la pantalla que está esperando también muestra su tarjeta; si hay una tarea del servidor en curso, dice cuál está esperando
+  const srv = PG.ult.filter((t) => t.estado === 'en_curso');
+  const etapa = srv.length ? 'Está esperando a que termine: ' + srv.map((t) => t.titulo).join(' y ') + ' (tarjeta de al lado)' : 'Esperando la respuesta del portal';
+  return Object.entries(PGC.vivos).filter(([, v]) => Date.now() - v.t0 > 1200).map(([id, v]) => ({ id: 'cli' + id, titulo: v.titulo, etapa, estado: 'en_curso', hecho: 0, total: 0, porcentaje: null, transcurrido: Math.round((Date.now() - v.t0) / 1000), restante: null, mensaje: '', cancelable: false, cancelando: false, permiso: '', cliente: true }));
+}
 async function api(method, path, body) {
+  const pgId = pgCliInicio(method, path);
+  try { return await api0(method, path, body); } finally { pgCliFin(pgId); }
+}
+async function api0(method, path, body) {
   const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let data = {}; try { data = await r.json(); } catch (e) { /* sin cuerpo */ }
   if (r.status === 401 && S.user) { logout(); throw new Error('Tu sesión venció. Ingresá de nuevo.'); }
   if (!r.ok) throw new Error(data.detail || 'Algo salió mal (' + r.status + ')');
   return data;
 }
+/* Ruta completa de un archivo que el portal nombra relativo a la carpeta de planillas (para pegarla en el Explorador y revisarlo a mano). */
+const fullPath = (rel) => { const r = String(rel || ''); if (/^[A-Za-z]:[\\/]|^\\\\/.test(r) || !S.root) return r; return S.root.replace(/[\\/]+$/, '') + '\\' + r.replace(/\//g, '\\'); };
+/* Lista de lo omitido: «qué», motivo y ruta completa seleccionable de un toque. items: [{file, why}] */
+const omitidosHtml = (items, titulo) => !items || !items.length ? '' : `<details class="omit"><summary><b>${esc(titulo || 'Se omitieron')}</b> · ${items.length} (con su ruta, para revisar a mano)</summary><table class="rows"><thead><tr><th>Motivo</th><th>Ruta completa</th></tr></thead><tbody>${items.slice(0, 300).map((x) => `<tr><td class="small">${esc(x.why || x.motivo || '')}</td><td class="small mono" style="user-select:all;word-break:break-all">${esc(fullPath(x.file || x.ruta))}</td></tr>`).join('')}</tbody></table>${items.length > 300 ? `<p class="small muted">… y ${items.length - 300} más.</p>` : ''}</details>`;
 function toast(msg, err) { const d = document.createElement('div'); d.innerHTML = ic(err ? 'alert' : 'check-circle') + '<span>' + esc(msg) + '</span>'; if (err) d.className = 'err'; $('#toast').appendChild(d); setTimeout(() => d.remove(), err ? 6000 : 3500); }
 function modal(html, force) { $('#modalbox').innerHTML = `<div class="overlay"${force ? '' : ' data-act="mclose-bg"'}><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
 /* clave temporal: ventana que no se puede cerrar hasta elegir una clave propia */
@@ -801,7 +850,7 @@ function foldersPanel(o, editable) {
   ${editable ? `<div class="acts"><div class="sbox" style="max-width:320px">${ic('search')}<input id="pickfilter" placeholder="Filtrar por nombre de carpeta" aria-label="Filtrar"></div><button class="btn sm" data-act="pickall">${ic('check', 'sm')} Marcar todas</button><button class="btn sm" data-act="picknone">${ic('x', 'sm')} Sacar todas</button></div>` : ''}
   ${o.sim.drive_files ? `<div class="notice info"><b>${pl(o.sim.drive_files, 'archivo')} ${o.sim.drive_files === 1 ? 'tiene' : 'tienen'} su planilla gemela en Google Sheets.</b> Esa copia todavía no se modifica desde el portal: queda con el código anterior hasta que se conecte Google.</div>` : ''}
   <div class="pick" id="picklist">${rows}</div>
-  ${o.sim.skipped.length ? `<details><summary>${pl(o.sim.skipped.length, 'archivo')} se van a omitir</summary><ul>${o.sim.skipped.map((s) => `<li>${esc(s.file)} <span class="muted small">— ${esc(s.why)}</span></li>`).join('')}</ul></details>` : ''}</div>`;
+  ${omitidosHtml(o.sim.skipped, pl(o.sim.skipped.length, 'archivo') + ' se van a omitir')}</div>`;
 }
 
 function resultPanel(o) {
@@ -809,8 +858,8 @@ function resultPanel(o) {
   if (o.type === 'reemplazos' && !r.done) return `<div class="panel">${h2i('check-circle', 'Resultado')}<p>${r.added.length ? 'Se agregaron: ' + r.added.map(codeTag).join(' ') : 'Ya estaban cargados.'}</p></div>`;
   let h = `<div class="panel">${h2i('check-circle', 'Archivos modificados')}<p class="muted small">Cada archivo lleva la hoja <b>Control de cambios</b> con qué cambió, quién lo pidió, quién lo autorizó y la fecha.</p>`;
   h += r.done.length ? `<div style="overflow:auto"><table><thead><tr><th>Archivo nuevo</th><th>Antes</th><th>Celdas</th></tr></thead><tbody>${r.done.map((d) => `<tr><td class="mono small">${esc(base(d.new))}</td><td class="small">${esc(base(d.orig))}${d.obsoleto ? ' <span class="pill p-gray">OBSOLETO</span>' : ''}</td><td>${d.cells}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No se modificó ningún archivo.</p>';
-  if (r.failed.length) h += `<div class="notice bad"><b>Con error:</b><ul>${r.failed.map((f) => `<li>${esc(f.file)} — ${esc(f.why)}</li>`).join('')}</ul></div>`;
-  if (r.skipped.length) h += `<div class="notice"><b>Omitidos (quedan pendientes):</b><ul>${r.skipped.map((f) => `<li>${esc(f.file)} — ${esc(f.why)}</li>`).join('')}</ul></div>`;
+  if (r.failed.length) h += `<div class="notice bad"><b>Con error:</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
+  if (r.skipped.length) h += `<div class="notice"><b>Omitidos (quedan pendientes):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
   if (r.links_updated) h += `<div class="notice ok"><b>${pl(r.links_updated, 'acceso directo')} actualizado${r.links_updated === 1 ? '' : 's'}</b> para que sigan abriendo la revisión nueva.</div>`;
   if (r.links_manual && r.links_manual.length) h += `<div class="notice"><b>Accesos directos para revisar a mano:</b><ul>${r.links_manual.map((m) => `<li class="small">${esc(m.lnk)} — ${esc(m.why)}</li>`).join('')}</ul></div>`;
   if (r.alts_added && r.alts_added.length) h += `<p>Reemplazos posibles agregados a ${codeTag(o.params.to)}: ${r.alts_added.map(codeTag).join(' ')}</p>`;
@@ -884,9 +933,9 @@ V.solicitudes = async () => {
 V.buscar = async (arg, q) => {
   const term = q.get('q') || ''; let res = null;
   let note = '';
-  if (term.length >= 3) { const r = await api('GET', '/api/search?q=' + encodeURIComponent(term)); res = r.items; note = r.skipped_note || ''; }
+  let sk = []; if (term.length >= 3) { const r = await api('GET', '/api/search?q=' + encodeURIComponent(term)); res = r.items; note = r.skipped_note || ''; sk = r.skipped || []; }
   return head('buscar', 'Buscar en planillas', 'Busca un código o una descripción dentro del contenido de todas las planillas.') + `<div class="panel"><form data-form="search" class="row2">${sbox('q', term, 'Al menos 3 letras')}<button class="btn primary" type="submit">${ic('search')} Buscar</button></form>
-  ${note ? `<div class="notice bad">${esc(note)}</div>` : ''}
+  ${note ? `<div class="notice bad">${esc(note)}${omitidosHtml(sk, 'Planillas que no se pudieron leer')}</div>` : ''}
   ${res ? (res.length ? `<p class="muted small">${pl(res.length, 'archivo')} con resultados</p><table><tbody>${res.map((r) => `<tr><td><div class="tcell">${chip('file', 't-tl', 'xs')}<div><b class="mono small">${esc(r.file)}</b><div class="small muted">${r.hits.map((h) => `${esc(h.sheet)}!${esc(h.cell)}: ${esc(h.text)}`).join(' · ')}${r.count > r.hits.length ? ` · y ${r.count - r.hits.length} más` : ''}</div></div></div></td></tr>`).join('')}</tbody></table>` : '<p class="empty">Sin resultados.</p>') : ''}</div>`;
 };
 
@@ -911,13 +960,22 @@ V['listas-colores'] = async () => {
   const r = await api('GET', '/api/zstats');
   let h = head('listas-colores', 'Listas de materiales: naranja y amarillo', 'Bajá a Excel las filas de las listas que están en <b>naranja</b> (las resuelve Ingeniería) y en <b>amarillo</b> (las codifica Abastecimiento en Magnus).', can('zstats_refrescar') ? `<button class="btn" data-act="lcrefresh">${ic('refresh')} Actualizar recorrido</button>` : '');
   if (!r.disponible || !r.con_naranja) return h + `<div class="notice">${esc(r.mensaje || 'Todavía no hay un recorrido de las carpetas.')}</div>`;
-  h += `<div class="panel">${h2i('layers', 'Último recorrido de las carpetas')}<dl class="kv"><dt>Datos de</dt><dd>${esc(String(r.actualizado).replace('T', ' ').slice(0, 16))}${r.actualizando ? ` <span class="pill p-run">Actualizando ${esc(r.progreso)}</span>` : ''}</dd>
+  h += `<div class="panel">${h2i('layers', 'Último recorrido de las carpetas')}<dl class="kv"><dt>Datos de</dt><dd>${esc(String(r.actualizado).replace('T', ' ').slice(0, 16))}${r.actualizando ? ' <span class="small muted">(se está actualizando: mirá la tarjeta de abajo a la derecha)</span>' : ''}</dd>
   <dt>Carpetas con lista leída</dt><dd>${r.con_lista_leida} de ${r.carpetas}</dd>
   <dt>Con filas naranja (Ingeniería)</dt><dd><b>${r.con_naranja.cantidad}</b> carpetas · ${r.filas.naranja} filas</dd>
   <dt>Con filas amarillas (Abastecimiento)</dt><dd><b>${r.con_amarillo.cantidad}</b> carpetas · ${r.filas.amarillo} filas</dd></dl>
   ${r.incompleto ? '<div class="notice bad">El recorrido se cortó por tiempo y faltan carpetas.</div>' : ''}
   <div class="acts" style="margin-top:14px"><button class="btn primary" data-act="lcdl" data-color="todos">${ic('download')} Descargar los dos (Excel)</button><button class="btn" data-act="lcdl" data-color="naranja">${ic('download')} Solo naranjas · Ingeniería</button><button class="btn" data-act="lcdl" data-color="amarillo">${ic('download')} Solo amarillos · Abastecimiento</button></div>
-  <p class="small muted" style="margin-top:12px">El Excel trae una hoja por color (fila, código y detalle de cada ítem), una hoja «Productos» y una hoja «Info» con la fecha de los datos. Es una foto de este recorrido: si alguien corrige una lista después, se ve en el próximo.</p></div>`;
+  <p class="small muted" style="margin-top:12px">El Excel trae una hoja por color (fila, código, detalle de cada ítem y la <b>ruta completa</b> para pegarla en el Explorador), una hoja «Productos», una hoja «Omitidos» y una hoja «Info» con la fecha de los datos. Es una foto de este recorrido: si alguien corrige una lista después, se ve en el próximo.</p></div>`;
+  let om = null;
+  try { om = await api('GET', '/api/zstats/omitidos'); } catch (e) { /* sin permiso o sin datos: no se muestra */ }
+  if (om && om.items && om.items.length) {                    // todo lo que el recorrido no leyó o salteó, con su ruta, para revisarlo a mano
+    const grupos = {};
+    om.items.forEach((x) => { (grupos[x.categoria] = grupos[x.categoria] || []).push(x); });
+    const orden = Object.entries(grupos).sort((a, b) => (a[0] === 'Carpeta obsoleta salteada') - (b[0] === 'Carpeta obsoleta salteada') || b[1].length - a[1].length);
+    h += `<div class="panel">${h2i('alert', 'Lo que se omitió en este recorrido')}<p class="small muted">Para revisar a mano: cada renglón trae el motivo y la ruta completa (tocala para seleccionarla y pegala en el Explorador de Windows). Son ${om.total} en total y también están en la hoja «Omitidos» del Excel.${om.sin_ruta_completa ? ' <b>Algunas no tienen ruta porque este recorrido es anterior a esa función: actualizá el recorrido.</b>' : ''}</p>`
+      + orden.map(([cat, l]) => `<details style="margin-top:8px"><summary><b>${esc(cat)}</b> · ${l.length}</summary><table class="rows"><thead><tr><th>Producto</th><th>Motivo</th><th>Ruta completa</th></tr></thead><tbody>${l.slice(0, 300).map((x) => `<tr><td><span class="code">${esc(x.producto)}</span><div class="muted small">${esc(x.familia)}</div></td><td class="small">${esc(x.motivo)}</td><td class="small mono" style="user-select:all;word-break:break-all">${esc(x.ruta)}</td></tr>`).join('')}</tbody></table>${l.length > 300 ? `<p class="small muted">… y ${l.length - 300} más: están todas en el Excel (hoja «Omitidos»).</p>` : ''}</details>`).join('') + '</div>';
+  }
   return h;
 };
 V['pase-azul'] = async (arg) => {
@@ -1057,8 +1115,9 @@ async function render() {
   if (!S.token) return loginView();
   if (!S.user) {
     $('#root').innerHTML = '<div class="loading" style="padding:60px 20px;text-align:center"><span class="spin"></span> Abriendo el portal…</div>';
-    try { const me = await api('GET', '/api/me'); S.user = me.user; S.perms = me.perms; S.ro = !!me.read_only; S.warn = me.warnings || []; S.roles = me.roles; } catch (e) { return loginView(); }
+    try { const me = await api('GET', '/api/me'); S.user = me.user; S.perms = me.perms; S.ro = !!me.read_only; S.warn = me.warnings || []; S.roles = me.roles; S.root = me.docs_root || ''; } catch (e) { return loginView(); }
   }
+  pgKick();
   if (S.user.must_change) { $('#root').innerHTML = shell('', ''); forcePw(); return; }
   if (!S.names) { try { S.names = await api('GET', '/api/people'); } catch (e) { S.names = {}; } }
   const [path, qs] = (location.hash.slice(2) || 'inicio').split('?');
@@ -1093,6 +1152,13 @@ document.addEventListener('click', (e) => {
   const o = window.__order;
   guard(async () => {
     if (a === 'logout') return logout();
+    if (a === 'pgmin') return pgMin(true);
+    if (a === 'pgmax') return pgMin(false);
+    if (a === 'pgcancel') {
+      if (!confirm('¿Cancelar esta tarea? Se pierde lo que lleva avanzado (el resultado anterior se conserva).')) return;
+      await api('POST', '/api/progreso/cancelar', { id });
+      toast('Cancelando… termina lo que está leyendo en este momento.'); pgKick(); return;
+    }
     if (a === 'n8ntest') { const r = await api('POST', '/api/events/test'); return toast(r.ok ? 'n8n recibió el aviso de prueba' : 'n8n no recibió el aviso: ' + (r.error || 'sin respuesta'), !r.ok); }
     if (a === 'chpw') return modal(`${h2i('lock', 'Cambiar mi clave')}<form data-form="chpw"><div class="f"><label for="pw0">Clave actual</label><input id="pw0" name="current" type="password" autocomplete="current-password" required></div><div class="f"><label for="pw1">Clave nueva (8 o más caracteres)</label><input id="pw1" name="new" type="password" minlength="8" autocomplete="new-password" required></div><div class="f"><label for="pw2">Repetir la clave nueva</label><input id="pw2" name="again" type="password" minlength="8" autocomplete="new-password" required></div><div class="acts"><button class="btn primary" type="submit">${ic('check')} Guardar</button><button class="btn" type="button" data-act="mclose">Cancelar</button></div></form>`);
     if (a === 'menu') return document.body.classList.toggle('nav-open');
@@ -1133,7 +1199,7 @@ document.addEventListener('click', (e) => {
     if (a === 'agno') return modal(`${h2i('alert', 'Rechazar la propuesta')}<div class="f"><label for="agn">Motivo (opcional)</label><input id="agn"></div><div class="acts"><button class="btn bad" data-act="doagno" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'doagno') { await api('POST', `/api/propuestas-agentes/${id}/rechazar`, { nota: $('#agn').value }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'lxdatosref') { const r = await api('POST', '/api/zstats/refrescar', {}); toast(r['arrancó'] ? 'Actualizando los datos de las carpetas: tarda unos minutos.' : 'Ya se estaban actualizando.'); return lxDatos(); }
-    if (a === 'lcrefresh') { const r = await api('POST', '/api/zstats/refrescar', {}); toast(r['arrancó'] ? 'Recorrido en marcha: tarda unos minutos. Volvé a abrir esta pantalla más tarde.' : 'Ya hay un recorrido en marcha.'); return render(); }
+    if (a === 'lcrefresh') { const r = await api('POST', '/api/zstats/refrescar', {}); toast(r['arrancó'] ? 'Recorrido en marcha: tarda varios minutos. El avance se ve abajo a la derecha y la pantalla se actualiza sola al terminar.' : 'Ya hay un recorrido en marcha: mirá el avance abajo a la derecha.'); return render(); }
     if (a === 'lcdl') { const html = t.innerHTML; t.disabled = true; t.innerHTML = '<span class="spin"></span> Armando el Excel…'; try { const r = await api('GET', '/api/zstats/exportar?color=' + encodeURIComponent(t.dataset.color)); dlB64(r); const f = r.resumen.filas; toast('Excel descargado' + (f.naranja !== undefined ? ` · ${f.naranja} naranjas` : '') + (f.amarillo !== undefined ? ` · ${f.amarillo} amarillos` : '')); } finally { t.disabled = false; t.innerHTML = html; } return; }
     if (a === 'pzeval') { toast('Leyendo Magnus y las listas de materiales… puede tardar un momento'); const r = await api('POST', '/api/pase-azul/evaluar', {}); toast(`Listo: ${r.nuevas.length} nueva(s), ${r.actualizadas.length} actualizada(s), ${r.sin_cambios} sin cambios`); return render(); }
     if (a === 'pzauth') return modal(`${h2i('check-circle', 'Autorizar el pase a azul')}<p>Vas a dejar <b>autorizado</b> que este pedido pase de verde a azul (producción). Antes de guardarlo se vuelve a leer Magnus y las listas: si algo cambió, no se autoriza. <b>El portal no modifica Magnus</b>: el cambio de color lo hace una persona en Magnus.</p><div class="f"><label for="pzn">Nota (opcional)</label><input id="pzn"></div><div class="acts"><button class="btn ok" data-act="dopzauth" data-id="${id}">${ic('check')} Autorizar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
@@ -1238,7 +1304,7 @@ document.addEventListener('submit', (e) => {
         if (pv.conv && !d.qon) $('#convhint').textContent = '';
         $('#previewbox').innerHTML = `<div class="panel">${h2i('eye', 'Qué se va a cambiar')}<div class="notice ok"><b>Esto es lo que va a pasar</b><ul><li>Se cambia <b>${esc(ps.from)}</b> por <b>${esc(ps.to)}</b> en <b>${pl(s.total_cells, 'celda')}</b> de ${pl(s.total_files, 'archivo')} en ${pl(Object.keys(s.folders).length, 'carpeta')}. Al aprobar, quien decide puede elegir en cuáles carpetas se aplica.</li><li>${ps.rev_mode === 'ver' ? 'Cada archivo pasa a una <b>versión nueva</b> (V+1, R0). La anterior sigue vigente.' : 'Cada archivo pasa a la <b>revisión siguiente</b> (R+1) y la anterior va a OBSOLETO.'} Se agrega la hoja <b>Control de cambios</b>.</li>${ps.qty.on ? `<li><b>Cambian las cantidades</b>: por cada 1 de ${esc(ps.from)} van ${ps.qty.factor} de ${esc(ps.to)}.</li>` : '<li>Las cantidades no cambian.</li>'}${ps.alts.length ? `<li>Se cargan ${pl(ps.alts.length, 'código posible')} para ${esc(ps.to)}.</li>` : ''}<li>Nada se modifica hasta que lo apruebe otra persona.</li></ul></div>${pv.conv && !ps.qty.on ? `<div class="notice info">Ya hay una conversión guardada para este cambio: por cada 1 van ${pv.conv.factor}. Si corresponde, marcá "Este cambio también modifica las cantidades" e ingresala.</div>` : ''}${pv.warnings.map((w) => `<div class="notice">${esc(w)}</div>`).join('')}
         <details><summary>Ver el detalle de carpetas y archivos</summary><div class="pick" style="max-height:260px">${Object.entries(s.folders).map(([fo, fs]) => `<div class="pickrow"><div><span class="mono small">${esc(fo)}</span><div class="muted small">${fs.map((x) => `${esc(base(x.file))} (${pl(x.cells.length, 'celda')})`).join(', ')}</div></div></div>`).join('')}</div></details>
-        ${s.skipped.length ? `<details><summary>${pl(s.skipped.length, 'archivo')} se van a omitir</summary><ul>${s.skipped.map((x) => `<li>${esc(x.file)} — <span class="muted">${esc(x.why)}</span></li>`).join('')}</ul></details>` : ''}
+        ${omitidosHtml(s.skipped, pl(s.skipped.length, 'archivo') + ' se van a omitir')}
         <div class="acts"><button class="btn primary" data-act="send">${ic('send')} Enviar a aprobación</button></div></div>`;
         $('#previewbox').scrollIntoView({ behavior: 'smooth' });
         return;
@@ -2038,6 +2104,55 @@ document.addEventListener('submit', (e) => {
 });
 
 lxArrancar();
+/* ====================== tareas en curso: barra de progreso ====================== */
+const PG = { prev: {}, timer: null, min: (() => { try { return localStorage.getItem('sv_pg_min') === '1'; } catch (e) { return false; } })(), ult: [] };
+const pgDur = (s) => s == null ? '' : s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+function pgHtml(t) {
+  const ind = t.estado === 'en_curso' && t.porcentaje == null, cls = t.estado === 'listo' ? ' ok' : t.estado === 'error' ? ' bad' : t.estado === 'cancelado' ? ' mute' : '';
+  const pct = t.porcentaje == null ? '' : `${String(t.porcentaje).replace('.', ',')} %`;
+  const fin = { listo: '✓ Listo', error: '✗ Falló', cancelado: '■ Cancelado' }[t.estado];
+  const meta = t.estado === 'en_curso'
+    ? `<span>${t.cancelando ? 'Cancelando… (termina lo que está leyendo)' : t.total ? `${t.hecho} de ${t.total}` : 'trabajando…'}</span><span>transcurrido ${pgDur(t.transcurrido)}</span>${t.restante != null && !t.cancelando ? `<span>quedan ≈ ${pgDur(t.restante)}</span>` : ''}`
+    : `<span>${fin}${t.mensaje ? ': ' + esc(t.mensaje) : ''}</span><span>${pgDur(t.transcurrido)}</span>`;
+  const x = t.cancelable && can(t.permiso || 'view') ? `<button class="stop" data-act="pgcancel" data-id="${esc(t.id)}" title="Cancelar esta tarea" aria-label="Cancelar: ${esc(t.titulo)}"${t.cancelando ? ' disabled' : ''}>✕</button>` : '';
+  return `<div class="pg${cls}"><div class="pgt"><span>${esc(t.titulo)}</span><span class="pgp">${pct}</span><span class="pgx"><button data-act="pgmin" title="Minimizar" aria-label="Minimizar">–</button>${x}</span></div>${t.estado === 'en_curso' && t.etapa ? `<div class="pge">${esc(t.etapa)}</div>` : '<div style="height:8px"></div>'}<div class="pgb${ind ? ' ind' : ''}"><i style="width:${ind ? 34 : (t.porcentaje ?? 100)}%"></i></div><div class="pgm">${meta}</div></div>`;
+}
+function pgDibujar() {
+  const box = $('#progreso'), tab = $('#pgtab'), ts = PG.ult.concat(pgCliTareas());
+  if (!box || !tab) return;
+  const activas = ts.filter((t) => t.estado === 'en_curso');
+  const malas = ts.some((t) => t.estado === 'error');
+  if (malas && PG.min) { PG.min = false; try { localStorage.setItem('sv_pg_min', '0'); } catch (e) { /* sin almacenamiento */ } }     // un error siempre se muestra completo
+  box.innerHTML = PG.min ? '' : ts.map(pgHtml).join('');
+  if (PG.min && ts.length) {
+    const con = activas.filter((t) => t.porcentaje != null), prom = con.length ? Math.round(con.reduce((a, t) => a + t.porcentaje, 0) / con.length) : null;
+    tab.className = 'on' + (activas.length ? '' : ' ok');
+    tab.innerHTML = activas.length ? `<span class="dot"></span><span>${activas.length} ${activas.length === 1 ? 'tarea' : 'tareas'}${prom != null ? ' · ' + prom + ' %' : ''}</span><span class="pgmini"><i style="width:${prom ?? 40}%"></i></span>` : '<span class="dot"></span><span>Listo</span>';
+  } else { tab.className = ''; tab.innerHTML = ''; }
+}
+function pgMin(v) { PG.min = v; try { localStorage.setItem('sv_pg_min', v ? '1' : '0'); } catch (e) { /* sin almacenamiento */ } pgDibujar(); }
+async function pgPoll() {
+  let espera = 8000;
+  try {
+    if (S.token && S.user && !document.hidden) {
+      const resp = await fetch('/api/progreso', { headers: { Authorization: 'Bearer ' + S.token } });
+      if (resp.ok) {
+        const r = await resp.json();
+        PG.ult = r.tareas; pgDibujar();
+        const ruta = (location.hash.slice(2) || 'inicio').split('?')[0].split('/')[0];
+        for (const t of r.tareas) {                             // al terminar una tarea, la pantalla que muestra su resultado se recarga sola
+          if (PG.prev[t.id] === 'en_curso' && ['listo', 'cancelado'].includes(t.estado) && t.vista && t.vista === ruta && !document.querySelector('.overlay')) render();
+          PG.prev[t.id] = t.estado;
+        }
+        if (r.en_curso) espera = 2500;
+      }
+    }
+  } catch (e) { /* sin red o portal reiniciándose: se reintenta */ }
+  clearTimeout(PG.timer); PG.timer = setTimeout(pgPoll, espera);
+}
+function pgKick() { clearTimeout(PG.timer); PG.timer = setTimeout(pgPoll, 150); }       // consulta enseguida (al entrar o cambiar de pantalla)
+pgPoll();
+
 render();
 </script>
 </body>

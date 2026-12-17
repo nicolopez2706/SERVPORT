@@ -62,7 +62,7 @@ def test_el_recorrido_guarda_las_filas_y_el_excel_las_separa_por_color(zs):
     assert d["version"] == 2
     r = EX.exportar(u["ing@x"])
     wb = _libro(r)
-    assert wb.sheetnames == ["Naranjas - Ingeniería", "Amarillos - Abastecimiento", "Productos", "Info"]
+    assert wb.sheetnames == ["Naranjas - Ingeniería", "Amarillos - Abastecimiento", "Productos", "Omitidos", "Info"]
     nara = _filas(wb["Naranjas - Ingeniería"])
     amar = _filas(wb["Amarillos - Abastecimiento"])
     # TMS0K3009AA tiene la fila 3 en naranja (la 4 en amarillo); BBXYZ100_55_AA, la fila 3 en amarillo
@@ -80,11 +80,11 @@ def test_un_solo_color_para_cada_area(zs):
     u, _ = zs
     r = EX.exportar(u["ing@x"], "naranja")
     wb = _libro(r)
-    assert wb.sheetnames == ["Naranjas - Ingeniería", "Productos", "Info"] and r["name"].startswith("listas_naranjas_ingenieria_")
+    assert wb.sheetnames == ["Naranjas - Ingeniería", "Productos", "Omitidos", "Info"] and r["name"].startswith("listas_naranjas_ingenieria_")
     assert [f[1] for f in _filas(wb["Productos"])] == ["TMS0K3009AA"]
     r = EX.exportar(u["ab@x"], "amarillo")
     wb = _libro(r)
-    assert wb.sheetnames == ["Amarillos - Abastecimiento", "Productos", "Info"] and r["resumen"]["filas"] == {"amarillo": 2}
+    assert wb.sheetnames == ["Amarillos - Abastecimiento", "Productos", "Omitidos", "Info"] and r["resumen"]["filas"] == {"amarillo": 2}
     assert r["name"].startswith("listas_amarillos_abastecimiento_")
 
 
@@ -138,3 +138,57 @@ def test_apagada_por_defecto_no_se_ofrece_ni_se_puede_usar(zs, monkeypatch):
     monkeypatch.setenv("EXPORTAR_LISTAS", "1")
     st, me = dispatch("GET", "/api/me", {}, {}, make_token("ing@x"))
     assert "zstats_exportar" in me["perms"]
+
+
+def test_el_excel_trae_las_rutas_completas_de_la_carpeta_y_del_archivo(zs):
+    """Para pegar la ruta en el Explorador y abrir rápido: carpeta del producto y archivo, completas y que existan."""
+    from pathlib import Path
+    u, docs = zs
+    wb = _libro(EX.exportar(u["ing@x"], "todos"))
+    for hoja in ("Naranjas - Ingeniería", "Amarillos - Abastecimiento", "Productos"):
+        ws = wb[hoja]
+        enc = [c.value for c in ws[1]]
+        ic, ia = enc.index("Carpeta del producto (ruta completa)"), enc.index("Archivo (ruta completa)")
+        filas = _filas(ws)
+        assert filas
+        for f in filas:
+            assert f[ic] and Path(f[ic]).is_dir() and Path(f[ic]).is_absolute()
+            assert f[ia] and Path(f[ia]).is_file() and Path(f[ia]).name == f[enc.index("Archivo")]
+            assert Path(f[ia]).parent == Path(f[ic]) or str(docs) in f[ia]
+    info = dict(_filas(wb["Info"]))
+    assert "Explorador" in info["Cómo abrir rápido"]
+
+
+def test_un_recorrido_viejo_sin_rutas_avisa_en_vez_de_dejar_celdas_vacias(zs):
+    u, _ = zs
+    for r in Z._est["datos"]["productos"]:
+        r.pop("carp", None); r.pop("ruta", None)
+    info = dict(_filas(_libro(EX.exportar(u["ing@x"], "todos"))["Info"]))
+    assert "sin ruta completa" in info["Avisos"]
+
+
+def test_el_excel_y_la_pantalla_listan_lo_omitido_con_motivo_y_ruta(zs):
+    """Todo lo que no se leyó o se salteó figura con su ruta completa (hoja «Omitidos» y GET /api/zstats/omitidos) para revisarlo a mano."""
+    from pathlib import Path
+    u, docs = zs
+    wb = _libro(EX.exportar(u["ing@x"], "todos"))
+    filas = _filas(wb["Omitidos"])
+    assert [c.value for c in wb["Omitidos"][1]] == ["Qué se omitió", "Familia", "Producto", "Motivo", "Ruta completa (para revisar a mano)"]
+    sin = [f for f in filas if f[0] == "Lista solo en Google Sheets"]
+    assert len(sin) == 1 and sin[0][3] and Path(sin[0][4]).is_dir()                   # 1 carpeta con la lista solo en Google en el escenario de prueba
+    info = dict(_filas(wb["Info"]))
+    assert str(len(filas)) in info["Omitidos (hoja «Omitidos»)"]
+    api = Z.omitidos(u["ing@x"])
+    assert api["total"] == len(filas) and api["por_categoria"]["Lista solo en Google Sheets"] == 1
+    assert all(x["ruta"] for x in api["items"])
+
+
+def test_las_carpetas_obsoletas_salteadas_se_anotan_con_su_ruta(zs):
+    from pathlib import Path
+    from app import ldm
+    u, docs = zs
+    prod = next(p for p in docs.rglob("*") if p.is_dir() and p.name == "TMS0K3009AA")
+    (prod / "OBSOLETO").mkdir(exist_ok=True)
+    (prod / "TMS0K3009AA - codificacion OBSOLETA").mkdir(exist_ok=True)
+    fila = ldm.escanear_producto("TR", prod.name, prod)
+    assert sorted(Path(x).name for x in fila["obsoletas"]) == ["OBSOLETO", "TMS0K3009AA - codificacion OBSOLETA"]

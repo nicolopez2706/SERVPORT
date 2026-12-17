@@ -5,3 +5,4 @@ Pillow>=10
 PyJWT>=2.8
 cryptography>=42
 pytest>=8
+xlrd>=2.0
