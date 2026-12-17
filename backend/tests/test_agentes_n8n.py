@@ -587,3 +587,10 @@ def test_el_flujo_apaga_el_streaming_y_repara_los_pedacitos():
         f.write_text("const $input={first:()=>({json:{output:%s}})};\nconst f=()=>{%s};\nconsole.log(JSON.stringify(f()[0].json));" % (json.dumps(MUESTRA_PEDACITOS), codigo), encoding="utf-8")
         r = json.loads(subprocess.run(["node", str(f)], capture_output=True, encoding="utf-8", errors="replace", check=True).stdout)
     assert r["respuesta"].startswith("Acá va el panorama de **RC**") and "`RIT4H2MA 110 50 CD L`" in r["respuesta"]
+
+
+def test_los_procedimientos_de_instructivos_no_agregan_pasos_ni_responsables_inventados():
+    g = (RAIZ / "n8n_agentes" / "prompts" / "guia.md").read_text(encoding="utf-8")
+    l = (RAIZ / "n8n_agentes" / "prompts" / "lexa.md").read_text(encoding="utf-8")
+    assert "en el orden del documento" in g and "solo si está escrito" in g and "quién hace cada paso" in g
+    assert "Procedimientos de instructivos" in l and "no agregues" in l
