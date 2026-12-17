@@ -176,6 +176,7 @@ def test_los_hallazgos_traen_la_ruta_y_con_tipo_se_listan_por_carpeta(zs):
     r0 = Z._est["datos"]["productos"][0]                                         # un recorrido viejo: sin ruta y con 3 avisos de versión
     viejo = dict(r0, av=["una", "dos", "tres"])
     viejo.pop("ruta", None)
+    viejo.pop("carp", None)
     Z._est["datos"]["productos"] = [viejo]
     r = Z.inconsistencias(u["ing@x"], "version", rutas={(viejo["fam"], viejo["prod"]): "Z:\\X\\Y\\carpeta"})
     assert r["total_filtrado"] == 1 and r["cantidad_por_tipo"]["version"] == 3           # 1 carpeta, 3 avisos
