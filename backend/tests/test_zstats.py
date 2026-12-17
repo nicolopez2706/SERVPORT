@@ -182,3 +182,15 @@ def test_los_hallazgos_traen_la_ruta_y_con_tipo_se_listan_por_carpeta(zs):
     e = r["hallazgos"][0]
     assert e["ruta"] == "Z:\\X\\Y\\carpeta" and e["cantidad"] == 3 and "una" in e["detalle"] and "tres" in e["detalle"]
     assert Z.inconsistencias(u["ing@x"], "version")["hallazgos"][0]["ruta"] == ""        # sin dato, queda vacía: nunca se inventa
+
+
+def test_se_pueden_listar_las_carpetas_con_filas_naranja_o_amarillas(zs):
+    """«¿Qué carpetas tienen filas naranja?»: el resumen cuenta, y este tipo las lista con sus filas y su ruta (sin mezclarse con las inconsistencias)."""
+    u, docs = zs
+    Z.escanear_ahora()
+    n = Z.inconsistencias(u["ing@x"], "fila_naranja")
+    assert n["total_filtrado"] == 1 and n["hallazgos"][0]["producto"].startswith("TMS0K3009AA")
+    assert "fila(s) naranja" in n["hallazgos"][0]["detalle"] and n["hallazgos"][0]["ruta"].endswith(n["hallazgos"][0]["producto"])
+    a = Z.inconsistencias(u["ing@x"], "fila_amarilla")
+    assert a["total_filtrado"] == 2                                                     # BB y TR, como cuenta el resumen
+    assert "fila_naranja" not in Z.inconsistencias(u["ing@x"])["cantidad_por_tipo"]    # no ensucian el listado general

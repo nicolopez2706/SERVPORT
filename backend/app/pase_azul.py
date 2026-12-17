@@ -284,7 +284,7 @@ def estado_de_pedido(valor):
         raise ValueError("Indicá el número de pedido de Magnus.")
     con = connect()
     try:
-        filas = con.execute("SELECT * FROM pase_azul WHERE numero=? OR interno=? ORDER BY id DESC LIMIT 5", (v, int(v) if v.isdigit() else -1)).fetchall()
+        filas = con.execute("SELECT * FROM pase_azul WHERE numero=? OR interno=? ORDER BY id DESC LIMIT 5", (v, int(v) if v.isdigit() and len(v) <= 15 else -1)).fetchall()
         props = []
         for r in filas:
             if r["estado"] == "reemplazado":
@@ -294,7 +294,7 @@ def estado_de_pedido(valor):
                           "motivo": prop.get("motivo", ""), "entrega": prop.get("entrega"), "equipos": len(prop.get("equipos", [])),
                           "filas_naranja": sum(e.get("naranja", 0) for e in prop.get("equipos", [])), "filas_amarillo": sum(e.get("amarillo", 0) for e in prop.get("equipos", [])),
                           "decidido_por": r["decidido_por"] or "", "decidido": r["decidido"] or "", "nota": r["nota"] or "", "creado": r["creado"]})
-        internos = {p["interno"] for p in props} | ({int(v)} if v.isdigit() else set())
+        internos = {p["interno"] for p in props} | ({int(v)} if v.isdigit() and len(v) <= 15 else set())
         envios = []
         for i in sorted(internos):
             e = con.execute("SELECT interno, estado, registrado, lote FROM produccion_envios WHERE interno=?", (i,)).fetchone()

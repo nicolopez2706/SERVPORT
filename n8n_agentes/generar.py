@@ -137,7 +137,7 @@ def t_leer(a, pos):
 
 
 def t_armar(a, pos):
-    cuerpo = "={{ JSON.stringify({ familia: " + fromai("familia", "Id de la familia (ej. RC)")[3:-3] + ", valores: JSON.parse(" + fromai("valores_json", "Objeto JSON con el valor de cada parte, usando las claves de codigo_familias (ej. {\"modelo\":\"RIT\",\"tension\":\"4\"})")[3:-3] + ") }) }}"
+    cuerpo = "={{ JSON.stringify({ familia: " + fromai("familia", "Id de la familia (ej. RC)")[3:-3] + ", valores: " + fromai("valores_json", "Objeto JSON con el valor de cada parte, usando las claves de codigo_familias (ej. {\"modelo\":\"RIT\",\"tension\":\"4\"})")[3:-3] + " }) }}"
     return herramienta(a, "codigo_armar", "Arma el código de una familia con los valores de cada parte y lo valida; dice si ya existe en Magnus o si hay carpeta. El código lo compone el portal.",
                        "POST", "/api/agente/codigo/armar", cuerpo=cuerpo, pos=pos)
 
@@ -174,7 +174,7 @@ def t_z_resumen(a, pos):
 
 def t_z_incons(a, pos):
     return herramienta(a, "z_inconsistencias", "Inconsistencias de las carpetas de Doc_Productos: sin lista, acceso roto, ilegible, solo Google Sheets, código inválido o sin regla, duplicados, versiones. Se puede filtrar por tipo y por familia. Cada hallazgo trae la `ruta` completa de la carpeta.",
-                       "GET", "/api/agente/z/inconsistencias", [("tipo", "sin_lista, acceso_roto, ilegible, solo_google, codigo_invalido, codigo_sin_regla, duplicado, version, varias_listas, o vacío para todos"),
+                       "GET", "/api/agente/z/inconsistencias", [("tipo", "sin_lista, acceso_roto, ilegible, solo_google, codigo_invalido, codigo_sin_regla, duplicado, version, varias_listas, fila_naranja (carpetas con filas naranja y cuáles), fila_amarilla (ídem amarillas), o vacío para todos"),
                                                                 ("familia", "Texto de la familia (ej. RC) o vacío para todas"), ("limite", "Máximo a devolver (número, hasta 200). Con tipo se devuelve una entrada por carpeta con su ruta; para listar todas, 200")], pos=pos)
 
 
@@ -524,12 +524,12 @@ if (!obj || typeof obj.respuesta !== 'string' || !obj.respuesta.trim()) {
   // Si Lexa contestó en prosa (sin JSON), esa prosa es la respuesta: no se la tapa con un error. Un JSON roto o vacío sí es una falla.
   const prosa = quitarBloque(crudo);
   if (prosa && !/^[\[{]/.test(prosa) && !/^ESCALAR\b/i.test(prosa)) {
-    const r = limpiar(prosa).slice(0, 4000);
+    const r = limpiar(prosa).slice(0, 12000);
     return [{ json: { ok: true, respuesta: afirmaAccion(r) ? r + AVISO_ACCION : r, animo: 'neutral', ...vacio, formato_invalido: true } }];
   }
   return [{ json: { ok: true, respuesta: CIERRE_RESCATE, animo: 'no_se', ...vacio, derivacion: { area: '', motivo: 'El asistente no pudo armar una respuesta clara.', mensaje: '' }, formato_invalido: true } }];
 }
-let respuesta = limpiar(obj.respuesta).trim().slice(0, 4000);
+let respuesta = limpiar(obj.respuesta).trim().slice(0, 12000);
 if (afirmaAccion(respuesta)) respuesta += AVISO_ACCION;
 return [{ json: { ok: true, respuesta, animo: animoDe(obj.animo),
   acciones: lista(obj.acciones, 10).filter((a) => a && typeof a === 'object').map((a) => ({ tipo: TIPOS.includes(String(a.tipo ?? '')) ? String(a.tipo) : 'enlace', id: a.id ?? null, descripcion: limpiar(a.descripcion).slice(0, 300), enlace: String(a.enlace ?? '').startsWith('#/') ? a.enlace : '' })),

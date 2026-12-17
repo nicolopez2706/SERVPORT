@@ -30,7 +30,10 @@ TIPOS = {
     "duplicado": "Mismo código en más de una carpeta",
     "version": "Problema de versiones o revisiones (versión vieja fuera de OBSOLETO, misma versión repetida, copia local más vieja…)",
     "varias_listas": "Más de una lista vigente en la carpeta",
+    "fila_naranja": "Carpetas con filas en NARANJA (ítems sin definir: trabajo de Ingeniería), con las filas (solo se lista si se pide este tipo)",
+    "fila_amarilla": "Carpetas con filas en AMARILLO (insumos que Abastecimiento debe codificar), con las filas (solo se lista si se pide este tipo)",
 }
+TIPOS_DE_FILAS = {"fila_naranja": ("n", "naranja"), "fila_amarilla": ("a", "amarilla")}
 _LOCK = threading.Lock()
 _est = {"datos": None, "cargado": False, "en_curso": False, "progreso": (0, 0), "intento": 0.0, "error": ""}
 
@@ -269,6 +272,17 @@ def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
             hall.append({"familia": lst[0]["fam"], "producto": lst[0]["prod"], "ruta": lst[0].get("ruta") or (rutas or {}).get((lst[0]["fam"], lst[0]["prod"]), ""), "tipo": "duplicado",
                          "detalle": "mismo código en: " + "; ".join(f"{x['fam']}/{x['prod']}" for x in lst[:4])})
     conteo = Counter(h["tipo"] for h in hall)
+    if tipo in TIPOS_DE_FILAS:                               # las filas de color no se mezclan con las inconsistencias: solo si se piden
+        letra, nombre = TIPOS_DE_FILAS[tipo]
+        hall = []
+        for r in filas:
+            mias = [x for x in r.get("lin", []) if x[1] == letra]
+            cant = r.get(letra, 0) or len(mias)
+            if cant:
+                det = [f"fila {x[0]}: {str(x[2] or 'sin código')[:30]} — {str(x[3])[:70]}" for x in mias[:6]]
+                hall.append({"familia": r["fam"], "producto": r["prod"], "ruta": r.get("ruta") or (rutas or {}).get((r["fam"], r["prod"]), ""), "tipo": tipo,
+                             "detalle": f"{cant} fila(s) {nombre}(s) de {r['filas']}" + (" (se muestran hasta 6)" if cant > 6 else "") + (": " + "; ".join(det) if det else "")})
+        conteo[tipo] = len(hall)
     if tipo:
         if tipo not in TIPOS:
             return meta | {"error": f"Tipo desconocido «{tipo}». Tipos válidos: {', '.join(TIPOS)}."}
@@ -277,7 +291,8 @@ def inconsistencias(u, tipo="", familia="", limite=None, rutas=None):
         for h in hall:
             e = por_carpeta.setdefault((h["familia"], h["producto"]), dict(h, detalle=[]))
             e["detalle"].append(h["detalle"])
-        hall = [dict(e, cantidad=len(e["detalle"]), detalle=" | ".join(d[:160] for d in e["detalle"][:4])) for e in por_carpeta.values()]
+        corte = 900 if tipo in TIPOS_DE_FILAS else 160
+        hall = [dict(e, cantidad=len(e["detalle"]), detalle=" | ".join(d[:corte] for d in e["detalle"][:4])) for e in por_carpeta.values()]
     limite = max(1, min(int(limite or (200 if tipo else 40)), 200))
     return meta | {"carpetas_revisadas": len(filas), "cantidad_por_tipo": dict(conteo), "descripcion_de_tipos": TIPOS,
                    "total_filtrado": len(hall), "hallazgos": hall[:limite], "recortado": len(hall) > limite,

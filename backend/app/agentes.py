@@ -207,10 +207,19 @@ def _articulos():
         raise ValueError(str(e))
 
 
+def _corto(x, n=60):
+    """Para mostrar en un mensaje un valor que vino de afuera (puede ser larguísimo): recortado y en una línea."""
+    s = " ".join(str(x if x is not None else "").split())
+    return s if len(s) <= n else s[:n] + "…"
+
+
 def _producto_unico(codigo):
-    coinc, aviso = ldm.carpeta_de_codigo(_indice(), codigo)
+    codigo = " ".join(str(codigo or "").split())
+    if not codigo:
+        raise ValueError("Falta el código del producto.")
+    coinc, aviso = ldm.carpeta_de_codigo(_indice(), codigo[:80])
     if not coinc:
-        raise LookupError(f"No se encontró la carpeta del producto «{codigo}».")
+        raise LookupError(f"No se encontró la carpeta del producto «{_corto(codigo)}».")
     if len(coinc) > 1:
         raise ValueError("Hay más de una carpeta posible: " + "; ".join(c[1] for c in coinc[:5]))
     return coinc[0], aviso
@@ -243,6 +252,34 @@ def lista(u, codigo):
             "encabezado": r["encabezado"], "filas": r["filas"], "recortado": r["recortado"]}
 
 
+def _palabras_de(art):
+    """({código: palabras}, {palabra: [códigos]}) del catálogo de Magnus, armado una sola vez por exportación (no por cada fila de una lista)."""
+    c = _cache.get("pal")
+    if c and c[0] is art:
+        return c[1], c[2]
+    tok, post = {}, {}
+    for cod, d in art.items():
+        s = frozenset(_tokens(d))
+        tok[cod] = s
+        for w in s:
+            post.setdefault(w, []).append(cod)
+    _cache["pal"] = (art, tok, post)
+    return tok, post
+
+
+def _por_palabras(texto, art, minimo=0.0):
+    """[(coincidencia 0-1, código)] de los artículos que comparten palabras con el texto, de mayor a menor (sobre las palabras del texto)."""
+    tt = _tokens(texto)
+    if not tt:
+        return []
+    _, post = _palabras_de(art)
+    cuenta = {}
+    for w in tt:
+        for cod in post.get(w, ()):
+            cuenta[cod] = cuenta.get(cod, 0) + 1
+    return sorted(((n / len(tt), c) for c, n in cuenta.items() if n / len(tt) >= minimo), reverse=True)
+
+
 def _parecidos(codigo, desc, art, n=3):
     out = {}
     try:                                                 # regla de Ingeniería: entre revisiones se elige siempre la última
@@ -257,13 +294,13 @@ def _parecidos(codigo, desc, art, n=3):
         out.setdefault(c, {"codigo": c, "descripcion": art[c], "motivo": "código parecido"})
     td = _tokens(desc)
     if td:
+        tok, _ = _palabras_de(art)
         punt = []
-        for c, d in art.items():
-            tt = _tokens(d)
-            if tt:
-                j = len(td & tt) / len(td | tt)
-                if j >= 0.4:
-                    punt.append((j, c))
+        for _, c in _por_palabras(desc, art)[:400]:                        # candidatos: los que comparten palabras (similitud de Jaccard, como antes)
+            tt = tok[c]
+            j = len(td & tt) / len(td | tt)
+            if j >= 0.4:
+                punt.append((j, c))
         for j, c in sorted(punt, reverse=True)[:n]:
             out.setdefault(c, {"codigo": c, "descripcion": art[c], "motivo": f"descripción parecida ({round(j * 100)}%)"})
     return list(out.values())[: n * 2]
@@ -278,12 +315,15 @@ def comparar_lista(u, codigo):
         return l
     art = _articulos()
     sin_codigo, no_existe, distinta, ok, mas_nueva = [], [], [], 0, []
+    sugeridas = 0                                                    # buscar parecidos en 60 mil artículos cuesta: solo para las primeras filas
     for r in l["filas"]:
         c = re.sub(r"\s+", "", r["codigo"]).upper()
         if not c or c in ("-", "N/A", "S/C"):
             sin_codigo.append({"fila": r["fila"], "detalle": r["detalle"], "color": r["color"]})
         elif c not in art:
-            no_existe.append({"fila": r["fila"], "codigo": c, "detalle": r["detalle"], "color": r["color"], "sugerencias": _parecidos(c, r["detalle"], art)})
+            sugeridas += 1
+            no_existe.append({"fila": r["fila"], "codigo": c, "detalle": r["detalle"], "color": r["color"],
+                              "sugerencias": _parecidos(c, r["detalle"], art) if sugeridas <= MAX_SUGERENCIAS else []})
         elif r["detalle"] and magnus.descripcion_distinta(r["detalle"], art[c]):
             distinta.append({"fila": r["fila"], "codigo": c, "detalle_lista": r["detalle"], "descripcion_magnus": art[c]})
         else:
@@ -295,7 +335,9 @@ def comparar_lista(u, codigo):
                                   "descripcion_magnus": art[rv["codigo_ultimo"]], "detalle_lista": r["detalle"]})
     return {"carpeta": l["carpeta"], "archivo": l["archivo"], "filas_leidas": len(l["filas"]), "ok": ok, "sin_codigo": sin_codigo,
             "no_existe_en_magnus": no_existe, "descripcion_distinta": distinta, "revision_mas_nueva_en_magnus": mas_nueva,
-            "recortado": l.get("recortado", False)}
+            "recortado": l.get("recortado", False),
+            **({"nota": f"Solo las primeras {MAX_SUGERENCIAS} filas sin código en Magnus traen sugerencias; para el resto, buscar con buscar_magnus (por código o por texto)."}
+               if sugeridas > MAX_SUGERENCIAS else {})}
 
 
 def lista_interna(codigo):
@@ -316,7 +358,7 @@ def magnus_buscar(u, texto="", codigo=""):
     tt = _tokens(texto)
     if not tt:
         raise ValueError("Indicá un texto o un código para buscar.")
-    punt = sorted(((len(tt & _tokens(d)) / len(tt), c) for c, d in art.items() if tt & _tokens(d)), reverse=True)[:15]
+    punt = _por_palabras(texto, art)[:15]
     return {"resultados": [{"codigo": c, "descripcion": art[c], "coincidencia": round(p * 100)} for p, c in punt]}
 
 
@@ -347,8 +389,23 @@ def codigo_leer(u, codigo):
 def codigo_armar(u, familia, valores):
     """Arma el código con las reglas fijas del instructivo. El modelo aporta SOLO los valores de cada parte; el código lo compone el portal."""
     _agente(u, "codigos_leer", "codigo_armar")
+    if isinstance(valores, str):                                      # el modelo a veces manda el objeto como texto (JSON o casi JSON)
+        crudo = valores.strip()
+        try:
+            valores = json.loads(crudo) if crudo else {}
+        except ValueError:
+            try:
+                valores = json.loads(crudo.replace("'", '"'))
+            except ValueError:
+                return {"ok": False, "error": "«valores» tiene que ser un objeto con una clave por parte del código (ej. {\"modelo\": \"RIT\"})."}
+    if valores is None:
+        valores = {}
+    if not isinstance(valores, dict) or not isinstance(familia, (str, int)):
+        return {"ok": False, "error": "Indicá la familia (texto) y los valores como un objeto con una clave por parte del código."}
+    valores = {str(k)[:40]: (v if isinstance(v, (str, int, float)) else None) for k, v in list(valores.items())[:30]}
+    valores = {k: (v[:40] if isinstance(v, str) else v) for k, v in valores.items()}
     try:
-        chk = codificacion.generar(familia, valores or {})            # devuelve la lectura del código armado (con sus errores si no cumple)
+        chk = codificacion.generar(str(familia)[:20], valores)            # devuelve la lectura del código armado (con sus errores si no cumple)
     except ValueError as e:
         return {"ok": False, "error": str(e)}
     codigo = chk["codigo"]
@@ -363,6 +420,8 @@ def codigo_armar(u, familia, valores):
     return out
 
 
+MAX_SUGERENCIAS = 25
+RESPUESTA_MAX = 12000                 # una lista de rutas completa no entra en 4000 caracteres
 ESCANEO_PRESUPUESTO_SEG = 40          # la herramienta de n8n corta a los 60 s: se contesta antes, con lo que haya
 ESCANEO_VIGENCIA_SEG = 600            # un escaneo terminado se reutiliza 10 minutos (no se vuelve a recorrer la red por cada pregunta)
 _ESCANEOS = {}                        # (raíz, familia) -> estado del escaneo que corre (o corrió) en segundo plano
@@ -770,7 +829,12 @@ def consultar(u, body):
             detalle = ""
         falla = detalle or f"Los agentes respondieron con un error ({e.code})."
     except Exception as e:
-        falla = f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?"
+        motivo = getattr(e, "reason", e)
+        if isinstance(motivo, TimeoutError) or "timed out" in str(motivo).lower():
+            falla = ("Los agentes tardaron más de 3 minutos y dejé de esperar (n8n puede seguir trabajando por su cuenta). "
+                     "Probá con un pedido más acotado (una familia o un producto) o repetilo en un minuto.")
+        else:
+            falla = f"No se pudo hablar con los agentes ({type(e).__name__}). ¿Está prendido n8n y activo el flujo?"
     seg = round(time.monotonic() - t0, 1)
     con = connect()
     try:
@@ -786,7 +850,7 @@ def consultar(u, body):
         return {"respuesta": falla, "animo": "no_se", "acciones": [], "pendientes": [], "agentes_usados": [], "limite_alcanzado": "Max iterations" in falla,
                 "derivacion": der, "opciones": _opciones_derivacion(u, der, mensaje, falla), "memoria": {"anotadas": [], "olvidadas": 0}, "segundos": seg}
     der = derivacion_validada(data.get("derivacion"), u)
-    respuesta = str(data.get("respuesta", ""))[:4000]
+    respuesta = str(data.get("respuesta", ""))[:RESPUESTA_MAX]
     if con_hilo:
         recordar_turno(u, sesion, mensaje + (f" [adjunto: {_limpio(payload['adjunto']['nombre'], 80)}]" if payload.get("adjunto") else ""), respuesta)
     return {"respuesta": respuesta, "animo": lexa.animo(data.get("animo")), "acciones": data.get("acciones", []), "pendientes": data.get("pendientes", []),

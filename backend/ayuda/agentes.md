@@ -1,6 +1,6 @@
 ---
 titulo: Lexa y sus agentes: qué hacen y qué no
-claves: lexa, agentes, n8n, propuestas, multi-agente, corrector, cargador, codificador, escáner, guía, analista, inteligencia artificial, ia, memoria
+claves: lexa, agentes, n8n, propuestas, multi-agente, corrector, cargador, codificador, escáner, guía, analista, inteligencia artificial, ia, memoria, propuesta de agente, propuestas de agentes, qué es una propuesta, aprobar una propuesta, memoria de lexa, qué recuerda lexa, lo que recuerda de mí, olvidar, qué agentes hay, subagentes
 enlace: #/propuestas-agentes
 ---
 **Lexa** es la asistente de SERVPORT y es una inteligencia artificial. Con el interruptor **Lexa (IA)** prendido, conversa con vos y reparte lo difícil a agentes especialistas que corren en n8n:
