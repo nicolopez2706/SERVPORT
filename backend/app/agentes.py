@@ -109,12 +109,81 @@ def _agente(u, scope, herramienta):
 
 
 # ------------------------------------------------------------------ datos compartidos (con caché corta)
-def _indice():
+INDICE_VIGENCIA_SEG = 600             # pasado este tiempo se vuelve a armar, en segundo plano (mientras tanto se usa el anterior)
+INDICE_ESPERA_SEG = 40                # lo que espera un pedido si todavía no hay ningún índice (n8n corta a los 60 s)
+_INDICE_LOCK = threading.Lock()
+
+
+def _indice_archivo():
+    return Path(settings.data_dir) / "indice_productos.json"
+
+
+def _guardar_indice(idx, root):
+    """Copia en disco del índice: recorrer Doc_Productos por la red tarda minutos, así que se guarda para no empezar de cero al reiniciar el portal."""
+    try:
+        items = [[k, fam, nom, str(ruta)] for k, lst in idx.items() for fam, nom, ruta in lst]
+        tmp = _indice_archivo().with_suffix(".tmp")
+        tmp.write_text(json.dumps({"root": str(root), "t": time.time(), "items": items}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_indice_archivo())
+    except Exception:
+        pass
+
+
+def _cargar_indice(root):
+    try:
+        d = json.loads(_indice_archivo().read_text(encoding="utf-8"))
+        if d.get("root") != str(root):
+            return None, 0
+        idx = {}
+        for k, fam, nom, ruta in d["items"]:
+            idx.setdefault(k, []).append((fam, nom, Path(ruta)))
+        return idx, float(d.get("t") or 0)
+    except Exception:
+        return None, 0
+
+
+def _construir_indice(root):
+    try:
+        idx = ldm.indice_productos(root)
+        _cache.update(idx=idx, t=time.time(), root=str(root))
+        _guardar_indice(idx, root)
+    except BaseException as e:                       # SystemExit incluido
+        _cache["indice_error"] = str(e)[:150] or type(e).__name__
+    finally:
+        _cache["armando"] = False
+
+
+def _armar_indice_en_segundo_plano(root):
+    with _INDICE_LOCK:
+        if _cache.get("armando"):
+            return
+        _cache.update(armando=True, indice_error=None)
+    threading.Thread(target=_construir_indice, args=(root,), daemon=True, name="indice-productos").start()
+
+
+def _indice(esperar=False):
+    """{código: [(familia, carpeta, ruta)]} de Doc_Productos. Armarlo recorre la red entera (minutos): se guarda en memoria y en disco, se
+    refresca en segundo plano y nunca se hace esperar a un pedido más de INDICE_ESPERA_SEG (salvo esperar=True, para trabajos en segundo plano)."""
     root = settings.docs_root
-    if _cache["idx"] is None or _cache["root"] != str(root) or time.time() - _cache["t"] > 120:
-        if not root.exists():
-            raise ValueError("No se encuentra la carpeta de documentación de productos.")
-        _cache.update(idx=ldm.indice_productos(root), t=time.time(), root=str(root))
+    if not root.exists():
+        raise ValueError("No se encuentra la carpeta de documentación de productos.")
+    if _cache["idx"] is None or _cache["root"] != str(root):
+        idx, t = _cargar_indice(root)
+        if idx:
+            _cache.update(idx=idx, t=t, root=str(root))
+        else:
+            _cache.update(idx=None)
+            _armar_indice_en_segundo_plano(root)
+            limite = time.monotonic() + (10 ** 6 if esperar else INDICE_ESPERA_SEG)
+            while _cache["idx"] is None and _cache.get("armando") and time.monotonic() < limite:
+                time.sleep(0.2)
+            if _cache["idx"] is None:
+                if _cache.get("indice_error"):
+                    raise ValueError("No se pudo leer Doc_Productos: " + _cache["indice_error"])
+                raise ValueError("Estoy armando por primera vez el índice de carpetas de Doc_Productos (por la red tarda unos minutos). "
+                                 "No es un problema de permisos: volver a pedirlo en uno o dos minutos.")
+    if time.time() - _cache["t"] > INDICE_VIGENCIA_SEG:
+        _armar_indice_en_segundo_plano(root)
     return _cache["idx"]
 
 
@@ -295,7 +364,8 @@ _ESCANEOS_LOCK = threading.Lock()
 def _escaneo_trabajo(st, familia):
     """Trabajo lento, en un hilo aparte: listar productos, revisar códigos y duplicados (barato) y mirar dentro de cada carpeta (red)."""
     try:
-        prods, _ = ldm._productos(settings.docs_root, familia or "")
+        idx = _indice(esperar=True)
+        prods = sorted((x for lst in idx.values() for x in lst if not familia or str(familia).lower() in x[0].lower()), key=lambda x: (x[0], x[1]))
         st["productos"] = len(prods)
         vistos = {}
         for fam, nombre, carpeta in prods:

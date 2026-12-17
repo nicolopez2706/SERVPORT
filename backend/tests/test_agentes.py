@@ -1,5 +1,6 @@
 """Herramientas de los agentes de n8n: identidad y permisos por agente, solo lectura, validación de propuestas. Datos inventados."""
 import json
+import time
 
 import openpyxl
 import pytest
@@ -261,3 +262,55 @@ def test_doc_escanear_no_se_cuelga_si_las_carpetas_tardan(ag, monkeypatch):
     assert r2["recortado"] is False and "nota" not in r2 and r2["carpetas_recorridas"] == r2["productos_revisados"]
     assert ("sin_lista", "RIT9Z9ZZ 1 2") in {(h["tipo"], h["producto"]) for h in r2["hallazgos"]}
     A._ESCANEOS.clear()
+
+
+def _borrar_indice():
+    A._cache.update(idx=None, root=None, t=0, armando=False, indice_error=None)
+
+
+def test_el_indice_de_productos_se_guarda_en_disco_y_se_reusa(ag):
+    u, docs = ag
+    _borrar_indice()
+    idx = A._indice()
+    assert A._indice_archivo().exists() and idx
+    _borrar_indice()                                                          # «se reinició el portal»: sin tocar la red, se lee de disco
+    original = A.ldm.indice_productos
+    A.ldm.indice_productos = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no debía recorrer la red"))
+    try:
+        assert set(A._indice()) == set(idx)
+    finally:
+        A.ldm.indice_productos = original
+
+
+def test_sin_indice_y_con_red_lenta_el_pedido_no_espera_de_mas(ag, monkeypatch):
+    import threading
+    u, docs = ag
+    _borrar_indice()
+    A._indice_archivo().unlink(missing_ok=True)
+    soltar = threading.Event()
+    real = A.ldm.indice_productos
+    monkeypatch.setattr(A.ldm, "indice_productos", lambda *a, **k: (soltar.wait(10), real(*a, **k))[1])
+    monkeypatch.setattr(A, "INDICE_ESPERA_SEG", 0.5)
+    t0 = time.monotonic()
+    with pytest.raises(ValueError) as e:
+        A._indice()
+    assert time.monotonic() - t0 < 3 and "Estoy armando" in str(e.value) and "permisos" in str(e.value)
+    soltar.set()
+    monkeypatch.setattr(A, "INDICE_ESPERA_SEG", 10)
+    assert A._indice()                                                        # el armado siguió en segundo plano y ahora está listo
+
+
+def test_un_indice_viejo_se_usa_al_instante_y_se_refresca_aparte(ag, monkeypatch):
+    u, docs = ag
+    _borrar_indice()
+    viejo = A._indice()
+    A._cache["t"] = time.time() - 99999
+    llamadas = []
+    real = A.ldm.indice_productos
+    monkeypatch.setattr(A.ldm, "indice_productos", lambda *a, **k: (llamadas.append(1), real(*a, **k))[1])
+    assert A._indice() is viejo                                               # devuelve lo que hay sin esperar
+    for _ in range(50):
+        if llamadas and not A._cache.get("armando"):
+            break
+        time.sleep(0.1)
+    assert llamadas and time.time() - A._cache["t"] < 60
