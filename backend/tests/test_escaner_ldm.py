@@ -130,3 +130,37 @@ def test_google_mas_viejo_que_la_local_no_pisa(tmp_path):
     prods, _ = esc._productos(z)
     r = esc.escanear_producto(*prods[0])
     assert r["estado"] == "leida" and r["pase"] == "pasa"
+
+
+def test_carpetas_de_codificacion_obsoleta_no_se_escanean(tmp_path):
+    """«<código viejo> - codificacion OBSOLETA», «Obsoletos» y similares: sus naranjas/amarillos no cuentan, aunque la versión sea mayor."""
+    from app import ldm
+    z = tmp_path / "Doc"
+    prod = z / "EH" / P / "EH731_08AA"
+    _ldm(prod / "02 - Listado de Materiales" / "EH731_08AA_L1V1R1_x.xlsx", [None, "FFFFFFFF"])
+    _ldm(prod / "EH731_08BB0AA - codificacion OBSOLETA" / "02 - Listado de Materiales" / "EH731_08BB0AA_L1V9R9_x.xlsx", ["FFFFC000", "FFFFFF00"])
+    _ldm(prod / "Obsoletos" / "EH731_08AA_L1V8R0_x.xlsx", ["FFFFC000"])
+    assert ldm._es_obsoleto("EH731_08BB0AA - codificacion OBSOLETA") and ldm._es_obsoleto("Obsoletos") and ldm._es_obsoleto("OBSOLETO")
+    assert not ldm._es_obsoleto("02 - Listado de Materiales")
+    prods, _ = ldm._productos(z)
+    assert [p[1] for p in prods] == ["EH731_08AA"]
+    f = ldm.escanear_producto("EH", "EH731_08AA", prod)
+    assert f["estado"] == "leida" and f["naranja"] == 0 and f["amarillo"] == 0
+    # una carpeta de producto entera marcada como obsoleta tampoco es un producto
+    _ldm(z / "EH" / P / "EH999 - codificacion OBSOLETA" / "EH999_L1V1R0_x.xlsx", ["FFFFC000"])
+    assert [p[1] for p in ldm._productos(z)[0]] == ["EH731_08AA"]
+
+
+def test_acceso_llamado_lista_de_materiales_roto_se_informa_como_roto(tmp_path):
+    """«02. Lista de Materiales.lnk» roto no es «sin lista»: es un acceso roto. Los accesos a planos o manuales siguen siendo «sin lista»."""
+    from app import ldm
+    prod = tmp_path / "Doc" / "RIT" / P / "RIT3K2NA"
+    prod.mkdir(parents=True)
+    (prod / "02. Lista de Materiales.lnk").write_bytes(b"no es un acceso valido")
+    (prod / "04. Electrico ESTANDAR.lnk").write_bytes(b"no es un acceso valido")
+    f = ldm.escanear_producto("RIT", "RIT3K2NA", prod)
+    assert f["estado"] == "acceso_roto" and "Lista de Materiales" in f["detalle"]
+    otro = tmp_path / "Doc" / "RIT" / P / "RIT9"
+    otro.mkdir(parents=True)
+    (otro / "04. Electrico ESTANDAR.lnk").write_bytes(b"x")
+    assert ldm.escanear_producto("RIT", "RIT9", otro)["estado"] == "sin_lista"

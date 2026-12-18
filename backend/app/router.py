@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, lexa, magnus, pase_azul, produccion, services, zstats
+from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, lexa, magnus, pase_azul, produccion, progreso, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -46,7 +46,8 @@ def _health(u, m, q, b):
 def _me(u, m, q, b):
     perms = _perms(u)
     return {"user": u, "perms": perms, "read_only": settings.read_only, "roles": ROLES,
-            "warnings": engine.system_warnings(settings.docs_root, wait=False) if "view" in perms else []}
+            "warnings": engine.system_warnings(settings.docs_root, wait=False) if "view" in perms else [],
+            "docs_root": str(settings.docs_root) if "view" in perms else ""}
 
 
 PUBLIC = {("POST", "/api/login")}
@@ -123,8 +124,11 @@ ROUTES = [
     ("GET", r"/api/agente/z/resumen", lambda u, m, q, b: agentes.z_resumen(u, q.get("familia", ""))),
     ("GET", r"/api/agente/z/inconsistencias", lambda u, m, q, b: agentes.z_inconsistencias(u, q.get("tipo", ""), q.get("familia", ""), q.get("limite") or 40)),
     ("GET", r"/api/agente/derivar/areas", lambda u, m, q, b: agentes.derivar_areas(u)),
+    ("GET", r"/api/progreso", lambda u, m, q, b: progreso.listar()),
+    ("POST", r"/api/progreso/cancelar", lambda u, m, q, b: progreso.pedir_cancelar(u, str(b.get("id", "")))),
     ("GET", r"/api/zstats", lambda u, m, q, b: zstats.resumen(u, q.get("familia", ""))),
     ("GET", r"/api/zstats/inconsistencias", lambda u, m, q, b: zstats.inconsistencias(u, q.get("tipo", ""), q.get("familia", ""), q.get("limite") or 40)),
+    ("GET", r"/api/zstats/omitidos", lambda u, m, q, b: zstats.omitidos(u, q.get("familia", ""))),
     ("GET", r"/api/zstats/exportar", lambda u, m, q, b: exportar_listas.exportar(u, q.get("color", "todos"), q.get("familia", ""))),
     ("POST", r"/api/zstats/refrescar", lambda u, m, q, b: zstats.refrescar(u)),
     ("GET", r"/api/agente/magnus/campos-alta", lambda u, m, q, b: agentes.campos_alta(u)),

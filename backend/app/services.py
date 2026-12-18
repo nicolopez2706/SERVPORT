@@ -700,7 +700,7 @@ def run_cleanup(user, dry_run=False):
 def cleanup_preview(user):
     """Que archivos mandaria a OBSOLETO la limpieza, sin tocar nada. Lo consulta n8n cada semana para avisar."""
     require(user, "cleanup_view")
-    moved = engine.cleanup_folders(settings.docs_root, dry_run=True)
+    moved = engine.cleanup_pendientes(settings.docs_root, settings.scan_ttl) if settings.scan_ttl else engine.cleanup_folders(settings.docs_root, dry_run=True)
     return {"count": len(moved), "moved": moved[:200], "truncated": len(moved) > 200, "portal_url": settings.portal_url}
 
 
@@ -974,8 +974,8 @@ def search(user, text):
 
 def revision_status(user):
     require(user, "revs")
-    pend = engine.cleanup_folders(settings.docs_root, dry_run=True)
-    data, _ = engine.scan(settings.docs_root)
+    pend = engine.cleanup_pendientes(settings.docs_root, settings.scan_ttl) if settings.scan_ttl else engine.cleanup_folders(settings.docs_root, dry_run=True)     # las dos usan el mismo recorrido reciente: no se recorre Z: dos veces
+    data, _ = engine.scan(settings.docs_root, settings.scan_ttl)
     fams = {}
     for p in data:
         i = engine.file_info(p.name)

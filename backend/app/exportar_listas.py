@@ -3,9 +3,11 @@ Abastecimiento, que las tiene que codificar en Magnus). SOLO LECTURA: no abre ni
 último recorrido que guardó zstats.py (de cuándo es, lo dice la hoja «Info»). Si hace falta datos más nuevos, se pide un recorrido nuevo.
 
 Qué trae cada hoja:
-  * «Naranjas - Ingeniería»      una fila por cada fila naranja de cada lista: familia, producto, fila de la planilla, código, detalle, cantidad
+  * «Naranjas - Ingeniería»      una fila por cada fila naranja de cada lista: familia, producto, fila de la planilla, código, detalle, cantidad,
+                                 y las RUTAS COMPLETAS de la carpeta del producto y del archivo (para pegarlas en el Explorador o en Win+R)
   * «Amarillos - Abastecimiento» lo mismo con las filas amarillas
   * «Productos»                  un renglón por producto con la cantidad de filas naranja y amarillas y de qué archivo salen
+  * «Omitidos»                   todo lo que NO se leyó o se salteó (sin lista, acceso roto, ilegible, solo Google, carpetas obsoletas), con motivo y ruta completa
   * «Info»                       de cuándo son los datos, qué productos no se pudieron leer y cómo se contó
 Una fila con celdas de los dos colores se cuenta una sola vez, como naranja (la regla es «el peor color de la fila»), igual que en el escáner."""
 import base64
@@ -70,28 +72,38 @@ def exportar(u, color="todos", familia=""):
     cuentas, recortadas = {}, []
     for col in PIDEN[color]:
         ws = wb.create_sheet(COLORES[col])
-        ws.append(["Familia", "Producto", "Fila en la planilla", "Código", "Detalle", "Cantidad", "Archivo"])
+        ws.append(["Familia", "Producto", "Fila en la planilla", "Código", "Detalle", "Cantidad", "Archivo", "Carpeta del producto (ruta completa)", "Archivo (ruta completa)"])
         n = 0
         for r, x in _lineas(filas, col):
             # si la planilla no tiene encabezado reconocible, no hay columnas: se muestra el principio de la fila en «Detalle»
-            ws.append([r["fam"], r["prod"], x[0], x[2], x[3] or x[5], x[4], r.get("arch", "")])
+            ws.append([r["fam"], r["prod"], x[0], x[2], x[3] or x[5], x[4], r.get("arch", ""), r.get("carp", ""), r.get("ruta", "")])
             n += 1
         cuentas[col] = n
-        _estilo(ws, [12, 34, 10, 22, 60, 10, 46], n)
+        _estilo(ws, [12, 34, 10, 22, 60, 10, 46, 70, 80], n)
         esperadas = sum(r["n" if col == "naranja" else "a"] for r in filas)
         if n < esperadas:
             recortadas.append(f"{AREA[col]}: se exportaron {n} de {esperadas} filas (hay un tope por lista)")
 
     # un renglón por producto que tenga alguna fila de los colores pedidos
     ws = wb.create_sheet("Productos")
-    ws.append(["Familia", "Producto", "Filas naranja", "Filas amarillas", "Filas de la lista", "Archivo", "Hoja"])
+    ws.append(["Familia", "Producto", "Filas naranja", "Filas amarillas", "Filas de la lista", "Archivo", "Hoja", "Carpeta del producto (ruta completa)", "Archivo (ruta completa)"])
     prods = [r for r in sorted(filas, key=lambda r: (r["fam"].lower(), r["prod"].lower()))
              if r["est"] == "leida" and any(r["n" if c == "naranja" else "a"] for c in PIDEN[color])]
     for r in prods:
-        ws.append([r["fam"], r["prod"], r["n"], r["a"], r["filas"], r.get("arch", ""), r.get("hoja", "")])
-    _estilo(ws, [12, 34, 13, 15, 16, 46, 22], len(prods))
+        ws.append([r["fam"], r["prod"], r["n"], r["a"], r["filas"], r.get("arch", ""), r.get("hoja", ""), r.get("carp", ""), r.get("ruta", "")])
+    _estilo(ws, [12, 34, 13, 15, 16, 46, 22, 70, 80], len(prods))
 
+    sin_ruta = any(r["est"] == "leida" and not r.get("ruta") for r in prods)
+    if sin_ruta:
+        recortadas.append("Hay productos sin ruta completa: el último recorrido es anterior a esa columna o la lista está solo en Google Sheets. "
+                          "Con «Actualizar recorrido» se completan las locales.")
     sin = [r for r in filas if r["est"] != "leida"]
+    om = zstats.lista_omitidos(filas)
+    ws = wb.create_sheet("Omitidos")
+    ws.append(["Qué se omitió", "Familia", "Producto", "Motivo", "Ruta completa (para revisar a mano)"])
+    for x in sorted(om, key=lambda x: (x["categoria"], x["familia"].lower(), x["producto"].lower(), x["ruta"])):
+        ws.append([x["categoria"], x["familia"], x["producto"], x["motivo"], x["ruta"]])
+    _estilo(ws, [28, 14, 34, 70, 90], len(om))
     por_estado = {}
     for r in sin:
         por_estado[r["est"]] = por_estado.get(r["est"], 0) + 1
@@ -111,9 +123,12 @@ def exportar(u, color="todos", familia=""):
         info.append((f"Filas {PLURAL[col]} exportadas ({AREA[col]})", cuentas[col]))
     info += [
         ("Sin lista leída (no figuran en este archivo)", len(sin)),
+        ("Omitidos (hoja «Omitidos»)", f"{len(om)}: carpetas sin lista leída y carpetas obsoletas salteadas, cada una con su ruta"),
         ("   detalle", ", ".join(f"{k}: {v}" for k, v in sorted(por_estado.items())) or "—"),
         ("Recorrido incompleto", "SÍ: se cortó por tiempo; faltan carpetas" if meta.get("incompleto") else "no"),
         ("Avisos", "; ".join(recortadas) or "—"),
+        ("Cómo abrir rápido", "Copiá la celda «Carpeta del producto (ruta completa)» y pegala en la barra de direcciones del Explorador de Windows (o en Win+R) para abrir la carpeta; "
+                              "con «Archivo (ruta completa)» se abre la lista directamente. Hace falta tener Z: conectado."),
         ("Cómo se cuenta", "Cada fila de la lista cuenta con el peor color de sus celdas (naranja gana a amarillo). Blanco = sin relleno o relleno blanco."),
         ("Qué significa", "Naranja: ítem sin definir, lo resuelve Ingeniería. Amarillo: insumo definido que Abastecimiento tiene que codificar en Magnus."),
         ("Cuidado", "Es una foto del último recorrido: si alguien corrigió una lista después, este archivo no lo refleja hasta el próximo recorrido."),
