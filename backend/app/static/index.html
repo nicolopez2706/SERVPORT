@@ -203,8 +203,8 @@ tr.gone td{opacity:.55}tr.gone td:first-child{text-decoration:line-through}
 .inline-sel{width:auto;padding:4px 8px;font-size:13.5px;font-weight:600;border-radius:999px}
 @media(max-width:900px){.phead .right{flex:1 1 100%;min-width:0}.runpill{max-width:180px}.runpill a{display:none}.bigclock{text-align:left}.hide-s{display:none}}
 /* ===== tareas en curso (barra de progreso) ===== */
-#progreso{position:fixed;right:16px;bottom:16px;z-index:55;display:grid;gap:8px;width:min(340px,calc(100vw - 32px));pointer-events:none}#progreso:empty{display:none}
-.pg{pointer-events:auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:var(--sh-h);animation:pgin .22s ease-out}
+#progreso{position:fixed;right:16px;bottom:16px;z-index:55;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:min(340px,calc(100vw - 32px));pointer-events:none}#progreso:empty{display:none}
+.pg{pointer-events:auto;min-width:0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:var(--sh-h);animation:pgin .22s ease-out}
 @keyframes pgin{from{opacity:0;transform:translateY(8px)}}
 .pg .pgt{display:flex;gap:8px;align-items:center;font-weight:700;font-size:14px}.pg .pgt>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pg .pgt .pgp{margin-left:auto;font:700 13.5px var(--mono);color:var(--btn);white-space:nowrap;flex:none}
 .pg .pge{font-size:12.5px;color:var(--mute);margin:2px 0 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.3em}

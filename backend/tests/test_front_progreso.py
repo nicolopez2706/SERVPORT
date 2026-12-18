@@ -32,3 +32,12 @@ def test_las_tarjetas_no_tapan_a_lexa_y_el_avance_de_su_consulta_va_en_su_column
     assert 'id="lxprog"' in HTML and "function pgLexa(" in HTML and "pgLexa(ts)" in _funcion("pgDibujar")
     assert "#toast{position:fixed;right:20px;top:70px" in HTML                                                          # los avisos pasajeros ya no caen sobre el «Enviar»
     assert "#progreso{position:fixed;right:16px;bottom:16px;" in HTML and "pointer-events:none" in HTML.split("#progreso{position:fixed;")[1].split("}")[0]
+
+
+def test_las_tarjetas_no_se_salen_de_la_pantalla_aunque_el_texto_sea_largo_y_el_boton_de_minimizar_siempre_se_ve():
+    """Una columna de grilla «auto» se agranda hasta el texto más largo (la etapa «Recorriendo las carpetas: 1400 revisadas de unas 22644»):
+    las tarjetas pasaban de 340 px, se cortaban en el borde derecho y el «–» quedaba fuera de la pantalla. La columna debe ser minmax(0,1fr)."""
+    caja = HTML.split("#progreso{position:fixed;")[1].split("}")[0]
+    assert "grid-template-columns:minmax(0,1fr)" in caja and "width:min(340px,calc(100vw - 32px))" in caja
+    assert ".pg{pointer-events:auto;min-width:0;" in HTML
+    assert 'data-act="pgmin"' in _funcion("pgCrear") and "if (a === 'pgmin') return pgMin(true);" in HTML and 'data-act="pgmax"' in HTML    # minimizar y volver a abrir
