@@ -36,7 +36,7 @@ def test_marca_de_bloqueo_se_detecta_sin_consultar(env):
     (docs / "MODULOS/MDA100/~$MDA100_L1V1R0_14-07-22.xlsx").write_text("x")
     (docs / "MODULOS/MDA200/.~lock.MDA200_L1V1R0_01-02-25.xlsx#").write_text("x")
     data, skipped = engine.scan(docs)
-    abiertos = {s["file"] for s in skipped if s["why"] == "abierto por otra persona"}
+    abiertos = {s["file"] for s in skipped if s["why"].startswith("abierto por otra persona")}
     assert abiertos == {"MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx", "MODULOS/MDA200/MDA200_L1V1R0_01-02-25.xlsx"}
     assert all(engine.is_locked(docs / f) for f in abiertos)    # da lo mismo que la comprobacion de antes
 

@@ -78,8 +78,10 @@ def test_reemplazos_en_planillas_con_reversion(env):
     o = services.approve(u["ger@x"], o["id"], "ok", folders=["MODULOS/MDA100", "MODULOS/MDA300"])      # sacar una carpeta
     assert o["status"] == "completado", o["result"]
     assert len(o["result"]["done"]) == 2
-    assert (docs / "MODULOS/MDA100/OBSOLETO/MDA100_L1V1R0_14-07-22.xlsx").exists()
-    nuevo = next(p for p in (docs / "MODULOS/MDA100").iterdir() if p.suffix == ".xlsx")
+    # las sugerencias NO cambian versión ni revisión: el archivo queda con el mismo nombre y no se mueve nada a OBSOLETO
+    assert not (docs / "MODULOS/MDA100/OBSOLETO").exists() and not (docs / "MODULOS/MDA300/OBSOLETO").exists()
+    nuevo = docs / "MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx"
+    assert [p.name for p in (docs / "MODULOS/MDA100").iterdir()] == [nuevo.name]
     ws = load_workbook(nuevo)
     assert ws["Items"]["D2"].value == "DIS206BA, DIS206CA" and "Control de cambios" in ws.sheetnames
     assert services.code_info(u["ing@x"], "DIS206AA")["alts"] == ["DIS206BA", "DIS206CA"]

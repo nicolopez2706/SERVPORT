@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, cronos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, lexa, magnus, pase_azul, produccion, progreso, services, zstats
+from . import agentes, assistant, cronos, cruce_magnus, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, lexa, magnus, pase_azul, produccion, progreso, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -83,6 +83,7 @@ ROUTES = [
     ("GET", r"/api/orders", lambda u, m, q, b: services.list_orders(u, q.get("status"))),
     ("GET", r"/api/orders/(\d+)", lambda u, m, q, b: services.get_order(u, int(m[0]))),
     ("POST", r"/api/orders/(\d+)/approve", lambda u, m, q, b: services.approve(u, int(m[0]), b.get("comment", ""), b.get("folders"))),
+    ("POST", r"/api/orders/(\d+)/retry", lambda u, m, q, b: services.reintentar(u, int(m[0]))),
     ("POST", r"/api/orders/(\d+)/reject", lambda u, m, q, b: services.reject(u, int(m[0]), b.get("comment", ""))),
     ("POST", r"/api/orders/(\d+)/cancel", lambda u, m, q, b: services.cancel(u, int(m[0]))),
     ("POST", r"/api/orders/(\d+)/revert", lambda u, m, q, b: services.revert(u, int(m[0]))),
@@ -97,6 +98,7 @@ ROUTES = [
     ("POST", r"/api/cleanup", lambda u, m, q, b: services.run_cleanup(u, bool(b.get("dry_run", True)), b.get("acciones"), b.get("decisiones"))),
     ("GET", r"/api/links", lambda u, m, q, b: services.links_report(u)),
     ("POST", r"/api/links/repair", lambda u, m, q, b: services.links_repair(u, bool(b.get("dry_run", True)))),
+    ("POST", r"/api/cruce-magnus", lambda u, m, q, b: cruce_magnus.cruce(u, b)),
     ("GET", r"/api/magnus", lambda u, m, q, b: magnus.estado(u)),
     ("POST", r"/api/magnus/run", lambda u, m, q, b: magnus.ejecutar(u)),
     ("GET", r"/api/magnus/informe", lambda u, m, q, b: magnus.informe(u, q.get("name", ""))),

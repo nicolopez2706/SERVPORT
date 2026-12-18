@@ -240,14 +240,36 @@ class Settings:
 
     @property
     def scan_ttl(self):
-        """SCAN_TTL=segundos  Cuanto se reusa el recorrido de las carpetas en buscar y en el catalogo (por defecto 30).
+        """SCAN_TTL=segundos  Cuanto se reusa el recorrido de las carpetas en buscar y en el catalogo (por defecto 300; pasado ese tiempo se rehace por detras, ver SCAN_STALE).
         0 = recorrer en cada consulta. Los cambios y las simulaciones siempre recorren de nuevo.
         Con SCAN_REFRESH activo vale al menos el doble de SCAN_REFRESH (si no, el recorrido en segundo plano no serviria)."""
         try:
-            ttl = max(0, int(os.getenv("SCAN_TTL", "30")))
+            ttl = max(0, int(os.getenv("SCAN_TTL", "300")))
         except ValueError:
-            ttl = 30
+            ttl = 300
         return max(ttl, 2 * self.scan_refresh) if ttl and self.scan_refresh else ttl
+
+    @property
+    def aprobar_segundo_plano(self):
+        """APROBAR_SEGUNDO_PLANO=1 (por defecto)  Aprobar un pedido NO espera a que termine: el portal contesta enseguida («ejecutando»), aplica los cambios
+        por detras con su barra de progreso y la pantalla del pedido se actualiza sola. Antes la aprobacion era una sola peticion del navegador: con Z: por la
+        VPN un pedido tardaba decenas de minutos y la conexion se cortaba (se veia como un fallo aunque el servidor siguiera). Con 0 espera hasta el final."""
+        return os.getenv("APROBAR_SEGUNDO_PLANO", "1").strip().lower() not in ("0", "false", "no", "off")
+
+    @property
+    def pedido_hilos(self):
+        """PEDIDO_HILOS=n (por defecto 3, de 1 a 8)  Archivos que se modifican a la vez al aplicar un pedido (la espera de la red es lo que mas tarda). 1 = de a uno."""
+        try:
+            return max(1, min(8, int(os.getenv("PEDIDO_HILOS", "3"))))
+        except ValueError:
+            return 3
+
+    @property
+    def scan_stale(self):
+        """SCAN_STALE=1 (por defecto)  Las consultas de lectura (ver que se cambiaria, buscar, sugerencias) usan SIEMPRE el ultimo recorrido de Z: que el portal conoce,
+        aunque ya haya vencido, y lo rehacen por detras. Asi no esperan minutos un recorrido completo (por la VPN). Con 0, una consulta con el recorrido vencido
+        espera uno nuevo (como antes)."""
+        return os.getenv("SCAN_STALE", "1").strip().lower() not in ("0", "false", "no", "off")
 
     @property
     def scan_refresh(self):
