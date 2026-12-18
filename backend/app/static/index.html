@@ -363,6 +363,11 @@ const omitidosHtml = (items, titulo) => {
   const resumen = Object.entries(grupos).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<li class="small"><b>${n}</b> · ${esc(m)}</li>`).join('');
   return `<details class="omit"><summary><b>${esc(titulo || 'Se omitieron')}</b> · ${items.length} (con su ruta, para revisar a mano)</summary><ul class="small" style="margin:8px 0">${resumen}</ul><table class="rows"><thead><tr><th>Motivo</th><th>Ruta completa</th></tr></thead><tbody>${items.slice(0, 300).map((x) => `<tr><td class="small">${esc(x.why || x.motivo || '')}${x.detalle ? `<div class="muted small mono" style="word-break:break-all">${esc(x.detalle)}</div>` : ''}</td><td class="small mono" style="user-select:all;word-break:break-all">${esc(fullPath(x.file || x.ruta))}</td></tr>`).join('')}</tbody></table>${items.length > 300 ? `<p class="small muted">… y ${items.length - 300} más.</p>` : ''}</details>`;
 };
+function bajarXlsx(r) {      // el servidor manda {name, base64}: se arma el archivo acá y se descarga
+  const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 function toast(msg, err) { const d = document.createElement('div'); d.innerHTML = ic(err ? 'alert' : 'check-circle') + '<span>' + esc(msg) + '</span>'; if (err) d.className = 'err'; $('#toast').appendChild(d); setTimeout(() => d.remove(), err ? 6000 : 3500); }
 function modal(html, force) { $('#modalbox').innerHTML = `<div class="overlay"${force ? '' : ' data-act="mclose-bg"'}><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
 /* clave temporal: ventana que no se puede cerrar hasta elegir una clave propia */
@@ -928,6 +933,7 @@ V.pedido = async (id) => {
   if (o.status === 'pendiente' && (own || S.user.role === 'Sistemas')) h += `<button class="btn" data-act="cancel" data-id="${o.id}">${ic('x')} Cancelar pedido</button>`;
   if (['falló', 'parcial'].includes(o.status) && o.sim && can('approve')) h += `<button class="btn primary" data-act="retry" data-id="${o.id}">${ic('refresh')} Reintentar lo que no se pudo</button>`;
   if (['completado', 'parcial'].includes(o.status) && can('revert')) h += `<button class="btn bad" data-act="revert" data-id="${o.id}">${ic('undo')} Revertir</button>`;
+  if (!['pendiente', 'ejecutando'].includes(o.status)) h += `<button class="btn" data-act="export" data-id="${o.id}" title="Excel con quién lo pidió, quién lo autorizó, las fechas, los cambios por archivo (con sus rutas) y el historial">${ic('download')} Exportar detalle a Excel</button>`;
   h += '</div>';
   if (canDecide) h += `<div class="notice"><b>Este pedido espera tu decisión.</b> Antes de tocar nada el sistema hace un respaldo de cada archivo.</div>`;
   if (own && o.status === 'pendiente' && !canDecide) h += `<div class="notice info">Lo tiene que aprobar otra persona. No podés aprobar un pedido que pediste vos.</div>`;
@@ -1440,6 +1446,11 @@ document.addEventListener('click', (e) => {
       try { const r = await api('POST', `/api/orders/${id}/approve`, body); closeModal(); toast(r.status === 'ejecutando' ? 'Pedido aprobado: se está aplicando por detrás' : 'Pedido aprobado'); pgKick(); render(); } catch (err) { btn.disabled = false; btn.innerHTML = ic('check') + ' Aprobar ahora'; throw err; }
       return;
     }
+    if (a === 'export') {
+      const btn = t; btn.disabled = true;
+      try { const r = await api('GET', `/api/orders/${id}/export`); bajarXlsx(r); toast('Se descargó el detalle del pedido #' + id); } finally { btn.disabled = false; }
+      return;
+    }
     if (a === 'retry') {
       const btn = t; btn.disabled = true;
       try { await api('POST', `/api/orders/${id}/retry`); toast('Reintentando lo que quedó pendiente…'); pgKick(); render(); } catch (err) { btn.disabled = false; throw err; }
@@ -1506,7 +1517,7 @@ document.addEventListener('click', (e) => {
     if (a === 'pzrej') return modal(`${h2i('alert', 'Rechazar el pase')}<div class="f"><label for="pzm">Motivo (obligatorio)</label><input id="pzm"></div><div class="acts"><button class="btn bad" data-act="dopzrej" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
-    if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+    if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; bajarXlsx(r); return; }
     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
     if (a === 'usecode') { location.hash = t.dataset.href; return; }
