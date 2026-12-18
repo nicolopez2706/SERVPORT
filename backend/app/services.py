@@ -6,7 +6,7 @@ import math
 import secrets
 import threading
 
-from . import codificacion, engine, events
+from . import codificacion, engine, events, limpieza
 from .config import settings
 from .db import asignaciones, connect
 from .permissions import PermissionDenied, SERVICE_ROLE, can, require, ROLES
@@ -681,27 +681,70 @@ def params_of(o):
     return json.loads(o["params"])
 
 
-def run_cleanup(user, dry_run=False):
+def run_cleanup(user, dry_run=False, acciones=None, decisiones=None):
+    """Limpieza de «Revisiones y obsoletos». dry_run=True solo simula.
+    acciones: ids marcados en la pantalla (None = todo lo que va a OBSOLETO sin preguntar; lo que va a la papelera solo si viene marcado).
+    decisiones: casos de archivos parecidos que una persona resolvió (cuál mantener) o dejó como están."""
     require(user, "cleanup")
     if not dry_run:
         _writable()
+    if acciones is not None and not isinstance(acciones, (list, tuple)):
+        raise ValueError("Las acciones marcadas tienen que venir como una lista.")
+    if decisiones is not None and not isinstance(decisiones, (list, tuple)):
+        raise ValueError("Las decisiones tienen que venir como una lista.")
+    decisiones = [d for d in (decisiones or []) if isinstance(d, dict)]
     with _FILES_LOCK:
-        moved = engine.cleanup_folders(settings.docs_root, dry_run=dry_run)
+        res = limpieza.ejecutar(settings.docs_root, user["email"], acciones, decisiones, dry_run=dry_run)
     if not dry_run:
-        con = connect()
-        try:
-            audit(con, user["email"], "Limpieza de obsoletos", "", f"{len(moved)} archivos a OBSOLETO")
-            con.commit()
-        finally:
-            con.close()
-    return {"moved": moved, "dry_run": dry_run}
+        hechos = len(res["moved"]) + len(res["decididos"]) + len(res["vencidos"])
+        if hechos or res["ignorados"]:
+            con = connect()
+            try:
+                partes = [f"{len(res['moved']) + len(res['decididos'])} archivos a OBSOLETO"]
+                if res["vencidos"]:
+                    partes.append(f"{len(res['vencidos'])} con más de {limpieza.ANIOS_VENCIMIENTO} años a la papelera")
+                if res["ignorados"]:
+                    partes.append(f"{len(res['ignorados'])} casos dejados como están")
+                audit(con, user["email"], "Limpieza de obsoletos", res["limpieza"] or "", "; ".join(partes))
+                con.commit()
+            finally:
+                con.close()
+        engine.refresh_async(settings.docs_root)
+    return res
+
+
+def undo_cleanup(user, limpieza_id):
+    require(user, "cleanup")
+    _writable()
+    with _FILES_LOCK:
+        res = limpieza.deshacer(limpieza_id, user["email"])
+    con = connect()
+    try:
+        audit(con, user["email"], "Deshizo limpieza", str(limpieza_id), f"{res['vueltos']} archivos devueltos a su lugar" + (f"; {len(res['errores'])} con problemas" if res["errores"] else ""))
+        con.commit()
+    finally:
+        con.close()
+    engine.refresh_async(settings.docs_root)
+    return res
+
+
+def cleanup_compare(user, caso):
+    require(user, "revs")
+    return limpieza.comparar(settings.docs_root, caso)
+
+
+def cleanup_file(user, rel):
+    require(user, "revs")
+    return limpieza.archivo(settings.docs_root, rel)
 
 
 def cleanup_preview(user):
     """Que archivos mandaria a OBSOLETO la limpieza, sin tocar nada. Lo consulta n8n cada semana para avisar."""
     require(user, "cleanup_view")
-    moved = engine.cleanup_pendientes(settings.docs_root, settings.scan_ttl) if settings.scan_ttl else engine.cleanup_folders(settings.docs_root, dry_run=True)
-    return {"count": len(moved), "moved": moved[:200], "truncated": len(moved) > 200, "portal_url": settings.portal_url}
+    res = limpieza.analizar(settings.docs_root)
+    moved = res["acciones"]
+    return {"count": len(moved), "moved": moved[:200], "truncated": len(moved) > 200, "portal_url": settings.portal_url,
+            "conflictos": len(res["conflictos"]), "vencidos": len(res["vencidos"])}
 
 
 def changes_log(user, q="", limit=300):
@@ -972,16 +1015,24 @@ def search(user, text):
     return engine.search_full(settings.docs_root, text)
 
 
-def revision_status(user):
+def revision_status(user, forzar=False):
+    """Pantalla «Revisiones y obsoletos». No lee el contenido de las planillas ni resuelve accesos directos: una sola pasada
+    por los nombres (antes recorría Z: dos veces y releía todo cada vez que se abría)."""
     require(user, "revs")
-    pend = engine.cleanup_pendientes(settings.docs_root, settings.scan_ttl) if settings.scan_ttl else engine.cleanup_folders(settings.docs_root, dry_run=True)     # las dos usan el mismo recorrido reciente: no se recorre Z: dos veces
-    data, _ = engine.scan(settings.docs_root, settings.scan_ttl)
-    fams = {}
-    for p in data:
-        i = engine.file_info(p.name)
-        if i:
-            fams.setdefault(i["family"].split("|")[0], set()).add((i["kind"], i["n"], i["v"]))
-    return {"vigentes": len(data), "con_varias_versiones": sum(1 for v in fams.values() if len(v) > 1), "por_limpiar": pend}
+    if forzar:
+        res, edad, actualizando = limpieza.analizar(settings.docs_root, forzar=True), 0.0, False
+    else:
+        res, edad, actualizando = limpieza.analizar_rapido(settings.docs_root)
+    out = dict(res)
+    out["omitidos"] = limpieza.clasificar_omitidos(res.get("omitidos", []))
+    out["categorias_omitidos"] = [{"id": i, "titulo": t, "que_pasa": q, "que_hacer": h} for i, t, q, h in limpieza.CATEGORIAS_OMITIDOS]
+    out["sin_abrir"] = sum(1 for o in res.get("omitidos", []) if o.get("sin_abrir") or "no se pudo abrir la carpeta" in o.get("motivo", ""))
+    out["edad_segundos"] = round(edad)
+    out["actualizando"] = actualizando
+    out["por_limpiar"] = res["acciones"]                  # nombre de siempre: lo que va a OBSOLETO sin preguntar
+    out["limpiezas"] = limpieza.limpiezas_recientes()
+    out["puede_limpiar"] = can(user["role"], "cleanup")
+    return out
 
 
 def links_report(user):

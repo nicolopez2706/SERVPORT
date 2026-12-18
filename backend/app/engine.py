@@ -27,14 +27,15 @@ from .config import settings
 
 XLSX_EXTS = {".xlsx", ".xlsm"}
 EXTS = XLSX_EXTS | {".ods", ".xls"}
-SKIP_DIRS = {"obsoleto", "_registros"}
+SKIP_DIRS = {"_registros"}          # las carpetas obsoletas ya no se listan acá: las cubre es_carpeta_obsoleta (cualquier nombre con «obsolet»)
 OBS = "OBSOLETO"
 
 
 def es_carpeta_obsoleta(nombre):
-    """Una carpeta es obsoleta cuando su nombre CONTIENE «obsolet»: OBSOLETO, Obsoletos, «<código viejo> - codificacion OBSOLETA»… (sin importar mayúsculas).
+    """Una carpeta es obsoleta cuando su nombre CONTIENE «obsolet» o es exactamente «obs»: OBSOLETO, Obsoletos, «<código viejo> - codificacion OBSOLETA»… (sin importar mayúsculas).
     Dentro de una carpeta obsoleta todo es válido (versiones y revisiones repetidas): no se revisa ni se manda a limpiar."""
-    return "obsolet" in str(nombre).lower()
+    n = str(nombre).strip().lower()
+    return "obsolet" in n or n == "obs"
 CTL_SHEET = "Control de cambios"
 SUG_HEADER = "Sugerencias"
 FILE_RE = re.compile(r"(^|[_\-\s])([LD])(\d+)V(\d+)R(\d+)(?=$|[_\-\s.])", re.I)
@@ -536,9 +537,16 @@ GOOGLE_EXTS = (".gsheet", ".gdoc", ".gslides")
 OK_STATES = ("ok", "desactualizado")      # estados en los que el acceso directo se puede mantener al revisar
 
 
-def _skip_dir(name):
+def _skip_sistema(name):
+    """Carpetas que ningun recorrido del portal abre (sistema, herramientas, EXCLUDE_DIRS)."""
     n = name.lower()
     return n in SKIP_DIRS or n in settings.exclude_dirs or n in (".git", "node_modules", "__pycache__", "$recycle.bin")
+
+
+def _skip_dir(name):
+    """Carpetas que NO se recorren al buscar ni al cambiar codigos: las de sistema y TODA carpeta obsoleta (nombre con «obsolet»).
+    Lo que esta en una carpeta obsoleta solo lo toca la limpieza (borra lo que tiene mas de 10 años): ver limpieza.py."""
+    return _skip_sistema(name) or es_carpeta_obsoleta(name)
 
 
 def _nk(p):
@@ -866,7 +874,7 @@ def _resolve_link(idx, lnk_path, kind, maps, info_override=None):
                 out.update(status="ok" if how in ("directo", "mapeado", "relativo") else "aprox", target=canon)
             return out
         par = path.parent
-        if par.name.upper() == OBS and _nk(par.parent) in idx.dirs:
+        if es_carpeta_obsoleta(par.name) and _nk(par.parent) in idx.dirs:
             newest = _family_newest(idx, par.parent, path.name)
             if newest is not None:
                 out.update(status="desactualizado", target=newest, note=f"apunta a OBSOLETO; la vigente es {newest.name}")
@@ -876,7 +884,7 @@ def _resolve_link(idx, lnk_path, kind, maps, info_override=None):
     # no existe: buscar la carpeta y la revision vigente, o el nombre en todo el arbol
     d, how, raw, lost, n = _find_dir(idx, [raws[0].rsplit("\\", 1)[0]] if raws else [], lnk_path, "", maps)
     if d is not None:
-        d_eff = d.parent if d.name.upper() == OBS else d
+        d_eff = d.parent if es_carpeta_obsoleta(d.name) else d
         exact = idx.files.get(_nk(d_eff / name))
         newest = exact and _family_newest(idx, d_eff, exact.name) or _family_newest(idx, d_eff, name)
         tgt = newest or exact
@@ -1393,58 +1401,20 @@ def restore(item, backup_orig, backup_obs_prev=None):
             obs.parent.rmdir()
 
 
-def cleanup_pendientes(root, ttl):
-    """Lo mismo que cleanup_folders(dry_run=True), pero sin volver a recorrer Z: carpeta por carpeta: usa la lista de archivos del recorrido reciente
-    (la misma que usan Buscar y Cambiar un código). Solo para MOSTRAR lo pendiente; al limpiar de verdad se recorre de nuevo."""
-    _, _, d = _scan_snap(Path(root), ttl)
-    por_dir = {}
-    for p in d["files"]:
-        info = file_info(p.name)
-        if info and p.suffix.lower() in EXTS and not p.name.startswith(("~$", ".tmp_", ".~lock")):
-            por_dir.setdefault(_nk(p.parent), (p.parent, {}))[1].setdefault(info["family"], []).append((info["r"], p.suffix.lower() != ".xls", p.name))
-    moved = []
-    for _k, (dirpath, fams) in sorted(por_dir.items()):
-        for lst in fams.values():
-            if len(lst) < 2:
-                continue
-            lst.sort()
-            keep = lst[-1][2]
-            for _, _, fn in lst[:-1]:
-                src, dst = dirpath / fn, dirpath / OBS / fn
-                moved.append({"file": to_rel(root, src), "keep": keep, "overwrote": dst.exists()})
-    return moved
+def cleanup_pendientes(root, ttl=None):
+    """Lo que la limpieza mandaría a OBSOLETO sin dudas (revisiones anteriores y copias idénticas), sin tocar nada.
+    Usa el análisis guardado de limpieza.py (una sola pasada por Z:, que ya no se repite en cada apertura). Con ttl vacío o 0, analiza de nuevo."""
+    from . import limpieza
+    return [{k: a[k] for k in ("file", "keep", "overwrote", "motivo", "tipo")} for a in limpieza.analizar(root, forzar=not ttl)["acciones"]]
 
 
 @_writes
 def cleanup_folders(root, dry_run=False):
-    """Nunca conviven dos revisiones de la misma version: deja la mayor y manda el resto a OBSOLETO
-    (pisando duplicados). Recorre todo el arbol (y las carpetas extra).
-    Para solo MIRAR lo pendiente sin recorrer todo Z: otra vez, ver cleanup_pendientes."""
-    moved = []
-    for label, base in roots_list(root):
-        if not base.exists():
-            continue
-        for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if not _skip_dir(d) and not es_carpeta_obsoleta(d)]
-            fams = {}
-            for fn in filenames:
-                if fn.startswith(("~$", ".tmp_", ".~lock")):
-                    continue
-                info = file_info(fn)
-                if info and Path(fn).suffix.lower() in EXTS:
-                    fams.setdefault(info["family"], []).append((info["r"], Path(fn).suffix.lower() != ".xls", fn))
-            for lst in fams.values():
-                if len(lst) < 2:
-                    continue
-                lst.sort()
-                keep = lst[-1][2]
-                for _, _, fn in lst[:-1]:
-                    src, dst = Path(dirpath) / fn, Path(dirpath) / OBS / fn
-                    moved.append({"file": to_rel(root, src), "keep": keep, "overwrote": dst.exists()})
-                    if not dry_run:
-                        dst.parent.mkdir(exist_ok=True)
-                        os.replace(src, dst)
-    return moved
+    """Manda a OBSOLETO lo que sobra en las carpetas vigentes: las revisiones anteriores de cada versión y los duplicados idénticos
+    (el más antiguo). Lo que necesita decisión de una persona o va a la papelera NO se toca acá. Devuelve [{file, keep, overwrote, ...}].
+    Las reglas completas están en limpieza.py."""
+    from . import limpieza
+    return limpieza.ejecutar(root, "sistema", acciones=None, decisiones=None, dry_run=dry_run)["moved"]
 
 
 # ---------------------------------------------------------------- accesos directos: actualizar y diagnosticar
@@ -1452,7 +1422,7 @@ def _new_raw(raw, newname):
     """Misma carpeta que decia el acceso directo (sin OBSOLETO), con el nombre nuevo."""
     r = raw.replace("/", "\\")
     parent = r.rsplit("\\", 1)[0] if "\\" in r else ""
-    if parent.rsplit("\\", 1)[-1].upper() == OBS:
+    if es_carpeta_obsoleta(parent.rsplit("\\", 1)[-1]):
         parent = parent.rsplit("\\", 1)[0]
     return parent + "\\" + newname
 

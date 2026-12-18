@@ -373,5 +373,17 @@ class Settings:
     def backup_dir(self):
         return self.data_dir / "respaldos"
 
+    @property
+    def papelera_dir(self):
+        """PAPELERA_DIR=ruta  Papelera del portal: a donde va lo que la limpieza borra (archivos con mas de 10 años en carpetas
+        obsoletas). Una unidad de red no tiene Papelera de Windows, asi que borrar ahi seria definitivo: el portal los guarda aca,
+        con su ruta original, y la limpieza se puede deshacer. Por defecto, dentro de la carpeta de datos del portal."""
+        return Path(os.getenv("PAPELERA_DIR", "").strip() or (self.data_dir / "papelera"))
+
+    @property
+    def limpiezas_dir(self):
+        """Registro de cada limpieza ejecutada (que se movio y a donde): permite deshacerla."""
+        return self.data_dir / "limpiezas"
+
 
 settings = Settings()

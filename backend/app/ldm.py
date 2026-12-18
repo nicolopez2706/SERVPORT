@@ -35,9 +35,10 @@ def decision(r):
 
 # ------------------------------------------------------------------ recorrido
 def _es_obsoleto(nombre):
-    """Carpeta que NO se escanea: «OBSOLETO», «Obsoletos», «<código viejo> - codificacion OBSOLETA»… (cualquier nombre que contenga «obsolet»).
+    """Carpeta que NO se escanea: «OBSOLETO», «Obsoletos», «<código viejo> - codificacion OBSOLETA», «obs»… Usa la misma regla que el resto del
+    portal (engine.es_carpeta_obsoleta): una sola definición de «obsoleta» para todos los módulos.
     Ahí puede haber filas amarillas/naranjas que ya no importan: son listas y códigos viejos."""
-    return "obsolet" in nombre.lower()
+    return engine.es_carpeta_obsoleta(nombre)
 
 
 def _recorrer(carpeta, omitidas=None):
