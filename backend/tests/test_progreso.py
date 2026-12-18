@@ -352,3 +352,24 @@ def test_revisiones_y_obsoletos_no_recorre_z_dos_veces_y_da_lo_mismo_que_antes(e
     engine.invalidate_scan()
     st = services.revision_status(u["ing@x"])
     assert len(llamadas) == 1 and st["por_limpiar"]
+
+
+def test_una_tarea_con_etapas_muestra_un_solo_porcentaje_que_nunca_baja():
+    """El índice pasa por carpetas, accesos directos y lectura de planillas: cada etapa ocupa un tramo del 0 al 100 % y la barra no vuelve a cero al cambiar de etapa."""
+    progreso.vaciar_para_pruebas()
+    progreso.iniciar("indice", "Armando el índice")
+    progreso.fase("indice", 0, 35)
+    assert progreso.listar()["tareas"][0]["porcentaje"] is None                    # carpetas sin total conocido: no inventa un %
+    progreso.avanzar("indice", 50, 100)
+    assert progreso.listar()["tareas"][0]["porcentaje"] == 17.5                    # mitad de las carpetas = mitad del primer tramo
+    progreso.fase("indice", 35, 50)
+    progreso.avanzar("indice", 0, 40)
+    assert progreso.listar()["tareas"][0]["porcentaje"] == 35.0                    # arranca la etapa siguiente donde terminó la anterior
+    progreso.fase("indice", 50, 100)
+    progreso.avanzar("indice", 10, 20)
+    t = progreso.listar()["tareas"][0]
+    assert t["porcentaje"] == 75.0 and t["hecho"] == 10 and t["total"] == 20      # «hecho de total» sigue siendo el de la etapa actual
+    progreso.avanzar("indice", 0, 0)
+    assert progreso.listar()["tareas"][0]["porcentaje"] == 50.0                    # etapa sin total todavía: se queda en el inicio del tramo, no vuelve a 0
+    progreso.terminar("indice", "listo")
+    assert progreso.listar()["tareas"][0]["porcentaje"] == 100.0

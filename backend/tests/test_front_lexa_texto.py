@@ -96,3 +96,12 @@ def test_el_chat_se_restaura_al_entrar_y_se_borra_al_salir():
     assert "if (!S.chat.length) chatRestaurar();" in HTML and "chatGuardar();" in HTML.split("function drawChat()")[1].split("\n")[0]
     assert "removeItem(chatClave())" in HTML.split("function logout()")[1].split("\n")[0]
     assert 'data-act="chatnuevo"' in HTML and "a === 'chatnuevo'" in HTML
+
+
+def test_lexa_esta_integrada_al_portal_cara_fija_ritmo_de_pagina_y_cuadro_pegado_abajo():
+    h = (Path(__file__).resolve().parents[1] / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'class="lxstage"' in h and 'class="lxcol"' in h and 'class="chatdock"' in h and 'id="lxmoodtxt"' in h
+    assert "chatbox" not in h                                                  # ya no hay un cuadro blanco con su propia barra de desplazamiento
+    assert ".lxcol{position:sticky" in h and ".chatdock{position:sticky;bottom:0" in h
+    assert "xl: { cx: 150, cy: 136, R: 132 }" in h and "(xs|sm|md|lg|xl)" in h   # el motor de la cara conoce el tamaño grande
+    assert "LX_ANIMO_TXT" in h and "lxMoodTxt(mm)" in h                           # el ánimo se escribe debajo de la cara

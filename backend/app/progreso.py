@@ -37,7 +37,7 @@ def iniciar(id, titulo, total=0, etapa="", vista="", cancelable=False, permiso="
     with _LOCK:
         _T[id] = {"id": id, "titulo": str(titulo), "etapa": str(etapa), "hecho": 0, "total": max(0, int(total or 0)), "inicio": _ahora(),
                   "fin": None, "estado": "en_curso", "mensaje": "", "vista": str(vista or ""), "cancelable": bool(cancelable),
-                  "permiso": str(permiso or ""), "cancelar": False, "quien": ""}
+                  "permiso": str(permiso or ""), "cancelar": False, "quien": "", "fase": None}
 
 
 def avanzar(id, hecho=None, total=None, etapa=None):
@@ -51,6 +51,15 @@ def avanzar(id, hecho=None, total=None, etapa=None):
             t["total"] = max(0, int(total))
         if etapa is not None:
             t["etapa"] = str(etapa)
+
+
+def fase(id, desde, hasta):
+    """La tarea tiene varias etapas seguidas (carpetas, accesos directos, planillas…): la etapa actual ocupa del «desde» al «hasta» por ciento del total.
+    Así el % que se muestra es el de TODA la tarea y no vuelve a cero cuando empieza la etapa siguiente. Los «hecho de total» siguen siendo los de la etapa actual."""
+    with _LOCK:
+        t = _T.get(id)
+        if t and t["estado"] == "en_curso":
+            t["fase"] = (float(desde), float(max(desde, hasta)))
 
 
 def terminar(id, mensaje=""):
@@ -142,12 +151,20 @@ def tarea(id, titulo, total=0, etapa="", vista="", cancelable=False, permiso="")
 def _vista(t, ahora):
     el = (t["fin"] or ahora) - t["inicio"]
     pct = restante = None
+    f = t.get("fase")
     if t["total"]:
-        pct = min(100.0, round(100.0 * t["hecho"] / t["total"], 1))
-        if t["estado"] == "en_curso" and t["hecho"] > 0 and el >= 3:
+        frac = min(1.0, t["hecho"] / t["total"])
+        pct = min(100.0, round(f[0] + (f[1] - f[0]) * frac if f else 100.0 * frac, 1))
+    elif f and f[0] > 0:
+        pct = round(f[0], 1)                       # etapa sin total todavía: se queda donde terminó la anterior (nunca vuelve atrás)
+    if t["estado"] == "en_curso" and el >= 3:
+        if f and pct:
+            if pct >= 3:
+                restante = int(el / pct * (100.0 - pct))      # aproximado: supone ritmo parejo
+        elif t["total"] and t["hecho"] > 0:
             restante = int(el / t["hecho"] * max(0, t["total"] - t["hecho"]))       # aproximado: supone ritmo parejo
     if t["estado"] == "listo":
-        pct = 100.0 if t["total"] else None
+        pct = 100.0 if (t["total"] or f) else None
     return {"id": t["id"], "titulo": t["titulo"], "etapa": t["etapa"], "estado": t["estado"], "hecho": t["hecho"], "total": t["total"],
             "porcentaje": pct, "transcurrido": int(el), "restante": restante, "mensaje": t["mensaje"], "vista": t["vista"],
             "cancelable": t["cancelable"] and t["estado"] == "en_curso", "cancelando": t["cancelar"] and t["estado"] == "en_curso", "permiso": t["permiso"]}

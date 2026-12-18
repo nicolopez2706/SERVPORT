@@ -594,3 +594,14 @@ def test_los_procedimientos_de_instructivos_no_agregan_pasos_ni_responsables_inv
     l = (RAIZ / "n8n_agentes" / "prompts" / "lexa.md").read_text(encoding="utf-8")
     assert "en el orden del documento" in g and "solo si está escrito" in g and "quién hace cada paso" in g
     assert "Procedimientos de instructivos" in l and "no agregues" in l
+
+
+def test_los_prompts_exigen_el_codigo_completo_y_explican_instructivos_de_administracion():
+    P = RAIZ / "n8n_agentes" / "prompts"
+    for n in ("analista_z.md", "escaner_doc.md", "corrector_ldm.md"):
+        t = (P / n).read_text(encoding="utf-8")
+        assert "RIT4G1MA-0011" in t and "sufijo" in t, n
+    l = (P / "lexa.md").read_text(encoding="utf-8")
+    assert "primero llamá a `guia`" in l and "un instructivo no es un dato" in l
+    g = (P / "guia.md").read_text(encoding="utf-8")
+    assert "no un dato de Administración" in g and "lo presentes como «la ayuda del portal»" in g
