@@ -85,6 +85,7 @@ tr.click{cursor:pointer;transition:background .12s}tr.click:hover{background:#F6
 .tile{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:flex;gap:13px;align-items:center;box-shadow:var(--sh)}.tile b{display:block;font:700 27px/1.05 var(--display)}.tile .tlab{display:block;font-size:13.5px;color:var(--mute);line-height:1.25;margin-top:2px}
 .code{font-family:var(--mono);background:#EEF2F5;border:1px solid #D6DDE3;border-radius:6px;padding:1px 7px;font-size:.9em;white-space:nowrap;display:inline-block;margin:1px 0}
 .kv{display:grid;grid-template-columns:170px 1fr;gap:9px 16px}.kv dt{color:var(--mute);font-size:14.5px}.kv dd{margin:0;font-weight:600}
+.fluor{background:#DFFF00;color:#000;font-weight:800;padding:0 2px;border-radius:3px;box-shadow:0 0 0 1px #A8C400}.vacio{color:var(--mute);font-style:italic}.camfiltro{max-width:340px;margin:2px 0 8px}
 .pick{border:1px solid var(--line);border-radius:12px;max-height:360px;overflow:auto}.pickrow{display:flex;gap:11px;padding:10px 14px;border-bottom:1px solid var(--line2);align-items:flex-start;transition:background .12s}.pickrow:last-child{border:0}.pickrow:hover{background:#F8FAFB}.pickrow label{font-weight:600;margin:0;cursor:pointer}.pickrow.off{background:#FAFBFB;color:var(--mute)}.pickrow .fo{color:var(--mute);margin-top:2px}
 .tl{list-style:none;margin:0;padding:0 0 0 6px}.tl li{padding:8px 0 10px 20px;border-left:2px solid var(--line);position:relative}.tl li:before{content:"";position:absolute;left:-7px;top:12px;width:12px;height:12px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px #fff}
 details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
@@ -1237,10 +1238,18 @@ const CRUCEAM = { r: null, est: null };
 const CAM_ORDEN = ['Quitar el amarillo (ya está en Magnus)', 'Cambiar el código en la lista', 'Confirmar si ya existe', 'Dar de alta en Magnus', 'Derivar a Ingeniería', 'Confirmar con la exportación (la API no lo ve)'];
 const CAM_TINT = { 'Quitar el amarillo (ya está en Magnus)': ['check-circle', 't-gr'], 'Cambiar el código en la lista': ['swap', 't-in'], 'Confirmar si ya existe': ['search', 't-am'], 'Dar de alta en Magnus': ['tag', 't-or'], 'Derivar a Ingeniería': ['users', 't-tl'], 'Confirmar con la exportación (la API no lo ve)': ['alert', 't-am'] };
 // una celda puede ser texto o una lista de segmentos [texto, marcado]: lo marcado es lo que cambia entre el código de la lista y el de Magnus
-const camCelda = (v) => (Array.isArray(v) ? `<span class="mono">${v.map((s) => (s[1] ? `<mark>${esc(s[0])}</mark>` : esc(s[0]))).join('')}</span>` : esc(v == null ? '' : v));
+const CAM_RUTA = ['Archivo (ruta completa)', 'Rutas de las listas'];
+const camCelda = (v, col) => {
+  if (Array.isArray(v)) return `<span class="mono">${v.map((x) => (x[1] ? `<mark class="fluor">${esc(x[0])}</mark>` : esc(x[0]))).join('')}</span>`;
+  const t = v == null ? '' : String(v);
+  if (t.startsWith('\u2205 ')) return `<span class="vacio" title="Celda vacía: ${esc(t.slice(2))}">\u2205 ${esc(t.slice(2))}</span>`;       // vacía, con la razón
+  if (CAM_RUTA.includes(col) && t) { const n = t.split('\n').length; return `<button type="button" class="btn sm" data-act="cruceamruta" data-ruta="${esc(t)}" title="${esc(t)}">${n > 1 ? 'Copiar rutas (' + n + ')' : 'Copiar ruta'}</button>`; }
+  return esc(t);
+};
 const camTabla = (t) => `<details class="omit" ${t.total ? 'open' : ''}><summary><b>${esc(t.titulo)}</b> · ${t.total}</summary>`
   + (t.ayuda ? `<p class="small muted">${esc(t.ayuda)}</p>` : '')
-  + (t.total ? `<div class="pick" style="max-height:340px"><table class="rows"><thead><tr>${t.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((v) => `<td class="small">${camCelda(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+  + (t.total ? (t.total > 6 ? `<input class="camfiltro" type="search" placeholder="Filtrar este recuadro…" data-clave="${esc(t.clave)}">` : '')
+    + `<div class="pick" style="max-height:340px"><table class="rows" id="camt-${esc(t.clave)}"><thead><tr>${t.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((v, i) => `<td class="small">${camCelda(v, t.cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
     + (t.total > t.filas.length ? `<p class="small muted">Se muestran las primeras ${t.filas.length}; el Excel trae las ${t.total}.</p>` : '')
     + `<div class="acts"><button type="button" class="btn sm" data-act="cruceamtabla" data-clave="${esc(t.clave)}">${ic('arrow-right')} Exportar este recuadro a Excel</button></div>`
     : `<p class="small muted">${esc(t.vacio)}</p>`) + '</details>';
@@ -1618,6 +1627,7 @@ document.addEventListener('click', (e) => {
     if (a === 'pzrej') return modal(`${h2i('alert', 'Rechazar el pase')}<div class="f"><label for="pzm">Motivo (obligatorio)</label><input id="pzm"></div><div class="acts"><button class="btn bad" data-act="dopzrej" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
+    if (a === 'cruceamruta') { try { await navigator.clipboard.writeText(t.dataset.ruta); toast(t.dataset.ruta.includes('\n') ? 'Rutas copiadas (una por renglón)' : 'Ruta copiada'); } catch (err) { toast('No se pudo copiar. Seleccionala a mano.', true); } return; }
     if (a === 'cruceamtabla') { const tb = CRUCEAM.r && (CRUCEAM.r.tablas || []).find((x) => x.clave === t.dataset.clave); if (tb) bajarXlsx(tb.informe); return; }
     if (a === 'cruceamdl') { const r = CRUCEAM.r && CRUCEAM.r.informe; if (!r) return; bajarXlsx(r); return; }
     if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; bajarXlsx(r); return; }
@@ -1668,6 +1678,7 @@ async function codeModal(code) {
 }
 
 document.addEventListener('input', (e) => {
+  if (e.target.classList && e.target.classList.contains('camfiltro')) { const v = e.target.value.toLowerCase(); document.querySelectorAll(`#camt-${e.target.dataset.clave} tbody tr`).forEach((r) => { r.hidden = !r.textContent.toLowerCase().includes(v); }); return; }
   if (e.target.id === 'pickfilter') { const v = e.target.value.toLowerCase(); document.querySelectorAll('#picklist .pickrow').forEach((r) => { r.hidden = !r.dataset.f.toLowerCase().includes(v); }); }
 });
 document.addEventListener('change', (e) => {

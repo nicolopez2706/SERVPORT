@@ -33,8 +33,16 @@ exacto → recortado (espacios de los bordes) → formato (ignora espacios, `-`,
 El `.` y la `/` **no** se ignoran: `ACC 2.5/1 MTC` y `ACC 25/1 MTC` son artículos distintos. Una diferencia de un solo carácter es solo una pista en el Excel, nunca decide (`NXB-63 1P C32` ≠ `NXB-63 2P C32`).
 
 ## Hallazgos sobre el catálogo (hoja «Magnus - …» del Excel)
-Duplicados probables (`PMT_PDDTAB` / `PMT PDDTAB`), códigos con espacios o caracteres invisibles, artículos con stock y sin costo, y costo de venta muy distinto al de compra.
+Duplicados probables (`PMT_PDDTAB` / `PMT PDDTAB`), códigos con espacios o caracteres invisibles, artículos con stock y sin costo, y costo de venta MENOR que el de compra (solo se marca cuando la venta queda por debajo del costo; que sea más cara es lo normal).
 
 ## Pendiente
 - Conectar `leer_articulos()` cuando el chat de la API tenga el cliente de solo lectura (campos de `getproductsv2` sin documentar: no se inventaron).
 - Las altas siguen siendo a mano en Magnus (la API no documenta alta de artículos en el ERP).
+
+## Cómo se lee cada recuadro
+- **Celdas vacías**: nunca quedan en blanco. Llevan `∅` y la razón (por ejemplo «Sin parecido en Magnus: es un alta nueva»). Las columnas para completar a mano («Código definitivo…», «Hecho») sí quedan en blanco a propósito.
+- **Espacios**: todo espacio que sobra (al principio, al final o repetido), espacio duro, tabulación o carácter invisible se dibuja (`·` `⍽` `→` `▯`) y se resalta en fluor, en pantalla y en el Excel (celda amarilla fluor). Un espacio suelto en el medio de un código es normal y no se marca.
+- **Copiar ruta**: cada fila con archivo trae el botón «Copiar ruta» (en «Dar de alta», «Copiar rutas» con la ruta de cada lista donde está el artículo).
+- **Filtro**: los recuadros de más de 6 filas tienen un filtro de texto.
+- **Sin IA**: el cruce es código fijo; las anotaciones solo se leen por palabras clave y se comparan en su recuadro, nunca cambian el resultado.
+- **Velocidad**: el color de cada fila se comprueba abriendo cada lista una sola vez y en paralelo (`Z_HILOS`, por defecto 8).

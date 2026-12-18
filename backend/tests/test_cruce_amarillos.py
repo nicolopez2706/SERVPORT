@@ -379,3 +379,84 @@ def test_categoria_de_las_anotaciones_de_fabri():
     assert c("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA") == "naranja" and c("PONER EN LA LISTA DE MATERIALES") == "poner"
     assert c("ESTE TENIA ESPACIOS ENTRE MEDIO (AHORA EL CODIGO QUE DEJE PUESTO ES EL CORRECTO) HABRIA QUE PONERLE EN LA LISTA DE MATERIALES") == "espacios"
     assert c("") is None
+
+
+# ------------------------------------------------------------------------------------------------------------------ vacíos, espacios, costos, rutas
+def _tabla(r, clave):
+    return [t for t in r["tablas"] if t["clave"] == clave][0]
+
+
+def test_toda_celda_vacia_dice_por_que_esta_vacia():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("", "", "Algo sin codigo ni parecido XYZ"), fila("", "ZZZ-1", "")]), "comprobar_colores": False})
+    celdas = 0
+    for t in r["tablas"]:
+        for f in t["filas"]:
+            for c, v in zip(t["cols"], f):
+                if "completar" in c or c == "Hecho":
+                    continue
+                assert not (v is None or (isinstance(v, str) and not v.strip())), (t["clave"], c)     # nunca en blanco
+                if isinstance(v, str) and v.startswith(ca.VACIO):
+                    celdas += 1
+                    assert len(v) > len(ca.VACIO) + 10                                                 # trae la razón
+    assert celdas
+    alta = _tabla(r, "altas")
+    assert any(v.startswith(ca.VACIO) and "parecido" in v for f in alta["filas"] for v in f if isinstance(v, str))
+    wb = load_workbook(io.BytesIO(base64.b64decode(alta["informe"]["base64"])))                          # el Excel también explica
+    assert any(isinstance(c.value, str) and c.value.startswith(ca.VACIO) for row in wb.active.iter_rows(min_row=2) for c in row)
+
+
+def test_marcar_espacios_solo_marca_lo_que_sobra():
+    assert ca.marcar_espacios("ACA 70 MTC") == "ACA 70 MTC"                       # un espacio en el medio es normal
+    assert ca.marcar_espacios(" AB") == [["·", True], ["AB", False]]
+    assert ca.marcar_espacios("AB ") == [["AB", False], ["·", True]]
+    assert ca.marcar_espacios("A  B") == [["A", False], ["··", True], ["B", False]]
+    s = ca.marcar_espacios("A\u00a0B\u200b")
+    assert [x for x in s if x[1]] == [["⍽", True], ["▯", True]]
+
+
+def test_espacios_resaltados_en_pantalla_datos_y_en_excel():
+    arts = ARTS + [("LEA  1", "Con dos espacios en el medio", "VARIOS", 5, 1), ("LEB   2", "Con tres espacios en el medio", "VARIOS", 5, 1)]
+    exp = [adj("c.xlsx", export("Compra", arts)), adj("v.xlsx", export("Venta", [(c, d, l, p, s) for c, d, l, p, s in arts]))]
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exp, "lista": lista([fila("", "AX-M1R", "Auxiliar")]), "comprobar_colores": False})
+    raros = _tabla(r, "raros")
+    assert raros["total"] >= 2
+    assert all(isinstance(f[0], list) and any(m for _, m in f[0]) for f in raros["filas"])              # segmentos marcados
+    wb = load_workbook(io.BytesIO(base64.b64decode(raros["informe"]["base64"])))
+    assert all(wb.active.cell(row=i, column=1).fill.fgColor.rgb.endswith("FFFF00") for i in range(2, raros["total"] + 2))
+    corr = _tabla(r, "corregir")
+    assert any(m for f in corr["filas"] for c in f[2:4] if isinstance(c, list) for _, m in c)
+
+
+def test_costo_solo_se_marca_cuando_la_venta_es_menor_que_la_compra():
+    arts = [("OK-1", "Venta 50% mayor", "X", 100, 1), ("BAJO-1", "Venta menor", "X", 100, 1), ("IGUAL-1", "Venta igual", "X", 100, 1)]
+    comp = adj("c.xlsx", export("Compra", arts))
+    ven = adj("v.xlsx", export("Venta", [("OK-1", "Venta 50% mayor", "X", 150, 1), ("BAJO-1", "Venta menor", "X", 80, 1), ("IGUAL-1", "Venta igual", "X", 100, 1)]))
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": [comp, ven], "lista": lista([fila("", "OK-1", "x")]), "comprobar_colores": False})
+    t = _tabla(r, "ventamenor")
+    assert [f[0] for f in t["filas"]] == ["BAJO-1"]
+    assert t["filas"][0][4] == 20.0
+    assert "ventadist" not in [x["clave"] for x in r["tablas"]]
+
+
+def test_cada_fila_trae_la_ruta_para_copiarla():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("", "ZZZ-1", "Nuevo", prod="P1"), fila("", "ZZZ-1", "Nuevo", prod="P2")]), "comprobar_colores": False})
+    alta = _tabla(r, "altas")
+    i = alta["cols"].index("Rutas de las listas")
+    assert alta["filas"][0][i] == "Z:\\carpeta\\lista.ods"
+    assert alta["cols"][-1] == "Rutas de las listas" and "Hecho" not in alta["cols"]              # las columnas para completar quedan solo en el Excel
+    q = _tabla(r, "quitar")
+    assert q["cols"][-1] == "Archivo (ruta completa)"                                              # la ruta se ve en pantalla (botón «Copiar ruta»)
+
+
+def test_comprobar_colores_lee_las_listas_en_paralelo(tmp_path, monkeypatch):
+    llamadas = []
+
+    def falso(ruta):
+        llamadas.append(ruta)
+        return [[("Código", None)], [("AB-1", "#FFFF00"), ("algo", None)]]
+    monkeypatch.setattr(ca, "_leer_lista", falso)
+    monkeypatch.setattr(ca.Path, "is_file", lambda self: True)
+    filas = [{"ruta": f"Z:\\p{i % 3}.ods", "fila": 2, "codigo": "AB-1", "detalle": "x"} for i in range(9)]
+    res = ca.comprobar_colores(filas)
+    assert sorted(set(llamadas)) == ["Z:\\p0.ods", "Z:\\p1.ods", "Z:\\p2.ods"] and len(llamadas) == 3          # cada lista se abre una sola vez
+    assert res == {"amarillo": 9} and all(f["color_real"] == "amarillo" for f in filas)
