@@ -52,7 +52,7 @@ def test_solo_sistemas_ve_y_borra(b):
         with pytest.raises(PermissionDenied):
             borrado.vista(u[k], "pedidos", {})
         with pytest.raises(PermissionDenied):
-            borrado.borrar(u[k], "pedidos", {}, "123456", 1, "BORRAR")
+            borrado.borrar(u[k], "pedidos", {}, "123456", 1, "clave1234")
         with pytest.raises(PermissionDenied):
             borrado.poner_pin(u[k], "123456", password="clave1234")
     assert borrado.estado(u["sis1@x"])["pin"]["tiene"] is False
@@ -83,22 +83,26 @@ def test_cambiar_pin_pide_el_actual_o_la_clave(b):
     with pytest.raises(ValueError):
         borrado.poner_pin(u["sis1@x"], "654321", pin_actual="654321")      # igual al actual
     borrado.poner_pin(u["sis1@x"], "111111", password="clave1234")          # lo olvidó: usa la clave
-    assert borrado.borrar(u["sis1@x"], "auditoria", {"texto": "clave"}, "111111", 1, "BORRAR")["borrados"] == 1
+    assert borrado.borrar(u["sis1@x"], "auditoria", {"texto": "clave"}, "111111", 1, "clave1234")["borrados"] == 1
 
 
-def test_borrar_pide_pin_y_palabra(b):
+def test_borrar_pide_pin_y_clave(b):
     borrado, u, _ = b
     s = u["sis1@x"]
     with pytest.raises(ValueError):                                   # sin PIN creado
-        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "BORRAR")
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "clave1234")
     crear_pin(borrado, s)
     with pytest.raises(ValueError):
-        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "borrar")           # falta la palabra exacta
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "")                  # falta la clave
+    with pytest.raises(PermissionDenied) as e:
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "otra-clave")        # clave de SERVPORT equivocada
+    assert "clave" in str(e.value).lower()
     with pytest.raises(PermissionDenied):
-        borrado.borrar(s, "pedidos", {"ids": "3"}, "999999", 1, "BORRAR")
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "999999", 1, "clave1234")
     with pytest.raises(PermissionDenied):
-        borrado.borrar(s, "pedidos", {"ids": "3"}, "", 1, "BORRAR")
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "", 1, "clave1234")
     assert contar("orders", "id=3") == 1                               # nada se borró
+    assert contar("borrado_registro", "accion LIKE 'PIN incorrecto%'") == 3         # la clave equivocada también cuenta como intento
 
 
 def test_cada_persona_tiene_su_pin(b):
@@ -106,8 +110,8 @@ def test_cada_persona_tiene_su_pin(b):
     crear_pin(borrado, u["sis1@x"], "123456")
     crear_pin(borrado, u["sis2@x"], "777777")
     with pytest.raises(PermissionDenied):                              # el PIN de otra persona no sirve
-        borrado.borrar(u["sis2@x"], "pedidos", {"ids": "3"}, "123456", 1, "BORRAR")
-    assert borrado.borrar(u["sis2@x"], "pedidos", {"ids": "3"}, "777777", 1, "BORRAR")["borrados"] == 1
+        borrado.borrar(u["sis2@x"], "pedidos", {"ids": "3"}, "123456", 1, "clave1234")
+    assert borrado.borrar(u["sis2@x"], "pedidos", {"ids": "3"}, "777777", 1, "clave1234")["borrados"] == 1
 
 
 def test_bloqueo_tras_cinco_intentos(b):
@@ -116,13 +120,13 @@ def test_bloqueo_tras_cinco_intentos(b):
     crear_pin(borrado, s)
     for i in range(4):
         with pytest.raises(PermissionDenied) as e:
-            borrado.borrar(s, "pedidos", {"ids": "3"}, "000000", 1, "BORRAR")
+            borrado.borrar(s, "pedidos", {"ids": "3"}, "000000", 1, "clave1234")
         assert "intentos" in str(e.value)
     with pytest.raises(PermissionDenied) as e:
-        borrado.borrar(s, "pedidos", {"ids": "3"}, "000000", 1, "BORRAR")
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "000000", 1, "clave1234")
     assert "bloque" in str(e.value)
     with pytest.raises(PermissionDenied) as e:                          # ahora ni el PIN correcto sirve
-        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "BORRAR")
+        borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "clave1234")
     assert "bloqueado" in str(e.value)
     assert borrado.estado(s)["pin"]["bloqueado_min"] > 0
     assert contar("orders", "id=3") == 1
@@ -132,7 +136,7 @@ def test_bloqueo_tras_cinco_intentos(b):
     con.execute("UPDATE borrado_pin SET bloqueado_hasta='2000-01-01T00:00:00'")
     con.commit()
     con.close()
-    assert borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "BORRAR")["borrados"] == 1
+    assert borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "clave1234")["borrados"] == 1
 
 
 def test_pin_correcto_reinicia_los_fallos(b):
@@ -141,11 +145,11 @@ def test_pin_correcto_reinicia_los_fallos(b):
     crear_pin(borrado, s)
     for _ in range(3):
         with pytest.raises(PermissionDenied):
-            borrado.borrar(s, "pedidos", {"ids": "3"}, "000000", 1, "BORRAR")
-    borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "BORRAR")
+            borrado.borrar(s, "pedidos", {"ids": "3"}, "000000", 1, "clave1234")
+    borrado.borrar(s, "pedidos", {"ids": "3"}, "123456", 1, "clave1234")
     for _ in range(4):                                                  # empieza de cero: no se bloquea con 4 más
         with pytest.raises(PermissionDenied):
-            borrado.borrar(s, "pedidos", {"ids": "1"}, "000000", 1, "BORRAR")
+            borrado.borrar(s, "pedidos", {"ids": "1"}, "000000", 1, "clave1234")
     assert borrado.estado(s)["pin"]["bloqueado_min"] == 0
 
 
@@ -165,13 +169,13 @@ def test_borrar_pedidos_con_eventos_respaldos_y_auditoria_opcional(b):
     borrado, u, tmp = b
     s = u["sis1@x"]
     crear_pin(borrado, s)
-    r = borrado.borrar(s, "pedidos", {"ids": "1, 2"}, "123456", 2, "BORRAR")
+    r = borrado.borrar(s, "pedidos", {"ids": "1, 2"}, "123456", 2, "clave1234")
     assert r["borrados"] == 2
     assert contar("orders") == 2 and contar("events", "order_id IN (1,2)") == 0 and contar("events") == 2
     assert not (tmp / "data" / "respaldos" / "pedido_1").exists() and not (tmp / "data" / "respaldos" / "pedido_2").exists()
     assert (tmp / "data" / "respaldos" / "pedido_3").exists()
     assert contar("audit", "target IN ('#1','#2')") == 2                  # la auditoría se queda salvo que se pida
-    r = borrado.borrar(s, "pedidos", {"ids": "3", "con_auditoria": True}, "123456", 1, "BORRAR")
+    r = borrado.borrar(s, "pedidos", {"ids": "3", "con_auditoria": True}, "123456", 1, "clave1234")
     assert r["auditoria_extra"] == 1 and contar("audit", "target='#3'") == 0 and contar("audit", "target='#4'") == 1
 
 
@@ -180,7 +184,7 @@ def test_pedido_ejecutando_nunca_se_borra(b):
     s = u["sis1@x"]
     crear_pin(borrado, s)
     with pytest.raises(ValueError):
-        borrado.borrar(s, "pedidos", {"ids": "4"}, "123456", 0, "BORRAR")
+        borrado.borrar(s, "pedidos", {"ids": "4"}, "123456", 0, "clave1234")
     assert contar("orders", "id=4") == 1
 
 
@@ -189,7 +193,7 @@ def test_la_cantidad_tiene_que_coincidir_con_la_vista(b):
     s = u["sis1@x"]
     crear_pin(borrado, s)
     with pytest.raises(ValueError) as e:
-        borrado.borrar(s, "pedidos", {"persona": "prueba"}, "123456", 5, "BORRAR")
+        borrado.borrar(s, "pedidos", {"persona": "prueba"}, "123456", 5, "clave1234")
     assert "cambió" in str(e.value)
     assert contar("orders") == 4
 
@@ -201,7 +205,7 @@ def test_auditoria_con_filtros(b):
     assert borrado.vista(s, "auditoria", {"desde": "2026-12-02", "hasta": "2026-12-03"})["total"] == 2
     assert borrado.vista(s, "auditoria", {"persona": "sis1"})["total"] == 1
     assert borrado.vista(s, "auditoria", {"texto": "Creó"})["total"] == 4
-    borrado.borrar(s, "auditoria", {"desde": "2026-12-02", "hasta": "2026-12-03"}, "123456", 2, "BORRAR")
+    borrado.borrar(s, "auditoria", {"desde": "2026-12-02", "hasta": "2026-12-03"}, "123456", 2, "clave1234")
     assert contar("audit", "substr(at,1,10) IN ('2026-12-02','2026-12-03')") == 0
     assert contar("audit", "substr(at,1,10)='2026-12-01'") == 1
     with pytest.raises(ValueError):
@@ -226,7 +230,7 @@ def test_otras_categorias(b):
     for cat, tabla in [("solicitudes", "requests"), ("derivaciones", "derivaciones"), ("lexa_memoria", "lexa_memoria"),
                        ("avisos_produccion", "produccion_envios"), ("auditoria_cronos", "cr_auditoria")]:
         assert borrado.vista(s, cat, {})["total"] == 1
-        assert borrado.borrar(s, cat, {}, "123456", 1, "BORRAR")["borrados"] == 1
+        assert borrado.borrar(s, cat, {}, "123456", 1, "clave1234")["borrados"] == 1
         assert contar(tabla) == 0
     with pytest.raises(ValueError):
         borrado.vista(s, "usuarios", {})                                  # los usuarios NO se pueden borrar por acá
@@ -237,7 +241,7 @@ def test_constancia_del_borrado_no_se_borra_y_no_guarda_contenido(b):
     borrado, u, _ = b
     s = u["sis1@x"]
     crear_pin(borrado, s)
-    borrado.borrar(s, "pedidos", {"ids": "1"}, "123456", 1, "BORRAR")
+    borrado.borrar(s, "pedidos", {"ids": "1"}, "123456", 1, "clave1234")
     reg = borrado.registro(s)
     mio = [r for r in reg if r["accion"] == "Borró"][0]
     assert mio["by"] == "sis1@x" and mio["categoria"] == "pedidos" and mio["cantidad"] == 1 and '"ids": [1]' in mio["filtros"]
@@ -245,7 +249,7 @@ def test_constancia_del_borrado_no_se_borra_y_no_guarda_contenido(b):
     with pytest.raises(ValueError):                                     # no existe categoría para borrar la constancia
         borrado.vista(s, "borrado_registro", {})
     # ni siquiera borrando toda la auditoría se toca la constancia
-    borrado.borrar(s, "auditoria", {}, "123456", borrado.vista(s, "auditoria", {})["total"], "BORRAR")
+    borrado.borrar(s, "auditoria", {}, "123456", borrado.vista(s, "auditoria", {})["total"], "clave1234")
     assert contar("borrado_registro", "accion='Borró'") == 2
 
 
@@ -261,8 +265,8 @@ def test_rutas_http(b):
     assert router.dispatch("POST", "/api/borrado/pin", {}, {"pin": "123456", "password": "clave1234"}, sis)[0] == 200
     cod, v = router.dispatch("POST", "/api/borrado/vista", {}, {"categoria": "pedidos", "filtros": {"ids": "3"}}, sis)
     assert cod == 200 and v["total"] == 1
-    assert router.dispatch("POST", "/api/borrado/ejecutar", {}, {"categoria": "pedidos", "filtros": {"ids": "3"}, "pin": "0", "esperado": 1, "confirmo": "BORRAR"}, sis)[0] == 403
-    cod, r = router.dispatch("POST", "/api/borrado/ejecutar", {}, {"categoria": "pedidos", "filtros": {"ids": "3"}, "pin": "123456", "esperado": 1, "confirmo": "BORRAR"}, sis)
+    assert router.dispatch("POST", "/api/borrado/ejecutar", {}, {"categoria": "pedidos", "filtros": {"ids": "3"}, "pin": "0", "esperado": 1, "password": "clave1234"}, sis)[0] == 403
+    cod, r = router.dispatch("POST", "/api/borrado/ejecutar", {}, {"categoria": "pedidos", "filtros": {"ids": "3"}, "pin": "123456", "esperado": 1, "password": "clave1234"}, sis)
     assert cod == 200 and r["borrados"] == 1
     assert router.dispatch("GET", "/api/borrado/registro", {}, {}, ing)[0] == 403
 

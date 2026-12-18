@@ -89,7 +89,7 @@ ROUTES = [
     ("GET", r"/api/borrado", lambda u, m, q, b: borrado.estado(u)),
     ("POST", r"/api/borrado/pin", lambda u, m, q, b: borrado.poner_pin(u, b.get("pin"), b.get("password", ""), b.get("pin_actual", ""))),
     ("POST", r"/api/borrado/vista", lambda u, m, q, b: borrado.vista(u, b.get("categoria"), b.get("filtros"))),
-    ("POST", r"/api/borrado/ejecutar", lambda u, m, q, b: borrado.borrar(u, b.get("categoria"), b.get("filtros"), b.get("pin"), b.get("esperado"), b.get("confirmo"))),
+    ("POST", r"/api/borrado/ejecutar", lambda u, m, q, b: borrado.borrar(u, b.get("categoria"), b.get("filtros"), b.get("pin"), b.get("esperado"), b.get("password"))),
     ("GET", r"/api/borrado/registro", lambda u, m, q, b: borrado.registro(u)),
     ("POST", r"/api/orders/(\d+)/skip-pending", lambda u, m, q, b: services.omitir_pendientes(u, int(m[0]), b.get("comment", ""))),
     ("POST", r"/api/orders/(\d+)/reject", lambda u, m, q, b: services.reject(u, int(m[0]), b.get("comment", ""))),

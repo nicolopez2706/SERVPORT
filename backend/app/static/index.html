@@ -1366,7 +1366,7 @@ V.borrado = async () => {
     ${v.advertencias.map((a) => `<div class="notice warn">${esc(a)}</div>`).join('')}
     ${ok ? `<div style="overflow:auto"><table><tbody>${v.muestra.map((m) => `<tr><td class="small">${esc(m.texto)}</td></tr>`).join('')}</tbody></table></div>${v.total > v.muestra.length ? `<p class="muted small">Se muestran los primeros ${v.muestra.length}; se borran los ${v.total.toLocaleString('es-AR')}.</p>` : ''}
     <form data-form="borejecutar"><div class="two"><div class="f"><label for="bx-pin">Tu PIN</label><input id="bx-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required></div>
-    <div class="f"><label for="bx-ok">Para confirmar, escribí BORRAR</label><input id="bx-ok" name="confirmo" autocomplete="off" required></div></div>
+    <div class="f"><label for="bx-ok">Para confirmar, tu clave de SERVPORT</label><input id="bx-ok" name="password" type="password" autocomplete="current-password" required></div></div>
     <div class="acts"><button class="btn bad">${ic('trash')} Borrar ${v.total.toLocaleString('es-AR')} para siempre</button></div></form>` : '<p class="muted">No hay nada para borrar con esos filtros.</p>'}</div>`;
   }
   const regs = BOR.reg || [];
@@ -1708,7 +1708,7 @@ document.addEventListener('submit', (e) => {
       }
       case 'borejecutar': {
         const v = BOR.vista; if (!v) throw new Error('Primero mirá qué se borraría.');
-        try { const r = await api('POST', '/api/borrado/ejecutar', { categoria: v.categoria, filtros: BOR.filtros, pin: d.pin, esperado: v.total, confirmo: d.confirmo }); toast(`Se borraron ${r.borrados.toLocaleString('es-AR')}`); if (r.avisos && r.avisos.length) toast(r.avisos[0], true); }
+        try { const r = await api('POST', '/api/borrado/ejecutar', { categoria: v.categoria, filtros: BOR.filtros, pin: d.pin, esperado: v.total, password: d.password }); toast(`Se borraron ${r.borrados.toLocaleString('es-AR')}`); if (r.avisos && r.avisos.length) toast(r.avisos[0], true); }
         finally { BOR.reg = null; }
         BOR.vista = null; return render();
       }

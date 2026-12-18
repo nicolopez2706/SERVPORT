@@ -2,7 +2,7 @@
 
 Reglas:
   - Solo el área Sistemas (permiso «borrado»).
-  - SIEMPRE con el PIN propio de cada persona: se pide en cada borrado, no queda habilitado. El PIN se guarda cifrado (scrypt) y,
+  - SIEMPRE con el PIN propio de cada persona y su clave de SERVPORT: se piden en cada borrado, no queda nada habilitado. El PIN se guarda cifrado (scrypt) y,
     tras 5 intentos equivocados, se bloquea 15 minutos.
   - Primero se ve qué se borraría (vista previa, sin PIN); al borrar se vuelve a calcular y tiene que dar la misma cantidad.
   - Cada borrado deja una constancia (quién, cuándo, qué, cuántos y con qué filtros; nunca el contenido) en `borrado_registro`,
@@ -283,17 +283,20 @@ def _auditoria_de(con, ids, contar=False):
     return n
 
 
-def borrar(user, categoria, filtros, pin, esperado, confirmo):
-    """Borra de verdad. Pide el PIN de quien lo hace, que la cantidad coincida con la vista previa y que se escriba BORRAR."""
+def borrar(user, categoria, filtros, pin, esperado, password):
+    """Borra de verdad. Pide el PIN y la clave de ingreso al SERVPORT de quien lo hace, y que la cantidad coincida con la vista previa."""
     services.require(user, "borrado")
     if categoria not in CATEGORIAS:
         raise ValueError("Elegí qué querés borrar.")
-    if str(confirmo or "").strip() != "BORRAR":
-        raise ValueError("Para confirmar, escribí la palabra BORRAR.")
+    if not password:
+        raise ValueError("Para confirmar, escribí tu clave de SERVPORT.")
     f = _limpiar_filtros(filtros)
     con = connect()
     try:
         _verificar_pin(con, user["email"], pin)                    # un PIN equivocado cuenta el intento y deja constancia
+        u = con.execute("SELECT pw_hash FROM users WHERE email=? AND active=1", (user["email"],)).fetchone()
+        if not u or not check_password(str(password), u["pw_hash"]):   # una clave equivocada cuenta como un intento más
+            raise services.PermissionDenied(_fallo(con, user["email"]).replace("PIN incorrecto", "Tu clave de SERVPORT no es correcta"))
         rows, _, _ = _buscar(con, categoria, f)
         if esperado is None or int(esperado) != len(rows):
             con.commit()
