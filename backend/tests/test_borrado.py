@@ -265,3 +265,12 @@ def test_rutas_http(b):
     cod, r = router.dispatch("POST", "/api/borrado/ejecutar", {}, {"categoria": "pedidos", "filtros": {"ids": "3"}, "pin": "123456", "esperado": 1, "confirmo": "BORRAR"}, sis)
     assert cod == 200 and r["borrados"] == 1
     assert router.dispatch("GET", "/api/borrado/registro", {}, {}, ing)[0] == 403
+
+
+def test_estado_inexistente_avisa_y_cualquier_estado_se_borra(b):
+    borrado, u, _ = b
+    s = u["sis1@x"]
+    crear_pin(borrado, s)
+    v = borrado.vista(s, "pedidos", {"estado": "pruebas"})
+    assert v["total"] == 0 and any("Ningún registro tiene el estado" in a for a in v["advertencias"])
+    assert borrado.vista(s, "pedidos", {"ids": "1, 2, 3, 4"})["total"] == 3          # completado, falló y rechazado entran sin importar el estado

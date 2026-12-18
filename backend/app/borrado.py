@@ -257,6 +257,8 @@ def vista(user, categoria, filtros):
         if categoria == "pedidos" and f.get("con_auditoria") and rows:
             extra = _auditoria_de(con, [r["id"] for r in rows], contar=True)
             avis.append(f"Además se borran {extra} anotaciones de la auditoría que hablan de esos pedidos.")
+        if not rows and f.get("estado"):
+            avis.append(f"Ningún registro tiene el estado «{f['estado']}». El estado tiene que ser exacto (por ejemplo cancelado, falló, revertido); si querés cualquiera, dejalo vacío.")
         if not f:
             avis.append("No pusiste ningún filtro: se borra TODO lo de esta categoría.")
         if categoria == "pedidos":
