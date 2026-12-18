@@ -1234,32 +1234,30 @@ V['cruce-magnus'] = async () => head('cruce-magnus', 'Cruce con Magnus', 'Subí 
 
 /* ---- Cruce de amarillos con Magnus: qué hay que hacer con cada fila amarilla de las listas (solo lee; no cambia planillas ni Magnus) ---- */
 const CRUCEAM = { r: null, est: null };
-const CAM_ORDEN = ['Quitar el amarillo (ya está en Magnus)', 'Poner el código en la lista (ya existe en Magnus)', 'Cambiar el código en la lista', 'Confirmar si ya existe', 'Dar de alta en Magnus', 'Derivar a Ingeniería', 'Confirmar con la exportación (la API no lo ve)'];
-const CAM_TINT = { 'Quitar el amarillo (ya está en Magnus)': ['check-circle', 't-gr'], 'Poner el código en la lista (ya existe en Magnus)': ['check-circle', 't-gr'], 'Cambiar el código en la lista': ['swap', 't-in'], 'Confirmar si ya existe': ['search', 't-am'], 'Dar de alta en Magnus': ['tag', 't-or'], 'Derivar a Ingeniería': ['users', 't-tl'], 'Confirmar con la exportación (la API no lo ve)': ['alert', 't-am'] };
+const CAM_ORDEN = ['Quitar el amarillo (ya está en Magnus)', 'Cambiar el código en la lista', 'Confirmar si ya existe', 'Dar de alta en Magnus', 'Derivar a Ingeniería', 'Confirmar con la exportación (la API no lo ve)'];
+const CAM_TINT = { 'Quitar el amarillo (ya está en Magnus)': ['check-circle', 't-gr'], 'Cambiar el código en la lista': ['swap', 't-in'], 'Confirmar si ya existe': ['search', 't-am'], 'Dar de alta en Magnus': ['tag', 't-or'], 'Derivar a Ingeniería': ['users', 't-tl'], 'Confirmar con la exportación (la API no lo ve)': ['alert', 't-am'] };
+// una celda puede ser texto o una lista de segmentos [texto, marcado]: lo marcado es lo que cambia entre el código de la lista y el de Magnus
+const camCelda = (v) => (Array.isArray(v) ? `<span class="mono">${v.map((s) => (s[1] ? `<mark>${esc(s[0])}</mark>` : esc(s[0]))).join('')}</span>` : esc(v == null ? '' : v));
+const camTabla = (t) => `<details class="omit" ${t.total ? 'open' : ''}><summary><b>${esc(t.titulo)}</b> · ${t.total}</summary>`
+  + (t.ayuda ? `<p class="small muted">${esc(t.ayuda)}</p>` : '')
+  + (t.total ? `<div class="pick" style="max-height:340px"><table class="rows"><thead><tr>${t.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((v) => `<td class="small">${camCelda(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+    + (t.total > t.filas.length ? `<p class="small muted">Se muestran las primeras ${t.filas.length}; el Excel trae las ${t.total}.</p>` : '')
+    + `<div class="acts"><button type="button" class="btn sm" data-act="cruceamtabla" data-clave="${esc(t.clave)}">${ic('arrow-right')} Exportar este recuadro a Excel</button></div>`
+    : `<p class="small muted">${esc(t.vacio)}</p>`) + '</details>';
 function cruceAmResultado(r) {
-  const t = r.totales, acc = t.por_accion || {};
-  const filasDe = (...nombres) => r.filas.filter((x) => nombres.includes(x.accion));
-  const magnusTxt = (x) => (x.magnus && x.magnus[0] ? `${x.magnus[0].codigo} · ${x.magnus[0].detalle}` : '');
-  const fv = r.verificacion;
+  const t = r.totales, acc = t.por_accion || {}, fv = r.verificacion, col = t.colores || {};
+  const colTxt = Object.keys(col).length ? ` Color real leído de las listas: ${Object.entries(col).map(([k, n]) => `${n} ${esc(k)}`).join(', ')}.` : '';
   return `<div class="tiles">${CAM_ORDEN.filter((a) => acc[a]).map((a) => tile(acc[a], a.toLowerCase(), CAM_TINT[a][0], CAM_TINT[a][1])).join('')}</div>`
     + (r.avisos || []).map((a) => `<div class="notice">${esc(a)}</div>`).join('')
-    + (r.recortado ? '<div class="notice info">Acá se muestran las primeras 500 filas de cada lista. El Excel trae todo.</div>' : '')
-    + `<div class="panel">${h2i('clipboard', 'Resumen')}<p class="small muted">${t.filas} filas amarillas (${esc(r.origen)}) cruzadas con <b>${r.articulos_magnus}</b> artículos de Magnus${r.fuente && r.fuente.cobertura === 'completa' ? '' : ' (<b>cobertura parcial</b>: la API no ve todo Magnus)'}. Para dar de alta hay <b>${t.altas}</b> artículos distintos (varios aparecen en más de una lista).</p>`
-    + (fv ? `<p class="small">De las <b>${fv.con_anotacion}</b> filas con anotación de quien revisó: <b>${fv.coincide}</b> coinciden con Magnus, ${fv.a_medias} a medias, <b>${fv.no_coincide}</b> no coinciden y ${fv.a_confirmar} hay que confirmarlas.</p>` : '')
+    + `<div class="panel">${h2i('clipboard', 'Resumen')}<p class="small muted">${t.filas} filas (${esc(r.origen)}) cruzadas con <b>${r.articulos_magnus}</b> artículos de Magnus${r.fuente && r.fuente.cobertura === 'completa' ? '' : ' (<b>cobertura parcial</b>: la API no ve todo Magnus)'}. Para dar de alta hay <b>${t.altas}</b> artículos distintos (varios aparecen en más de una lista).${colTxt}</p>`
+    + (fv ? `<p class="small">Anotaciones de quien revisó (solo comparación, no cambian el resultado): <b>${fv.con_anotacion}</b> filas; <b>${fv.coincide}</b> coinciden con Magnus, ${fv.a_medias} a medias, <b>${fv.no_coincide}</b> no coinciden y ${fv.a_confirmar} a confirmar.</p>` : '')
     + `<div class="acts"><button class="btn primary" data-act="cruceamdl">${ic('arrow-right')} Descargar el Excel con todo</button></div></div>`
-    + (fv ? cruceTabla('Anotaciones que NO coinciden con Magnus (revisar primero)', [['Anotó', (x) => x.obs], ['Código en la lista', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle], ['Qué dice Magnus', (x) => x.detalle_veredicto], ['¿Coincide?', (x) => x.veredicto]],
-      r.filas.filter((x) => ['No coincide', 'A confirmar', 'Coincide a medias'].includes(x.veredicto)), 'Todas las anotaciones coinciden con Magnus.') : '')
-    + cruceTabla('Código para corregir en la lista', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código que hay', (x) => x.codigo, 'mono'], ['Código que tiene que quedar', (x) => x.codigo_a_usar, 'mono'], ['Qué hacer', (x) => x.accion]], filasDe('Cambiar el código en la lista', 'Poner el código en la lista (ya existe en Magnus)'), 'No hay códigos para corregir.')
-    + cruceTabla('Dar de alta en Magnus (sin repetir)', [['Código', (x) => x.codigo, 'mono'], ['Descripción', (x) => x.detalle], ['En listas', (x) => x.en_listas], ['Línea sugerida', (x) => x.linea_sugerida], ['Cercano en Magnus', (x) => (x.parecidos && x.parecidos[0] ? `${x.parecidos[0].codigo}${x.parecidos[0].mismos_valores ? '' : ' (valores distintos)'}` : '')]], r.altas, 'No hay artículos para dar de alta.')
-    + cruceTabla('Confirmar si ya existe', [['Código en la lista', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle], ['Posible artículo', magnusTxt], ['Por qué', (x) => x.motivo]], filasDe('Confirmar si ya existe', 'Confirmar con la exportación (la API no lo ve)'), 'Nada para confirmar.')
-    + cruceTabla('Quitar el amarillo (ya está en Magnus)', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código', (x) => x.codigo, 'mono'], ['Avisos', (x) => (x.avisos || []).join('; ')]], filasDe('Quitar el amarillo (ya está en Magnus)'), 'Ninguno.')
-    + cruceTabla('Para Ingeniería (naranja)', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle]], filasDe('Derivar a Ingeniería'), 'Ninguno.')
-    + (r.calidad ? `<div class="panel">${h2i('shield', 'De paso: calidad del catálogo de Magnus')}<p class="small muted">${r.calidad.duplicados} posibles duplicados · ${r.calidad.espacios_extremos} códigos con espacios o caracteres invisibles · ${r.calidad.stock_sin_costo} artículos con stock y sin costo · ${r.calidad.diferencia_grande} con costo de venta muy distinto al de compra. El detalle está en el Excel.</p></div>` : '');
+    + (r.tablas || []).map(camTabla).join('');
 }
 V['cruce-amarillos'] = async () => {
   try { CRUCEAM.est = await api('GET', '/api/cruce-amarillos/estado'); } catch (e) { CRUCEAM.est = null; }
   const est = CRUCEAM.est || {}, g = est.guardado;
-  return head('cruce-amarillos', 'Cruce de amarillos con Magnus', 'Para cada fila amarilla de las listas de materiales te digo qué hacer: quitar el color porque ya existe en Magnus, corregir el código, dar de alta o pasarlo a Ingeniería. Solo lee: no cambia planillas ni Magnus.')
+  return head('cruce-amarillos', 'Cruce de amarillos con Magnus', 'Para cada fila pintada de amarillo en las listas de materiales te digo qué hacer: quitar el color porque ya existe en Magnus, corregir el código, confirmar un parecido o dar de alta. Decide solo por el color de la fila y por lo que hay en Magnus; las anotaciones de otras personas no cambian nada. Solo lee: no cambia planillas ni Magnus.')
     + `<div class="panel"><form data-form="cruceam">
     <div class="f"><label>Artículos de Magnus</label>
       ${g ? `<label class="small"><input type="radio" name="fuente" value="guardado" checked> Usar la última exportación guardada (${esc(g.guardado || '')}; ${(g.archivos || []).length} archivos). Es una foto de ese día.</label>` : ''}
@@ -1269,7 +1267,8 @@ V['cruce-amarillos'] = async () => {
       <div class="hint">Las 4 exportaciones «Inventario de artículos valorizado»: productos (líneas 1 a 499) e insumos (500 a 999), cada uno «enfoque compra» y «enfoque venta». Se guardan para la próxima vez.</div></div>
     <div class="f"><label>Filas amarillas</label>
       ${est.lista_del_portal ? '<label class="small"><input type="radio" name="origen" value="portal" checked> Las del último recorrido de Z:</label><label class="small"><input type="radio" name="origen" value="planilla"> Subir la planilla de amarillos (con anotaciones de quien la revisó)</label>' : '<div class="small muted">Subí la planilla de amarillos que se baja de «Listas: naranja y amarillo».</div>'}
-      <input id="cam_lista" name="lista" type="file" accept=".xlsx,.xls,.ods,.csv"></div>
+      <input id="cam_lista" name="lista" type="file" accept=".xlsx,.xls,.ods,.csv">
+      <label class="small"><input type="checkbox" name="colores" checked> Comprobar el color de cada fila en la lista original (solo lectura; tarda un poco más)</label></div>
     <div class="acts"><button class="btn primary" type="submit">${ic('search')} Cruzar</button></div></form></div><div id="cruceambox">${CRUCEAM.r ? cruceAmResultado(CRUCEAM.r) : ''}</div>`;
 };
 
@@ -1619,6 +1618,7 @@ document.addEventListener('click', (e) => {
     if (a === 'pzrej') return modal(`${h2i('alert', 'Rechazar el pase')}<div class="f"><label for="pzm">Motivo (obligatorio)</label><input id="pzm"></div><div class="acts"><button class="btn bad" data-act="dopzrej" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
+    if (a === 'cruceamtabla') { const tb = CRUCEAM.r && (CRUCEAM.r.tablas || []).find((x) => x.clave === t.dataset.clave); if (tb) bajarXlsx(tb.informe); return; }
     if (a === 'cruceamdl') { const r = CRUCEAM.r && CRUCEAM.r.informe; if (!r) return; bajarXlsx(r); return; }
     if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; bajarXlsx(r); return; }
     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
@@ -1735,7 +1735,7 @@ document.addEventListener('submit', (e) => {
         if (archivos.some((a) => a.size > 20 * 1048576) || (lf && lf.size > 20 * 1048576)) return toast('Cada archivo puede pesar hasta 20 MB.', true);
         const btn = f.querySelector('button[type=submit]'); const btnHtml = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Cruzando…';
         try {
-          const body = { fuente };
+          const body = { fuente, comprobar_colores: !!f.querySelector('[name=colores]')?.checked };
           if (fuente === 'exportaciones') body.exportaciones = await Promise.all(archivos.map(leer));
           if (lf && d.origen !== 'portal') body.lista = await leer(lf);
           CRUCEAM.r = await api('POST', '/api/cruce-amarillos', body);

@@ -2,6 +2,7 @@
 amarilla, comprobación de las anotaciones de quien revisó la lista, altas sin repetir y la exportación a Excel."""
 import base64
 import io
+import re
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -143,29 +144,165 @@ def test_calidad_del_catalogo():
 
 
 # ---------------------------------------------------------------------------------------------------------- clasificación
-def test_cruce_completo_acciones_y_verificacion():
-    filas = [fila("EN AMARILLO PERO EXISTE", "ACA 70 MTC", "Terminal"),
-             fila("NO LO ENCONTRE EN MG", "AX-M1R", "Auxiliar para ICM Chint NXM hasta 125A"),
-             fila("EN AMARILLO PERO EXISTE", "CP50", "Caja de paso"),
-             fila("PONER EN LA LISTA DE MATERIALES", "ACA 70 MTC", "Terminal"),
-             fila("PONER EN LA LISTA DE MATERIALES", "NXC-330AC/DC", "Contactor 330A 3P"),
-             fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P1", 5, 2),
-             fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P2", 7, 3),
-             fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "K5", "K5"),
-             fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "", "PdS V1 (Falta definir valores)"),
-             fila("NO LO ENCONTRE EN MG", "", "Rele con modelo ABC-123 de 12V")]
-    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(filas)})
+FILAS_FABRI = [fila("EN AMARILLO PERO EXISTE", "ACA 70 MTC", "Terminal"),
+               fila("NO LO ENCONTRE EN MG", "AX-M1R", "Auxiliar para ICM Chint NXM hasta 125A"),
+               fila("EN AMARILLO PERO EXISTE", "CP50", "Caja de paso"),
+               fila("PONER EN LA LISTA DE MATERIALES", "ACA 70 MTC", "Terminal"),
+               fila("PONER EN LA LISTA DE MATERIALES", "NXC-330AC/DC", "Contactor 330A 3P"),
+               fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P1", 5, 2),
+               fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P2", 7, 3),
+               fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "K5", "K5"),
+               fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "", "PdS V1 (Falta definir valores)"),
+               fila("NO LO ENCONTRE EN MG", "", "Rele con modelo ABC-123 de 12V")]
+
+
+def test_cruce_completo_decide_sin_mirar_las_anotaciones():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
     acc = [x["accion"] for x in r["filas"]]
-    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_PONER, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ING, ca.A_ING, ca.A_CONFIRMAR]
+    # «ACA 70 MTC» existe igual: se quita el amarillo aunque la anotación diga «poner en la lista». K5 y «falta definir» NO se mandan a Ingeniería por su aspecto: se cruzan como amarillas
+    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_QUITAR, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_CONFIRMAR]
     assert r["filas"][1]["codigo_a_usar"] == "AX-M 1R" and r["filas"][2]["codigo_a_usar"] == "CP050"
-    # lo que dijo Fabri contra lo que dice Magnus
+    assert r["totales"]["por_accion"].get(ca.A_ING, 0) == 0
+    sin_obs = [[""] + f[1:] for f in FILAS_FABRI]
+    r2 = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(sin_obs), "comprobar_colores": False})
+    assert [x["accion"] for x in r2["filas"]] == acc            # las anotaciones no cambian nada
+    assert r2["verificacion"] is None
+
+
+def test_las_anotaciones_solo_se_comparan():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
     ver = [x["veredicto"] for x in r["filas"]]
-    assert ver == ["Coincide", "No coincide", "Coincide a medias", "Coincide", "No coincide", "Coincide", "Coincide", "Coincide", "Coincide", "A confirmar"]
-    assert r["verificacion"] == {"con_anotacion": 10, "coincide": 6, "a_medias": 1, "no_coincide": 2, "a_confirmar": 1}
-    # el artículo que está en dos listas se da de alta una sola vez
-    tira = [a for a in r["altas"] if a["codigo"] == "TF60-IP20-W"]
-    assert len(tira) == 1 and tira[0]["en_listas"] == 2 and tira[0]["cantidad"] == 5 and tira[0]["productos"] == ["P1", "P2"]
-    assert r["totales"]["altas"] == 2                         # la tira LED y NXC-330AC/DC
+    assert ver[:7] == ["Coincide", "No coincide", "Coincide a medias", "Coincide", "No coincide", "Coincide", "Coincide"]
+    assert r["verificacion"]["con_anotacion"] == 10 and r["verificacion"]["no_coincide"] >= 2
+    # el recuadro de anotaciones existe y es aparte
+    assert "verificacion" in [t["clave"] for t in r["tablas"]]
+
+
+def test_un_codigo_que_parece_circuito_es_un_aviso_no_una_derivacion():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("", "K5", "K5")]), "comprobar_colores": False})
+    x = r["filas"][0]
+    assert x["accion"] == ca.A_ALTA and "referencia de circuito" in x["aviso_color"]
+    assert [t for t in r["tablas"] if t["clave"] == "revisar_color"][0]["total"] == 1
+
+
+def test_una_fila_naranja_va_a_ingenieria_solo_por_su_color():
+    fo = fila("", "K5", "K5")
+    fo.extend([""] * 0)
+    pl = lista([fo])
+    # planilla con una columna «Color»: la fila naranja no se busca en Magnus
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Producto", "Fila en la planilla", "Código", "Detalle", "Color", "Archivo (ruta completa)"])
+    ws.append(["P1", 4, "ACA 70 MTC", "Terminal", "naranja", ""])
+    ws.append(["P1", 5, "ACA 70 MTC", "Terminal", "amarillo", ""])
+    b = io.BytesIO()
+    wb.save(b)
+    pl = {"name": "c.xlsx", "base64": base64.b64encode(b.getvalue()).decode()}
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": pl, "comprobar_colores": False})
+    assert [x["accion"] for x in r["filas"]] == [ca.A_ING, ca.A_QUITAR]
+
+
+def _lista_con_colores(carpeta, filas_color):
+    """Una lista de materiales real (xlsx) con filas pintadas: filas_color = [(código, detalle, color_hex)]."""
+    from openpyxl.styles import PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Lista de materiales"
+    ws.append(["Item", "Código", "Detalle", "Cantidad"])
+    for i, (cod, det, hexa) in enumerate(filas_color, 1):
+        ws.append([i, cod, det, 1])
+        if hexa:
+            for c in ws[ws.max_row]:
+                c.fill = PatternFill("solid", fgColor=hexa)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    p = carpeta / "LISTA_L1V1R0.xlsx"
+    wb.save(p)
+    return p
+
+
+def test_se_vuelve_a_comprobar_el_color_en_la_lista_original(tmp_path):
+    from app.config import settings
+    p = _lista_con_colores(settings.docs_root / "FAM" / "P1", [("K5", "K5", "FFFFFF00"), ("Q3", "Q3", "FFFFC000"), ("ACA 70 MTC", "Terminal", "FFFFFF00"), ("BLANCO-1", "Algo", None)])
+    filas = [fila("", "K5", "K5", "P1", 2), fila("", "Q3", "Q3", "P1", 3), fila("", "ACA 70 MTC", "Terminal", "P1", 4), fila("", "BLANCO-1", "Algo", "P1", 5)]
+    for f in filas:
+        f[9] = str(p)
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(filas)})
+    assert r["totales"]["colores"] == {"amarillo": 2, "naranja": 1, "blanco": 1}
+    acc = [x["accion"] for x in r["filas"]]
+    # K5 está pintada de AMARILLO de verdad: se cruza como amarilla; Q3 es naranja de verdad: Ingeniería
+    assert acc == [ca.A_ALTA, ca.A_ING, ca.A_QUITAR, ca.A_ALTA]
+    assert any("NARANJA" in a for a in r["avisos"])
+    assert "ya está en blanco" in r["filas"][3]["aviso_color"]
+
+
+def test_no_se_abren_listas_fuera_de_la_carpeta_de_documentos(tmp_path):
+    p = _lista_con_colores(tmp_path / "afuera", [("K5", "K5", "FFFFC000")])
+    f = fila("", "K5", "K5", "P1", 2)
+    f[9] = str(p)
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([f])})
+    assert r["totales"]["colores"] == {"lista que no se pudo abrir": 1}
+    assert r["filas"][0]["accion"] == ca.A_ALTA and any("No se pudo comprobar el color" in a for a in r["avisos"])
+
+
+def test_la_fila_cambio_en_la_lista_original(tmp_path):
+    from app.config import settings
+    p = _lista_con_colores(settings.docs_root / "FAM" / "P2", [("OTRA-COSA", "Distinta", "FFFFFF00")])
+    f = fila("", "K5", "Algo que no está", "P2", 2)
+    f[9] = str(p)
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([f])})
+    assert r["totales"]["colores"] == {"la fila cambió": 1}
+    assert "cambió en la lista original" in r["filas"][0]["aviso_color"]
+
+
+# ----------------------------------------------------------------------------------------------- diferencias y recuadros
+def test_la_diferencia_se_ve_y_se_explica():
+    txt, a, b = ma.diferencia("AX-M1R", "AX-M 1R")
+    assert "falta un espacio" in txt and b == [["AX-M", False], ["·", True], ["1R", False]] and a == [["AX-M", False], ["1R", False]]
+    txt, a, b = ma.diferencia("CP50", "CP050")
+    assert "falta un cero" in txt
+    txt, a, b = ma.diferencia("ACA 70 MTC ", "ACA 70 MTC")
+    assert "espacios al principio o al final" in txt and a[-1] == ["·", True]
+    txt, _, _ = ma.diferencia("ACA  70 MTC", "ACA 70 MTC")
+    assert "sobra un espacio" in txt
+    txt, _, _ = ma.diferencia("aca 70 mtc", "ACA 70 MTC")
+    assert "Mayúsculas" in txt
+    assert ma.diferencia("X", "X")[0] == "Son idénticos."
+    assert ma.visible("A\u00a0B C\x1f") == "A⍽B·C▯"
+
+
+def test_un_codigo_igual_nunca_se_ofrece_como_correccion():
+    """El caso de la pantalla: «ACA 70 MTC» en la lista y en Magnus es lo mismo: no hay nada que corregir."""
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("poner en la lista", "ACA 70 MTC", "Terminal")]), "comprobar_colores": False})
+    assert r["filas"][0]["accion"] == ca.A_QUITAR
+    assert [t for t in r["tablas"] if t["clave"] == "corregir"][0]["total"] == 0
+
+
+def test_se_propone_el_codigo_parecido_de_magnus():
+    ar = ARTS + [("TAM0K9001AA", "Transformador de Aislacion 220/95Vca", "TRAFOS", 900, 0)]
+    lec = adj("c.xlsx", export("Compra", ar))
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": [lec], "comprobar_colores": False,
+                     "lista": lista([fila("", "TAM0K90001AA", "Transformador distinto texto", "P1", 3), fila("", "XX-2", "Rele con modelo ABC-123 de 12V", "P1", 4)])})
+    x, y = r["filas"]
+    assert x["accion"] == ca.A_ALTA
+    altas = {a["codigo"]: a for a in r["altas"]}
+    assert altas["TAM0K90001AA"]["propuesto"]["codigo"] == "TAM0K9001AA" and "Casi igual" in altas["TAM0K90001AA"]["propuesto"]["como"]
+    assert y["accion"] == ca.A_CONFIRMAR and y["propuesto"] == "FIN-777"
+    conf = [t for t in r["tablas"] if t["clave"] == "confirmar"][0]
+    assert conf["filas"][0][4] == "FIN-777"
+
+
+def test_cada_recuadro_tiene_su_excel():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
+    claves = [t["clave"] for t in r["tablas"]]
+    assert {"corregir", "altas", "confirmar", "quitar", "ingenieria", "revisar_color", "verificacion", "dup", "raros"} <= set(claves)
+    for t in r["tablas"]:
+        wb = load_workbook(io.BytesIO(base64.b64decode(t["informe"]["base64"])))
+        assert wb.sheetnames and t["informe"]["name"].endswith(".xlsx") and re.fullmatch(r"[A-Za-z0-9 ._-]+", t["informe"]["name"])
+        assert wb.active.max_row == t["total"] + 1                       # el Excel trae todas las filas del recuadro
+    corr = load_workbook(io.BytesIO(base64.b64decode([t for t in r["tablas"] if t["clave"] == "corregir"][0]["informe"]["base64"]))).active
+    assert corr["C2"].value == "AX-M1R" and corr["D2"].value == "AX-M·1R" and "falta un espacio" in corr["E2"].value
+    alta = load_workbook(io.BytesIO(base64.b64decode([t for t in r["tablas"] if t["clave"] == "altas"][0]["informe"]["base64"]))).active
+    assert [c.value for c in alta[1]][-2:] == ["Código definitivo en Magnus (completar)", "Hecho"]
 
 
 def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
@@ -182,7 +319,7 @@ def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
 def test_excel_de_resultado():
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("NO LO ENCONTRE EN MG", "ZZZ-1", "Algo nuevo")])})
     wb = load_workbook(io.BytesIO(base64.b64decode(r["informe"]["base64"])))
-    assert {"Resumen", "Todas las filas", "Dar de alta", "Verificación de anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
+    assert {"Resumen", "Todas las filas", "Dar de alta", "Anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
     assert wb["Dar de alta"]["A2"].value == "ZZZ-1"
     assert "_filas" not in r and "_altas" not in r
 

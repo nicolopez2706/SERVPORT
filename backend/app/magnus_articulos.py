@@ -308,3 +308,58 @@ class Indice:
                         vistos.add((a, b))
                         r["duplicados"].append({"codigo_a": a, "codigo_b": b, "detalle_a": da, "detalle_b": db, "parecido": round(sim, 2)})
         return r
+
+
+# ------------------------------------------------------------------------------------------------ diferencias entre dos códigos
+_VISIBLE = {" ": "·", "\u00a0": "⍽", "\t": "→", "\u200b": "▯", "\u200c": "▯", "\u200d": "▯", "\ufeff": "▯"}
+_NOMBRE_CAR = {" ": "un espacio", "\u00a0": "un espacio duro (invisible)", "-": "un guion", "_": "un guion bajo", "0": "un cero", "\t": "una tabulación", ".": "un punto", "/": "una barra"}
+
+
+def visible(c):
+    """El código tal cual, con los espacios y los caracteres invisibles dibujados (· = espacio, ⍽ = espacio duro, ▯ = invisible) para que se vean."""
+    out = []
+    for ch in str(c or ""):
+        out.append(_VISIBLE.get(ch) or ("▯" if ord(ch) < 32 or ord(ch) == 127 else ch))
+    return "".join(out)
+
+
+def _car(ch):
+    return _NOMBRE_CAR.get(ch) or f"«{ch}»"
+
+
+def diferencia(a, b):
+    """Compara el código de la lista (a) con el de Magnus (b). Devuelve (texto, seg_a, seg_b): una explicación en palabras simples y los dos códigos
+    como segmentos [texto, marcado] (marcado = lo que cambia), con los espacios dibujados para que se vea la diferencia."""
+    a, b = str(a or ""), str(b or "")
+    if a == b:
+        return "Son idénticos.", [[visible(a), False]], [[visible(b), False]]
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    seg_a, seg_b, partes = [], [], []
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        ta, tb = a[i1:i2], b[j1:j2]
+        if op == "equal":
+            seg_a.append([visible(ta), False])
+            seg_b.append([visible(tb), False])
+            continue
+        if ta:
+            seg_a.append([visible(ta), True])
+        if tb:
+            seg_b.append([visible(tb), True])
+        if op == "delete":
+            ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)" if i1 == 0 else ""
+            fin = " (al final)" if i2 == len(a) else ctx
+            partes.append(("En la lista sobra " + (_car(ta) if len(ta) == 1 else f"«{visible(ta)}»")) + fin)
+        elif op == "insert":
+            ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)"
+            partes.append(("En la lista falta " + (_car(tb) if len(tb) == 1 else f"«{visible(tb)}»")) + ctx)
+        else:
+            if ta.lower() == tb.lower():
+                partes.append(f"Mayúsculas o minúsculas distintas («{visible(ta)}» / «{visible(tb)}»)")
+            else:
+                partes.append(f"En la lista dice «{visible(ta)}» y en Magnus «{visible(tb)}»")
+    texto = "; ".join(partes[:4]) + ("…" if len(partes) > 4 else "") + "."
+    if a.strip() != a:
+        texto = "La lista tiene espacios al principio o al final del código. " + texto
+    if b.strip() != b:
+        texto = "El código de Magnus tiene espacios al principio o al final. " + texto
+    return texto, seg_a, seg_b

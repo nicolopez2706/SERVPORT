@@ -3,17 +3,25 @@
 Pantalla **Control → Cruce de amarillos con Magnus** (`/api/cruce-amarillos`). Solo **lee**: no cambia planillas ni escribe en Magnus. Requiere el permiso `magnus`.
 
 ## Para qué sirve
-Para cada fila amarilla de las listas de materiales dice qué hacer, usando el catálogo real de Magnus:
+Para cada fila de color de las listas de materiales dice qué hacer, usando el catálogo real de Magnus. **La decisión sale solo del COLOR de la fila y de Magnus; nunca de anotaciones de nadie.**
 
 | Acción | Cuándo |
 |---|---|
 | Quitar el amarillo | El código ya existe tal cual en Magnus |
-| Poner / cambiar el código en la lista | Existe, pero escrito distinto (espacios, `-`, `_`, ceros: `AX-M1R` → `AX-M 1R`, `CP50` → `CP050`) |
-| Confirmar si ya existe | Hay un candidato dudoso (otro valor, otra variante): lo decide una persona |
-| Dar de alta en Magnus | No existe. Se lista **una sola vez** por artículo aunque esté en varias listas, con línea sugerida y cercanos |
-| Derivar a Ingeniería | Es un designador (`K5`, `Q3`…) o «falta definir»: es naranja |
+| Cambiar el código en la lista | Existe, pero escrito distinto (espacios, `-`, `_`, ceros: `AX-M1R` → `AX-M 1R`, `CP50` → `CP050`). Se marca el carácter que difiere y se explica |
+| Confirmar | Hay un código parecido en Magnus (se **propone** cuál) o varios candidatos: lo decide una persona |
+| Dar de alta en Magnus | No existe. Se lista **una sola vez** por artículo aunque esté en varias listas; si hay uno parecido se propone |
+| Derivar a Ingeniería | La fila está **pintada de naranja** (no depende del contenido: un `K5` amarillo se trata como amarillo, con un aviso) |
+| Revisar color | La lista original muestra otro color que el de la exportación |
 
-Si la planilla trae una columna de **Observación** (como la de Fabri), también compara lo que anotó la persona contra lo que dice Magnus (Coincide / a medias / No coincide / A confirmar).
+## Color limpio
+Antes de decidir, el cruce vuelve a abrir cada lista original (solo lectura, solo dentro de la carpeta de documentos) y lee el color real de la fila con la misma regla del portal: la fila toma el color más grave de sus celdas con texto (naranja > amarillo > otro > blanco). Si una fila de la exportación de amarillos resulta naranja (o al revés) se avisa y queda en «Revisar color». Se puede desmarcar la casilla «Comprobar el color…» si se quiere más velocidad.
+
+## Anotaciones
+Si la planilla trae una columna de Observación, el cruce solo **compara** lo anotado contra su propio resultado (recuadro aparte «Anotaciones»). Nunca cambia la acción.
+
+## Recuadros y Excel
+Cada análisis es un recuadro (corregir, altas, confirmar, quitar, ingeniería, revisar color, anotaciones y hallazgos del catálogo) con su explicación y su botón **Exportar este recuadro a Excel**. El Excel general trae un Resumen, todas las filas y una hoja por recuadro.
 
 ## De dónde salen los artículos
 1. **Exportaciones** (completas). Las 4 «Inventario de artículo valorizado»: productos (líneas 1–499) e insumos (500–999), cada uno con enfoque compra y enfoque venta (Magnus no deja exportar costo y precio juntos: se cruzan por código). Se guarda la última subida (`data/magnus_indice.json`) para no volver a cargarlas; es una foto de ese día.
