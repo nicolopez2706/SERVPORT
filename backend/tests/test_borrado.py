@@ -278,3 +278,40 @@ def test_estado_inexistente_avisa_y_cualquier_estado_se_borra(b):
     v = borrado.vista(s, "pedidos", {"estado": "pruebas"})
     assert v["total"] == 0 and any("Ningún registro tiene el estado" in a for a in v["advertencias"])
     assert borrado.vista(s, "pedidos", {"ids": "1, 2, 3, 4"})["total"] == 3          # completado, falló y rechazado entran sin importar el estado
+
+
+def test_mantener_borra_todo_menos_lo_que_se_mantiene(b):
+    borrado, u, _ = b
+    s = u["sis1@x"]
+    crear_pin(borrado, s)
+    v = borrado.vista(s, "pedidos", {"mantener_ids": "1, 3"})
+    assert v["total"] == 1 and v["muestra"][0]["id"] == 2                  # 1 y 3 se mantienen, el 4 se está aplicando
+    assert any("mantener" in a for a in v["advertencias"])
+    assert borrado.vista(s, "pedidos", {"persona": "prueba", "mantener_estado": "falló"})["total"] == 1     # borra los de prueba salvo el que falló
+    r = borrado.borrar(s, "pedidos", {"mantener_ids": [1, 3]}, "123456", 1, "clave1234")
+    assert r["borrados"] == 1 and {x for x in range(1, 5) if contar("orders", "id=?", (x,))} == {1, 3, 4}
+    assert (b[2] / "data" / "respaldos" / "pedido_1").exists() and not (b[2] / "data" / "respaldos" / "pedido_2").exists()
+    # auditoría: borrar todo salvo lo de una persona
+    assert borrado.vista(s, "auditoria", {"mantener_persona": "sis1"})["total"] == contar("audit") - 1
+    with pytest.raises(ValueError):
+        borrado.vista(s, "auditoria", {"mantener_desde": "ayer"})
+
+
+def test_tiempos_de_cronos(b):
+    borrado, u, _ = b
+    s = u["sis1@x"]
+    crear_pin(borrado, s)
+    from app import db
+    con = db.connect()
+    con.execute("INSERT INTO cr_grupos(nombre,descripcion,creado_por,creado_en) VALUES('G','','x','2026-12-01T00:00:00')")
+    con.execute("INSERT INTO cr_proyectos(grupo_id,nombre,creado_por,creado_en,actualizado_en) VALUES(1,'P','x','2026-12-01T00:00:00','2026-12-01T00:00:00')")
+    con.execute("INSERT INTO cr_tareas(proyecto_id,titulo,creado_por,creado_en,actualizado_en) VALUES(1,'T','x','2026-12-01','2026-12-01')")
+    for i, (em, ini, fin) in enumerate([("a@x", "2026-12-01T09:00:00", "2026-12-01T10:00:00"), ("b@x", "2026-12-02T09:00:00", "2026-12-02T11:00:00"), ("c@x", "2026-12-03T09:00:00", None)]):
+        con.execute("INSERT INTO cr_registros(tarea_id,email,inicio,fin,creado_en) VALUES(1,?,?,?,?)", (em, ini, fin, ini))
+    con.commit()
+    con.close()
+    v = borrado.vista(s, "tiempos_cronos", {})
+    assert v["total"] == 3 and any("corriendo" in a for a in v["advertencias"])
+    assert borrado.vista(s, "tiempos_cronos", {"persona": "b@x"})["total"] == 1
+    r = borrado.borrar(s, "tiempos_cronos", {"mantener_persona": "a@x"}, "123456", 2, "clave1234")
+    assert r["borrados"] == 2 and contar("cr_registros") == 1 and contar("cr_tareas") == 1 and contar("cr_proyectos") == 1     # tareas y proyectos quedan

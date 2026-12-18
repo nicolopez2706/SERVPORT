@@ -1337,13 +1337,23 @@ V.usuarios = async () => {
 
 /* ====================== Borrado de datos (solo Sistemas, siempre con PIN propio) ====================== */
 const BOR = { cat: 'pedidos', filtros: {}, vista: null, reg: null };
-const borFiltrosHtml = (cat) => `<div class="two"><div class="f"><label for="bf-ids">Números (ids)</label><input id="bf-ids" name="ids" value="${esc(BOR.filtros.ids || '')}" placeholder="Por ejemplo: 5, 6, 7 (vacío = todos)" autocomplete="off"></div>
-  <div class="f"><label for="bf-per">Persona</label><input id="bf-per" name="persona" value="${esc(BOR.filtros.persona || '')}" placeholder="Parte del correo, por ejemplo: prueba" autocomplete="off"></div></div>
-  <div class="two"><div class="f"><label for="bf-des">Desde (AAAA-MM-DD)</label><input id="bf-des" name="desde" value="${esc(BOR.filtros.desde || '')}" placeholder="2026-12-01" autocomplete="off"></div>
-  <div class="f"><label for="bf-has">Hasta (AAAA-MM-DD)</label><input id="bf-has" name="hasta" value="${esc(BOR.filtros.hasta || '')}" placeholder="2026-12-18" autocomplete="off"></div></div>
-  <div class="two"><div class="f"><label for="bf-est">Estado</label>${cat === 'pedidos' ? `<select id="bf-est" name="estado"><option value="">Cualquiera (cancelado, falló, revertido, rechazado, etc.)</option>${['pendiente', 'completado', 'parcial', 'falló', 'rechazado', 'cancelado', 'revertido'].map((x) => `<option value="${x}"${BOR.filtros.estado === x ? ' selected' : ''}>${x}</option>`).join('')}</select>` : `<input id="bf-est" name="estado" value="${esc(BOR.filtros.estado || '')}" placeholder="Por ejemplo: abierta (vacío = cualquiera)" autocomplete="off">`}</div>
-  <div class="f"><label for="bf-txt">Que contenga el texto</label><input id="bf-txt" name="texto" value="${esc(BOR.filtros.texto || '')}" placeholder="Por ejemplo: ZZPRUEBA" autocomplete="off"></div></div>
-  ${cat === 'pedidos' ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="con_auditoria" style="width:auto"${BOR.filtros.con_auditoria ? ' checked' : ''}> Borrar también las anotaciones de la auditoría que hablan de esos pedidos</label>` : ''}`;
+const BOR_ESTADOS = ['pendiente', 'completado', 'parcial', 'falló', 'rechazado', 'cancelado', 'revertido'];
+const borCampos = (cat, pre) => {
+  const v = (k) => esc(BOR.filtros[pre + k] || '');
+  const est = cat === 'pedidos'
+    ? `<select id="bf-${pre}est" name="${pre}estado"><option value="">Cualquiera</option>${BOR_ESTADOS.map((x) => `<option value="${x}"${BOR.filtros[pre + 'estado'] === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`
+    : `<input id="bf-${pre}est" name="${pre}estado" value="${v('estado')}" placeholder="Por ejemplo: abierta (vacío = cualquiera)" autocomplete="off">`;
+  return `<div class="two"><div class="f"><label for="bf-${pre}ids">Números (ids)</label><input id="bf-${pre}ids" name="${pre}ids" value="${v('ids')}" placeholder="Por ejemplo: 5, 6, 7" autocomplete="off"></div>
+  <div class="f"><label for="bf-${pre}per">Persona</label><input id="bf-${pre}per" name="${pre}persona" value="${v('persona')}" placeholder="Parte del correo, por ejemplo: prueba" autocomplete="off"></div></div>
+  <div class="two"><div class="f"><label for="bf-${pre}des">Desde (AAAA-MM-DD)</label><input id="bf-${pre}des" name="${pre}desde" value="${v('desde')}" placeholder="2026-12-01" autocomplete="off"></div>
+  <div class="f"><label for="bf-${pre}has">Hasta (AAAA-MM-DD)</label><input id="bf-${pre}has" name="${pre}hasta" value="${v('hasta')}" placeholder="2026-12-18" autocomplete="off"></div></div>
+  <div class="two"><div class="f"><label for="bf-${pre}est">Estado</label>${est}</div>
+  <div class="f"><label for="bf-${pre}txt">Que contenga el texto</label><input id="bf-${pre}txt" name="${pre}texto" value="${v('texto')}" placeholder="Por ejemplo: ZZPRUEBA" autocomplete="off"></div></div>`;
+};
+const borFiltrosHtml = (cat) => `<p class="muted small"><b>Borrar</b> lo que cumpla estos filtros (si no ponés ninguno, se borra <b>todo</b> lo de esa categoría):</p>${borCampos(cat, '')}
+  ${cat === 'pedidos' ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="con_auditoria" style="width:auto"${BOR.filtros.con_auditoria ? ' checked' : ''}> Borrar también las anotaciones de la auditoría que hablan de esos pedidos</label>` : ''}
+  <details class="mt"${Object.keys(BOR.filtros).some((k) => k.startsWith('mantener_') && BOR.filtros[k]) ? ' open' : ''}><summary><b>Mantener</b> (no borrar) lo que cumpla estos otros filtros</summary>
+  <p class="muted small">Por ejemplo: para borrar todos los pedidos menos el 12 y el 13, dejá «Borrar» vacío y poné «12, 13» acá. Se borra lo de arriba, salvo lo que coincida con esto.</p>${borCampos(cat, 'mantener_')}</details>`;
 
 V.borrado = async () => {
   const e = await api('GET', '/api/borrado');
@@ -1703,7 +1713,7 @@ document.addEventListener('submit', (e) => {
       case 'reemp': { const r = await api('POST', '/api/orders', { type: 'reemplazos', params: d }); draftClear('reemp'); toast('Pedido enviado a aprobación'); location.hash = '#/pedidos/' + r.id; return; }
       case 'borpin': { await api('POST', '/api/borrado/pin', { pin: d.pin, pin_actual: d.actual, password: d.actual }); toast('PIN guardado'); BOR.reg = null; return render(); }
       case 'borvista': {
-        BOR.cat = d.categoria; BOR.filtros = { ids: d.ids || '', persona: d.persona || '', desde: d.desde || '', hasta: d.hasta || '', estado: d.estado || '', texto: d.texto || '', con_auditoria: d.con_auditoria === 'on' };
+        BOR.cat = d.categoria; BOR.filtros = { con_auditoria: d.con_auditoria === 'on' }; ['', 'mantener_'].forEach((pre) => ['ids', 'persona', 'desde', 'hasta', 'estado', 'texto'].forEach((k) => { BOR.filtros[pre + k] = d[pre + k] || ''; }));
         BOR.vista = await api('POST', '/api/borrado/vista', { categoria: BOR.cat, filtros: BOR.filtros }); return render();
       }
       case 'borejecutar': {

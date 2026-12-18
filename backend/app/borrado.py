@@ -45,6 +45,10 @@ SIMPLES = {
     "derivaciones": {"label": "Consultas derivadas a una persona", "tabla": "derivaciones", "pk": "id", "fecha": "creado", "persona": "de_email", "estado": "estado",
                      "texto": ["mensaje", "area", "contexto", "nota"], "resumen": lambda r: f"{r['creado']} · {r['de_email']} · {r['estado']} · {r['mensaje']}",
                      "desc": "Lo que el Asistente no resolvió y se derivó por Slack o mail."},
+    "tiempos_cronos": {"label": "Tiempos de Cronos (cronómetros y horas cargadas)", "tabla": "cr_registros", "pk": "id", "fecha": "inicio", "persona": "email", "estado": None,
+                       "texto": ["nota", "origen"],
+                       "resumen": lambda r: f"{r['inicio']} → {r['fin'] or 'cronómetro corriendo'} · {r['email']} · tarea #{r['tarea_id']}" + (f" · {r['nota']}" if r["nota"] else ""),
+                       "desc": "Los registros de tiempo de las tareas de Cronos (los que se cargan con el cronómetro o a mano). Las tareas, proyectos y grupos NO se borran."},
     "lexa_memoria": {"label": "Memoria de Lexa", "tabla": "lexa_memoria", "pk": "id", "fecha": "creado", "persona": "email", "estado": None,
                      "texto": ["texto"], "resumen": lambda r: f"{r['creado']} · {r['email']} · {r['texto']}",
                      "desc": "Lo que Lexa recuerda de cada persona."},
@@ -54,6 +58,7 @@ CATEGORIAS = {"pedidos": {"label": "Pedidos (con su historial y su carpeta de re
                           "desc": "Pedidos de cambio de código y de reemplazos. Los archivos de las planillas ya modificados NO se tocan."}}
 CATEGORIAS.update({k: {"label": v["label"], "desc": v["desc"]} for k, v in SIMPLES.items()})
 FILTROS = ["ids", "desde", "hasta", "persona", "estado", "texto"]
+PREFIJOS = ("", "mantener_")            # lo que se borra y lo que se MANTIENE (se borra todo lo que coincide con lo primero, salvo lo que coincide con lo segundo)
 
 
 # ------------------------------------------------------------------ PIN
@@ -153,47 +158,57 @@ def poner_pin(user, pin, password="", pin_actual=""):
 def _limpiar_filtros(f):
     f = f or {}
     out = {}
-    ids = f.get("ids")
-    if ids not in (None, "", []):
-        if isinstance(ids, str):
-            ids = [x for x in re.split(r"[\s,;]+", ids.strip()) if x]
-        try:
-            out["ids"] = sorted({int(str(x).lstrip("#")) for x in ids})
-        except (TypeError, ValueError):
-            raise ValueError("Los números (ids) tienen que ser enteros separados por coma: por ejemplo 12, 13, 15.")
-    for k in ("desde", "hasta"):
-        v = (f.get(k) or "").strip()
-        if v:
-            if not _FECHA.match(v):
-                raise ValueError(f"La fecha «{k}» tiene que ser AAAA-MM-DD (por ejemplo 2026-12-18).")
-            out[k] = v
-    if out.get("desde") and out.get("hasta") and out["desde"] > out["hasta"]:
-        raise ValueError("La fecha «desde» no puede ser posterior a «hasta».")
-    for k in ("persona", "estado", "texto"):
-        v = (f.get(k) or "").strip()
-        if v:
-            out[k] = v[:200]
+    for pre in PREFIJOS:
+        ids = f.get(pre + "ids")
+        if ids not in (None, "", []):
+            if isinstance(ids, str):
+                ids = [x for x in re.split(r"[\s,;]+", ids.strip()) if x]
+            try:
+                out[pre + "ids"] = sorted({int(str(x).lstrip("#")) for x in ids})
+            except (TypeError, ValueError):
+                raise ValueError("Los números (ids) tienen que ser enteros separados por coma: por ejemplo 12, 13, 15.")
+        for k in ("desde", "hasta"):
+            v = (f.get(pre + k) or "").strip()
+            if v:
+                if not _FECHA.match(v):
+                    raise ValueError(f"La fecha «{k}» tiene que ser AAAA-MM-DD (por ejemplo 2026-12-18).")
+                out[pre + k] = v
+        if out.get(pre + "desde") and out.get(pre + "hasta") and out[pre + "desde"] > out[pre + "hasta"]:
+            raise ValueError("La fecha «desde» no puede ser posterior a «hasta».")
+        for k in ("persona", "estado", "texto"):
+            v = (f.get(pre + k) or "").strip()
+            if v:
+                out[pre + k] = v[:200]
     if f.get("con_auditoria") in (True, 1, "1", "true", "on", "si", "sí"):
         out["con_auditoria"] = True
     return out
 
 
-def _donde(spec, f, params):
-    """Condiciones SQL (con parámetros) de los filtros. Las columnas salen de la tabla de arriba, nunca de lo que escribe la persona."""
+def _condiciones(spec, f, pre, params):
     c = []
-    if f.get("ids"):
-        c.append(f"{spec['pk']} IN ({','.join('?' * len(f['ids']))})")
-        params += f["ids"]
-    if f.get("desde"):
-        c.append(f"substr({spec['fecha']},1,10) >= ?"); params.append(f["desde"])
-    if f.get("hasta"):
-        c.append(f"substr({spec['fecha']},1,10) <= ?"); params.append(f["hasta"])
-    if f.get("persona"):
-        c.append(f"{spec['persona']} LIKE ?"); params.append(f"%{f['persona']}%")
-    if f.get("estado") and spec["estado"]:
-        c.append(f"{spec['estado']} = ?"); params.append(f["estado"])
-    if f.get("texto"):
-        c.append("(" + " OR ".join(f"{col} LIKE ?" for col in spec["texto"]) + ")"); params += [f"%{f['texto']}%"] * len(spec["texto"])
+    if f.get(pre + "ids"):
+        c.append(f"{spec['pk']} IN ({','.join('?' * len(f[pre + 'ids']))})")
+        params += f[pre + "ids"]
+    if f.get(pre + "desde"):
+        c.append(f"substr({spec['fecha']},1,10) >= ?"); params.append(f[pre + "desde"])
+    if f.get(pre + "hasta"):
+        c.append(f"substr({spec['fecha']},1,10) <= ?"); params.append(f[pre + "hasta"])
+    if f.get(pre + "persona"):
+        c.append(f"{spec['persona']} LIKE ?"); params.append(f"%{f[pre + 'persona']}%")
+    if f.get(pre + "estado") and spec["estado"]:
+        c.append(f"{spec['estado']} = ?"); params.append(f[pre + "estado"])
+    if f.get(pre + "texto"):
+        c.append("(" + " OR ".join(f"{col} LIKE ?" for col in spec["texto"]) + ")"); params += [f"%{f[pre + 'texto']}%"] * len(spec["texto"])
+    return c
+
+
+def _donde(spec, f, params):
+    """Condiciones SQL (con parámetros): se borra lo que cumple los filtros de borrar y NO cumple los de mantener.
+    Las columnas salen de la tabla de arriba, nunca de lo que escribe la persona."""
+    c = _condiciones(spec, f, "", params)
+    k = _condiciones(spec, f, "mantener_", params)
+    if k:
+        c.append("NOT (" + " AND ".join(k) + ")")
     return (" WHERE " + " AND ".join(c)) if c else ""
 
 
@@ -235,6 +250,13 @@ def _buscar(con, categoria, f):
     params = []
     rows = con.execute(f"SELECT * FROM {spec['tabla']}" + _donde(spec, f, params) + f" ORDER BY {spec['pk']}", params).fetchall()  # nosec B608
     avis = []
+    if categoria == "tiempos_cronos":
+        corr = [r for r in rows if not r["fin"] and not r["eliminado"]]
+        if corr:
+            avis.append(f"{len(corr)} cronómetro(s) están corriendo ahora: se borran igual y esas personas pierden el que tenían en marcha.")
+        marcados = [r for r in rows if r["eliminado"]]
+        if marcados:
+            avis.append(f"{len(marcados)} registro(s) ya estaban dados de baja en Cronos: se borran del todo.")
     if categoria == "avisos_produccion" and rows:
         avis.append("Esos pedidos van a figurar otra vez como «sin enviar a Producción».")
     return rows, avis, 0
@@ -259,8 +281,10 @@ def vista(user, categoria, filtros):
             avis.append(f"Además se borran {extra} anotaciones de la auditoría que hablan de esos pedidos.")
         if not rows and f.get("estado"):
             avis.append(f"Ningún registro tiene el estado «{f['estado']}». El estado tiene que ser exacto (por ejemplo cancelado, falló, revertido); si querés cualquiera, dejalo vacío.")
-        if not f:
-            avis.append("No pusiste ningún filtro: se borra TODO lo de esta categoría.")
+        if not any(k for k in f if not k.startswith("mantener_") and k != "con_auditoria"):
+            avis.append("No pusiste filtros de lo que se borra: se borra TODO lo de esta categoría" + (", menos lo que marcaste para mantener." if any(k.startswith("mantener_") for k in f) else "."))
+        elif any(k.startswith("mantener_") for k in f):
+            avis.append("Se mantiene lo que coincide con tus filtros de «Mantener».")
         if categoria == "pedidos":
             muestra = [{"id": r["id"], "texto": _titulo_pedido(r), "fecha": r["created_at"]} for r in rows[:MUESTRA]]
         else:
