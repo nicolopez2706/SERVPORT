@@ -13,6 +13,15 @@ from app.router import dispatch
 from app.security import make_token
 
 
+def _enlace(destino, enlace):
+    """Crea un enlace simbólico; en Windows sin «modo desarrollador» ni administrador no se puede (WinError 1314) y la prueba se saltea en vez de fallar."""
+    import os
+    try:
+        os.symlink(destino, enlace)
+    except OSError as e:
+        pytest.skip(f"este equipo no permite crear enlaces simbólicos ({e.__class__.__name__})")
+
+
 @pytest.fixture(autouse=True)
 def limpio():
     progreso.vaciar_para_pruebas()
@@ -283,7 +292,7 @@ def test_accesos_directos_en_paralelo_dan_lo_mismo_que_de_a_uno(env, monkeypatch
     carp = docs / "ACCESOS"
     carp.mkdir()
     for i in range(45):
-        os.symlink(dest if i % 3 else docs / "no_existe.xlsx", carp / f"acc{i:02d}.xlsx")
+        _enlace(dest if i % 3 else docs / "no_existe.xlsx", carp / f"acc{i:02d}.xlsx")
     visto = []
     real = progreso.avanzar
     monkeypatch.setattr(progreso, "avanzar", lambda id, hecho=None, total=None, etapa=None: (visto.append(etapa), real(id, hecho, total, etapa))[1])
@@ -307,7 +316,7 @@ def test_el_recorrido_en_varios_hilos_da_exactamente_lo_mismo_que_de_a_una_carpe
         d.mkdir(parents=True)
         for nombre in (f"P{i}_L1V1R0_01-01-25.xlsx", f"~$P{i}.xlsx", "nota.txt"):
             (d / nombre).write_bytes(b"x")
-        os.symlink(docs / "MODULOS", d / "acceso")
+        _enlace(docs / "MODULOS", d / "acceso")
 
     def corrida(hilos):
         monkeypatch.setenv("WALK_HILOS", str(hilos))
