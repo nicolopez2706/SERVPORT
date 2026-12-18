@@ -88,6 +88,8 @@ def test_cruce_devuelve_excel_y_exige_permiso(monkeypatch):
     assert "_completo" not in r
 
 
-def test_ruta_en_la_api():
+def test_el_cruce_viejo_ya_no_tiene_ruta_propia():
+    """«Cruce con Magnus (prueba)» se unificó con «Cruce con Magnus» (cruce_amarillos): una sola pantalla y una sola ruta. Este módulo queda como lector de archivos."""
     from app import router
-    assert any(rt[1] == r"/api/cruce-magnus" for rt in router.ROUTES) if hasattr(router, "ROUTES") else True
+    rutas = [rt[1] for rt in router.ROUTES]
+    assert r"/api/cruce-magnus" not in rutas and r"/api/cruce-amarillos" in rutas

@@ -327,31 +327,44 @@ def _car(ch):
     return _NOMBRE_CAR.get(ch) or f"«{ch}»"
 
 
+def para_ver(c):
+    """Para resaltar en pantalla: el texto con sus espacios REALES (el resaltado los hace visibles) y solo los caracteres que de otro modo no se ven
+    (tabulación, ancho cero, control) dibujados."""
+    return "".join({"\t": "→"}.get(ch) or ("▯" if ch in "\u200b\u200c\u200d\ufeff" or ord(ch) < 32 or ord(ch) == 127 else ch) for ch in str(c or ""))
+
+
+def _que(t):
+    """Qué es lo que sobra o falta, en palabras: «un espacio», «2 espacios», «-», «AB»."""
+    if t and set(t) <= {" "}:
+        return "un espacio" if len(t) == 1 else f"{len(t)} espacios"
+    if len(t) == 1:
+        return _car(t)
+    return f"«{visible(t)}»"
+
+
 def diferencia(a, b):
     """Compara el código de la lista (a) con el de Magnus (b). Devuelve (texto, seg_a, seg_b): una explicación en palabras simples y los dos códigos
-    como segmentos [texto, marcado] (marcado = lo que cambia), con los espacios dibujados para que se vea la diferencia."""
+    como segmentos [texto, marcado] (marcado = lo que cambia). Los espacios van como espacios reales: la pantalla y el Excel los resaltan. Donde le
+    falta algo a un código, ese código lleva un segmento marcado vacío (un hueco)."""
     a, b = str(a or ""), str(b or "")
     if a == b:
-        return "Son idénticos.", [[visible(a), False]], [[visible(b), False]]
+        return "Son idénticos.", [[para_ver(a), False]], [[para_ver(b), False]]
     sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
     seg_a, seg_b, partes = [], [], []
     for op, i1, i2, j1, j2 in sm.get_opcodes():
         ta, tb = a[i1:i2], b[j1:j2]
         if op == "equal":
-            seg_a.append([visible(ta), False])
-            seg_b.append([visible(tb), False])
+            seg_a.append([para_ver(ta), False])
+            seg_b.append([para_ver(tb), False])
             continue
-        if ta:
-            seg_a.append([visible(ta), True])
-        if tb:
-            seg_b.append([visible(tb), True])
+        seg_a.append([para_ver(ta), True])              # vacío si a la lista le falta algo: es el hueco
+        seg_b.append([para_ver(tb), True])
         if op == "delete":
-            ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)" if i1 == 0 else ""
-            fin = " (al final)" if i2 == len(a) else ctx
-            partes.append(("En la lista sobra " + (_car(ta) if len(ta) == 1 else f"«{visible(ta)}»")) + fin)
+            ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)"
+            partes.append(f"En la lista sobra {_que(ta)}" + (" (al final)" if i2 == len(a) else ctx))
         elif op == "insert":
             ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)"
-            partes.append(("En la lista falta " + (_car(tb) if len(tb) == 1 else f"«{visible(tb)}»")) + ctx)
+            partes.append(f"En la lista falta {_que(tb)}" + ctx)
         else:
             if ta.lower() == tb.lower():
                 partes.append(f"Mayúsculas o minúsculas distintas («{visible(ta)}» / «{visible(tb)}»)")

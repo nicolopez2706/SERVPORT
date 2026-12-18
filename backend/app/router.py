@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, borrado, cronos, cruce_amarillos, cruce_magnus, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, informe_pedido, lexa, magnus, pase_azul, produccion, progreso, services, zstats
+from . import agentes, assistant, borrado, cronos, cruce_amarillos, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, informe_pedido, lexa, magnus, pase_azul, produccion, progreso, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -106,7 +106,6 @@ ROUTES = [
     ("POST", r"/api/cleanup", lambda u, m, q, b: services.run_cleanup(u, bool(b.get("dry_run", True)), b.get("acciones"), b.get("decisiones"))),
     ("GET", r"/api/links", lambda u, m, q, b: services.links_report(u)),
     ("POST", r"/api/links/repair", lambda u, m, q, b: services.links_repair(u, bool(b.get("dry_run", True)))),
-    ("POST", r"/api/cruce-magnus", lambda u, m, q, b: cruce_magnus.cruce(u, b)),
     ("GET", r"/api/cruce-amarillos/estado", lambda u, m, q, b: cruce_amarillos.estado(u)),
     ("POST", r"/api/cruce-amarillos", lambda u, m, q, b: cruce_amarillos.cruce(u, b)),
     ("GET", r"/api/magnus", lambda u, m, q, b: magnus.estado(u)),

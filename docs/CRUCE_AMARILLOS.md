@@ -41,8 +41,16 @@ Duplicados probables (`PMT_PDDTAB` / `PMT PDDTAB`), códigos con espacios o cara
 
 ## Cómo se lee cada recuadro
 - **Celdas vacías**: nunca quedan en blanco. Llevan `∅` y la razón (por ejemplo «Sin parecido en Magnus: es un alta nueva»). Las columnas para completar a mano («Código definitivo…», «Hecho») sí quedan en blanco a propósito.
-- **Espacios**: todo espacio que sobra (al principio, al final o repetido), espacio duro, tabulación o carácter invisible se dibuja (`·` `⍽` `→` `▯`) y se resalta en fluor, en pantalla y en el Excel (celda amarilla fluor). Un espacio suelto en el medio de un código es normal y no se marca.
+- **Espacios**: todo espacio que sobra (al principio, al final o repetido) o espacio duro se ve como un espacio REAL resaltado en fluor (sin puntos); lo que falta en un código se marca con una barrita fluor; solo la tabulación (`→`) y los caracteres invisibles (`▯`) se dibujan, porque de otro modo no se verían. En el Excel la celda va con fondo fluor y lo que cambia en negrita roja subrayada. Un espacio suelto en el medio de un código es normal y no se marca.
 - **Copiar ruta**: cada fila con archivo trae el botón «Copiar ruta» (en «Dar de alta», «Copiar rutas» con la ruta de cada lista donde está el artículo).
 - **Filtro**: los recuadros de más de 6 filas tienen un filtro de texto.
 - **Sin IA**: el cruce es código fijo; las anotaciones solo se leen por palabras clave y se comparan en su recuadro, nunca cambian el resultado.
 - **Velocidad**: el color de cada fila se comprueba abriendo cada lista una sola vez y en paralelo (`Z_HILOS`, por defecto 8).
+
+## Una sola pantalla: «Cruce con Magnus»
+Antes había dos: «Cruce con Magnus (prueba)» y «Cruce de amarillos con Magnus». Ahora es una (`#/cruce-amarillos`; la dirección vieja `#/cruce-magnus` redirige) y sirve para dos cosas:
+- **Filas amarillas** (último recorrido de Z: o planilla bajada del portal): qué hacer con cada fila.
+- **Lista de códigos suelta** (`lista_tipo: "codigos"`; una columna alcanza, con o sin encabezado; columnas a mano con `columnas: {codigo, detalle}`, y al indicarlas la primera fila es el encabezado): mismos recuadros (ya están, corregir, no están, confirmar) más «Descripción distinta a la de Magnus», «De tu lista: sin costo en Magnus» y «Códigos de Magnus que no están en tu lista». No hay color, anotaciones ni rutas de lista.
+- `cruce_magnus.py` queda solo como lector de archivos (`_leer_filas`, `_col`, `_guardar_tmp`); ya no tiene ruta propia en la API.
+
+Pantalla: las tarjetas del resumen llevan al recuadro; los encabezados de cada recuadro ordenan al hacer clic; clic en un código lo copia.

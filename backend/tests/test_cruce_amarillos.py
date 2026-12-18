@@ -257,11 +257,11 @@ def test_la_fila_cambio_en_la_lista_original(tmp_path):
 # ----------------------------------------------------------------------------------------------- diferencias y recuadros
 def test_la_diferencia_se_ve_y_se_explica():
     txt, a, b = ma.diferencia("AX-M1R", "AX-M 1R")
-    assert "falta un espacio" in txt and b == [["AX-M", False], ["·", True], ["1R", False]] and a == [["AX-M", False], ["1R", False]]
+    assert "falta un espacio" in txt and b == [["AX-M", False], [" ", True], ["1R", False]] and a == [["AX-M", False], ["", True], ["1R", False]]
     txt, a, b = ma.diferencia("CP50", "CP050")
     assert "falta un cero" in txt
     txt, a, b = ma.diferencia("ACA 70 MTC ", "ACA 70 MTC")
-    assert "espacios al principio o al final" in txt and a[-1] == ["·", True]
+    assert "espacios al principio o al final" in txt and a[-1] == [" ", True]
     txt, _, _ = ma.diferencia("ACA  70 MTC", "ACA 70 MTC")
     assert "sobra un espacio" in txt
     txt, _, _ = ma.diferencia("aca 70 mtc", "ACA 70 MTC")
@@ -300,7 +300,7 @@ def test_cada_recuadro_tiene_su_excel():
         assert wb.sheetnames and t["informe"]["name"].endswith(".xlsx") and re.fullmatch(r"[A-Za-z0-9 ._-]+", t["informe"]["name"])
         assert wb.active.max_row == t["total"] + 1                       # el Excel trae todas las filas del recuadro
     corr = load_workbook(io.BytesIO(base64.b64decode([t for t in r["tablas"] if t["clave"] == "corregir"][0]["informe"]["base64"]))).active
-    assert corr["C2"].value == "AX-M1R" and corr["D2"].value == "AX-M·1R" and "falta un espacio" in corr["E2"].value
+    assert corr["C2"].value == "AX-M1R" and corr["D2"].value == "AX-M 1R" and "falta un espacio" in corr["E2"].value
     alta = load_workbook(io.BytesIO(base64.b64decode([t for t in r["tablas"] if t["clave"] == "altas"][0]["informe"]["base64"]))).active
     assert [c.value for c in alta[1]][-2:] == ["Código definitivo en Magnus (completar)", "Hecho"]
 
@@ -407,11 +407,11 @@ def test_toda_celda_vacia_dice_por_que_esta_vacia():
 
 def test_marcar_espacios_solo_marca_lo_que_sobra():
     assert ca.marcar_espacios("ACA 70 MTC") == "ACA 70 MTC"                       # un espacio en el medio es normal
-    assert ca.marcar_espacios(" AB") == [["·", True], ["AB", False]]
-    assert ca.marcar_espacios("AB ") == [["AB", False], ["·", True]]
-    assert ca.marcar_espacios("A  B") == [["A", False], ["··", True], ["B", False]]
+    assert ca.marcar_espacios(" AB") == [[" ", True], ["AB", False]]
+    assert ca.marcar_espacios("AB ") == [["AB", False], [" ", True]]
+    assert ca.marcar_espacios("A  B") == [["A", False], ["  ", True], ["B", False]]
     s = ca.marcar_espacios("A\u00a0B\u200b")
-    assert [x for x in s if x[1]] == [["⍽", True], ["▯", True]]
+    assert [x for x in s if x[1]] == [["\u00a0", True], ["▯", True]]
 
 
 def test_espacios_resaltados_en_pantalla_datos_y_en_excel():
@@ -460,3 +460,40 @@ def test_comprobar_colores_lee_las_listas_en_paralelo(tmp_path, monkeypatch):
     res = ca.comprobar_colores(filas)
     assert sorted(set(llamadas)) == ["Z:\\p0.ods", "Z:\\p1.ods", "Z:\\p2.ods"] and len(llamadas) == 3          # cada lista se abre una sola vez
     assert res == {"amarillo": 9} and all(f["color_real"] == "amarillo" for f in filas)
+
+
+# ------------------------------------------------------------------------------------------------------------------ lista de códigos suelta (reemplaza al viejo «Cruce con Magnus (prueba)»)
+def _lista_codigos(filas, cab=True):
+    return adj("mis_codigos.xlsx", ([["Código", "Descripción"]] if cab else []) + filas)
+
+
+def test_lista_de_codigos_suelta_se_cruza_con_los_mismos_recuadros():
+    mis = _lista_codigos([["ACA 70 MTC", "Terminal a compresión de aluminio 70mm2"], ["CP50", "Caja de paso"], ["ZZZ-9", "Algo nuevo que no existe"], ["FIN-777", "Ropa de bebé"]])
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": mis, "lista_tipo": "codigos"})
+    assert r["modo"] == "codigos" and r["totales"]["colores"] == {}
+    claves = [t["clave"] for t in r["tablas"]]
+    assert "ingenieria" not in claves and "revisar_color" not in claves and "verificacion" not in claves
+    assert {"quitar", "corregir", "altas", "descdist", "sincosto_lista", "fuera"} <= set(claves)
+    assert [x["texto"] for x in r["tarjetas"]][0] == "Ya están en Magnus (nada que hacer)"
+    assert "amarillo" not in " ".join(t["titulo"] for t in r["tablas"]).lower()
+    for t in r["tablas"]:                                                          # sin columnas de producto ni de ruta de la lista del portal
+        assert not {"Producto", "Archivo (ruta completa)", "Rutas de las listas"} & set(t["cols"])
+    alta = load_workbook(io.BytesIO(base64.b64decode(_tabla(r, "altas")["informe"]["base64"]))).active
+    assert [c.value for c in alta[1]][-2:] == ["Código definitivo en Magnus (completar)", "Hecho"]
+    assert _tabla(r, "descdist")["filas"][0][0] == "FIN-777"                  # existe, pero la descripción no se parece
+    assert _tabla(r, "altas")["filas"][0][0] == "ZZZ-9"
+    fuera = {f[0] for f in _tabla(r, "fuera")["filas"]}
+    assert "ACA 70 MTC" not in fuera and "TAM0K9001AA" in fuera                # los de Magnus que tu lista no tiene
+    wb = load_workbook(io.BytesIO(base64.b64decode(r["informe"]["base64"])))
+    assert wb["Resumen"]["A1"].value.startswith("Cruce con Magnus (lista de códigos)")
+
+
+def test_lista_de_codigos_sin_encabezado_y_columna_a_mano():
+    sin = adj("x.xlsx", [["ACA 70 MTC"], ["ZZZ-9"]])
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": sin, "lista_tipo": "codigos", "comprobar_colores": True})
+    assert r["totales"]["filas"] == 2 and r["totales"]["altas"] == 1
+    b = adj("y.xlsx", [["Nº", "Mi artículo"], [1, "ACA 70 MTC"], [2, "ZZZ-9"]])
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": b, "lista_tipo": "codigos", "columnas": {"codigo": "B"}})
+    assert r["totales"]["filas"] == 2 and r["totales"]["altas"] == 1
+    with pytest.raises(ValueError):                                              # sin datos (el mensaje se le muestra a la persona)
+        ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": adj("z.xlsx", [["", ""]]), "lista_tipo": "codigos"})
