@@ -3,8 +3,8 @@
  Probado en Windows (laptop de Nico, 23/11/2026) con la computadora ENCHUFADA; falta probarlo en la oficina con la cuenta de servicio.
 
  Crea dos tareas:
-   "Portal SERVELEC"          prende el portal al arrancar la computadora y lo vuelve a prender si se cae.
-   "Respaldo Portal SERVELEC" todos los días a las 02:00 copia la base, el .env y (si se indica) n8n.
+   "SERVPORT"          prende el portal al arrancar la computadora y lo vuelve a prender si se cae.
+   "Respaldo SERVPORT" todos los días a las 02:00 copia la base, el .env y (si se indica) n8n.
 
  Uso:  .\scripts\windows\tareas_programadas.ps1 -Cuenta "SERVELEC\svc_portal" -DestinoRespaldo "\\servidor\respaldos\portal" -N8n "C:\Users\svc_portal\.n8n"
  La cuenta tiene que poder ESCRIBIR en la carpeta de documentos (DOCS_ROOT) y en el destino del respaldo: si no, los
@@ -15,7 +15,8 @@ param([string]$Cuenta = "", [string]$DestinoRespaldo = "", [string]$N8n = "", [s
 $ErrorActionPreference = "Stop"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw "Abrir PowerShell con 'Ejecutar como administrador' y volver a correr esto." }
-$t1 = "Portal SERVELEC"; $t2 = "Respaldo Portal SERVELEC"
+$t1 = "SERVPORT"; $t2 = "Respaldo SERVPORT"
+$viejos = "Portal SERVELEC", "Respaldo Portal SERVELEC"      # nombres anteriores del proyecto: se reemplazan por los nuevos
 # Registrar una tarea con una clave equivocada falla sin cortar el script: por eso se comprueba que la tarea exista de verdad.
 function Confirmar-Tarea($nombre) {
     if (-not (Get-ScheduledTask -TaskName $nombre -ErrorAction SilentlyContinue)) {
@@ -23,7 +24,7 @@ function Confirmar-Tarea($nombre) {
     }
 }
 if ($Quitar) {
-    foreach ($t in $t1, $t2) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
+    foreach ($t in ($t1, $t2) + $viejos) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
     Write-Host "Tareas eliminadas."; return
 }
 if ($Cuenta -eq "") { throw "Falta -Cuenta (la cuenta con la que corre el portal, por ejemplo SERVELEC\svc_portal)." }
@@ -40,6 +41,7 @@ $disparador = New-ScheduledTaskTrigger -AtStartup
 # Por defecto Windows NO arranca una tarea si la computadora funciona con batería (una laptop sin cargador queda "en cola" para siempre).
 $ajustes = New-ScheduledTaskSettingsSet -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+foreach ($t in $viejos) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
 Unregister-ScheduledTask -TaskName $t1 -Confirm:$false -ErrorAction SilentlyContinue
 Register-ScheduledTask -TaskName $t1 -Action $accion -Trigger $disparador -Settings $ajustes -User $Cuenta -Password $clave -RunLevel Highest -ErrorAction Stop | Out-Null
 Confirmar-Tarea $t1

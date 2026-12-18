@@ -66,7 +66,7 @@ def hacer_respaldo(destino, n8n_dir=None, con_pedidos=False, mantener=14, ahora=
         shutil.copytree(settings.backup_dir, carpeta / "respaldos_de_pedidos")
         hecho.append("copias de planillas de cada pedido")
     (carpeta / "LEEME.txt").write_text(
-        f"Respaldo del portal SERVELEC hecho el {ahora:%d/%m/%Y %H:%M}.\n\nContiene:\n- " + "\n- ".join(hecho)
+        f"Respaldo del SERVPORT hecho el {ahora:%d/%m/%Y %H:%M}.\n\nContiene:\n- " + "\n- ".join(hecho)
         + "\n\nContiene claves: no lo dejes en un lugar abierto a todos.\nPara volver atrás: apagar el portal y correr "
           "python respaldo.py --restaurar \"esta carpeta\".\n", encoding="utf-8")
     anteriores = sorted(p for p in destino.iterdir() if p.is_dir() and p.name.startswith(PREFIJO))
@@ -98,7 +98,7 @@ def restaurar(carpeta):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Respaldo y restauración del portal SERVELEC")
+    ap = argparse.ArgumentParser(description="Respaldo y restauración del SERVPORT")
     ap.add_argument("destino", nargs="?", help="carpeta donde se guarda el respaldo")
     ap.add_argument("--n8n", help="carpeta de datos de n8n (por ejemplo C:\\Users\\X\\.n8n)")
     ap.add_argument("--con-pedidos", action="store_true")

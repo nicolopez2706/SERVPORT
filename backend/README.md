@@ -6,7 +6,7 @@ revisiones (R+1 con la anterior a OBSOLETO) o versiones nuevas (V+1), hoja "Cont
 respaldos, reversión, limpieza de obsoletos, catálogo de códigos con reemplazos posibles, avisos de códigos que
 faltan, búsqueda y auditoría. Formatos: **.xlsx, .ods y .xls** (el .xls necesita LibreOffice instalado).
 
-## Primera vez (Windows, PowerShell, dentro de `C:\proyecto-servelec\backend`)
+## Primera vez (Windows, PowerShell, dentro de `C:\servport\backend`)
 ```
 python -m venv .venv
 .venv\Scripts\activate
@@ -40,7 +40,7 @@ antes de tocarlo y todo pedido se puede revertir, pero conviene validar con dato
 - Lee `.lnk`, `.url` y enlaces simbólicos. Si apuntan a una carpeta, esa carpeta ya está cubierta por el recorrido; si apuntan a un archivo, se anota "desde dónde se llega".
 - Cuando un archivo pasa a la revisión siguiente (R0 → R1), los `.lnk` que apuntaban al archivo se actualizan para abrir el nuevo (se les cambia también el nombre si llevaba el del documento). Se guarda copia y **Revertir** los deja como estaban. Con una versión nueva (V+1) no se tocan, porque la anterior sigue vigente.
 - Pantalla **Accesos directos** (Control): muestra cuáles funcionan, cuáles apuntan a una revisión vieja (se pueden reparar con un botón), cuáles están rotos y qué línea agregar al `.env` si hace falta (`LINK_MAP`, `EXTRA_ROOTS`).
-- En la laptop, si los accesos directos dicen `Z:\Doc_Productos\...`, poné en `.env`: `LINK_MAP=Z:\Doc_Productos=C:\proyecto-servelec\docs_prueba`. En la empresa no hace falta.
+- En la laptop, si los accesos directos dicen `Z:\Doc_Productos\...`, poné en `.env`: `LINK_MAP=Z:\Doc_Productos=C:\servport\docs_prueba`. En la empresa no hace falta.
 
 ## Conectar a las carpetas reales (paso a paso y sin riesgo)
 1. **Inventario (solo lee):** poné en `.env` `DOCS_ROOT=Z:\Doc_Productos` (o una copia) y corré `python inventario.py`. Muestra cuántas planillas hay, de qué formato, cuáles no se pueden leer, cuáles no tienen revisión en el nombre y cómo están los accesos directos. El detalle queda en `data\inventario_problemas.csv`.
@@ -65,7 +65,7 @@ antes de tocarlo y todo pedido se puede revertir, pero conviene validar con dato
 
 ## Velocidad de las búsquedas
 - El índice de celdas se guarda en `DATA_DIR\indice_celdas.json` y solo se relee lo que cambió. La **primera** lectura de todas las planillas es lenta (los `.xls` se convierten con LibreOffice); después es inmediata.
-- Al arrancar el portal precalienta el índice en segundo plano, y Buscar y Códigos reusan el recorrido de las carpetas durante `SCAN_TTL` segundos (30 por defecto). Los cambios y las simulaciones antes de aprobar siempre recorren de nuevo.
+- Al arrancar el portal precalienta el índice en segundo plano, y Buscar y Códigos reusan el recorrido de las carpetas durante `SCAN_TTL` segundos (300 por defecto) y, con `SCAN_STALE=1`, muestran lo último leído mientras se actualiza por detrás. Al aprobar un pedido se releen siempre las carpetas que se van a cambiar; el pedido se aplica en segundo plano (`APROBAR_SEGUNDO_PLANO`), con varios archivos a la vez (`PEDIDO_HILOS`), y si algo falla queda el motivo de cada archivo y el botón «Reintentar».
 - Si el servidor tiene carpetas enormes sin planillas (software, documentación web), excluirlas con `EXCLUDE_DIRS` acelera todo el recorrido.
 
 ## Asistente

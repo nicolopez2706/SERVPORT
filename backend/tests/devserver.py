@@ -24,8 +24,8 @@ class H(BaseHTTPRequestHandler):
 
     def _go(self, method):
         u = urlparse(self.path)
-        if method == "GET" and (u.path == "/" or u.path.startswith("/static/")):
-            f = STATIC / ("index.html" if u.path == "/" else Path(u.path).name)
+        if method == "GET" and (u.path in ("/", "/reloj") or u.path.startswith("/static/")):
+            f = STATIC / ("index.html" if u.path == "/" else "reloj.html" if u.path == "/reloj" else Path(u.path).name)
             return self._send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "text/html") if f.exists() else self._send(404, {"detail": "no"})
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}") if n else {}

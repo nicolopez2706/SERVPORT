@@ -186,6 +186,9 @@ def test_rutas_locales_y_unidades_no_usan_la_prueba_de_red(tmp_path, monkeypatch
     f = tmp_path / "x.xlsx"
     f.write_text("x")
     assert engine._exists(str(f)) and engine._isdir(str(tmp_path))
+    # en una PC con Z: conectada a un servidor, Windows dice que Z: es de red y la prueba de red SÍ corresponde: se simula una unidad local
+    monkeypatch.setattr(engine, "_drive_host", lambda letter: None)
+    engine._DRV.clear()
     assert engine._reachable("Z:\\Doc_Productos\\x") is True
 
 

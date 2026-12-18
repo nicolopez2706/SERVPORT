@@ -1,0 +1,381 @@
+{
+  "name": "SERVPORT · Pedidos en azul → Producción (mail)",
+  "nodes": [
+    {
+      "id": "cbe412f5-9cdc-5d5f-b44f-9e0bba1cd33a",
+      "name": "Cada 30 minutos (lunes a viernes)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/30 7-18 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "79e3c337-95ac-5850-a80b-9387bc771c64",
+      "name": "Probar a mano",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0e50f933-e38d-5573-94ac-389c1cd19810",
+      "name": "Pedir pendientes al portal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/produccion/pendientes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SERVPORT n8n"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "620ceb3b-9f45-50cc-8483-e2086e764cae",
+      "name": "¿Hay pedidos para avisar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0b03c985-8760-5428-a1a4-3ef85c373a86",
+              "leftValue": "={{ ($json.pedidos || []).length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2914a460-aade-5f89-97c4-d722b19f74a7",
+      "name": "Armar el mail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        240
+      ],
+      "parameters": {
+        "jsCode": "// Arma el mail para Producción con los pedidos que pasaron a azul. En modo prueba el asunto lo dice y va solo a la dirección de prueba.\nconst r = $input.first().json;\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst prueba = r.modo !== 'real';\nconst ped = r.pedidos || [];\nconst fecha = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—');\nconst bloques = ped.map((p) => {\n  const eq = (p.equipos || []).map((e) => `<tr><td style=\"padding:4px 8px;border-top:1px solid #e5e7eb;font-family:Consolas,monospace\">${esc(e.codigo)}</td><td style=\"padding:4px 8px;border-top:1px solid #e5e7eb\">${esc(e.descripcion)}</td><td style=\"padding:4px 8px;border-top:1px solid #e5e7eb;text-align:right\">${esc(e.cantidad ?? '')}</td></tr>`).join('');\n  const pase = p.pase ? `<div style=\"font-size:12px;color:#6b7280;margin-top:6px\">Pase autorizado por ${esc(p.pase.autorizado_por)} el ${esc(fecha(p.pase.fecha))}${(p.pase.tareas_abastecimiento || []).length ? ' · con insumos pendientes de Abastecimiento: ' + esc(p.pase.tareas_abastecimiento.join(', ')) : ''}</div>` : '';\n  const obs = p.observaciones ? `<div style=\"font-size:13px;margin-top:6px\"><b>Observaciones:</b> ${esc(p.observaciones)}</div>` : '';\n  return `<div style=\"border:1px solid #d1d5db;border-radius:8px;padding:12px 14px;margin:12px 0\">\n<div style=\"font-size:15px\"><b>Pedido ${esc(p.numero || p.interno)}</b> · ${esc(p.cliente)}</div>\n<div style=\"font-size:13px;color:#374151\">Nº interno Magnus ${esc(p.interno)} · Entrega pactada: <b>${esc(fecha(p.entrega))}</b></div>\n<table style=\"border-collapse:collapse;width:100%;margin-top:8px;font-size:13px\"><tr style=\"background:#f3f4f6;text-align:left\"><th style=\"padding:4px 8px\">Código</th><th style=\"padding:4px 8px\">Descripción</th><th style=\"padding:4px 8px;text-align:right\">Cant.</th></tr>${eq}</table>${obs}${pase}</div>`;\n}).join('');\nconst aviso = prueba ? `<div style=\"background:#fef3c7;border:1px solid #f59e0b;padding:8px 12px;border-radius:6px;font-size:13px;margin-bottom:10px\"><b>MODO PRUEBA.</b> Este mail es de control: no se marcó nada como enviado y no llegó a Producción.</div>` : '';\nconst resto = r.pendientes_total > ped.length ? `<p style=\"font-size:13px;color:#6b7280\">Quedan ${r.pendientes_total - ped.length} pedido(s) más para el próximo aviso.</p>` : '';\nconst html = `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:680px;margin:0 auto;color:#111827\">\n<div style=\"background:#1e3a5f;color:#fff;padding:16px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;opacity:.8;letter-spacing:.04em\">SERVPORT · SERVELEC</div><div style=\"font-size:19px;font-weight:600;margin-top:4px\">${ped.length} pedido(s) pasaron a azul</div></div>\n<div style=\"border:1px solid #e5e7eb;border-top:0;padding:14px 22px 20px;border-radius:0 0 10px 10px\">${aviso}<p style=\"margin:0 0 4px;font-size:14px\">Ya están abiertos en Magnus y listos para producción:</p>${bloques}${resto}\n<p style=\"font-size:12px;color:#6b7280;margin-top:16px\">Aviso automático de SERVPORT. Si algo no coincide con Magnus, avisar a Sistemas.</p></div></div>`;\nconst texto = ped.map((p) => `Pedido ${p.numero || p.interno} · ${p.cliente} · entrega ${fecha(p.entrega)} · ${(p.equipos || []).length} equipo(s)`).join('\\n');\nreturn [{ json: { para: (r.para || []).join(','), asunto: `${prueba ? '[PRUEBA] ' : ''}SERVPORT: ${ped.length} pedido(s) pasaron a azul`, html, texto,\n  internos: ped.map((p) => p.interno), lote: r.lote, modo: r.modo, cantidad: ped.length,\n  resumen: ped.map((p) => `• ${p.numero || p.interno} — ${p.cliente} (entrega ${fecha(p.entrega)})`).join('\\n') } }];\n"
+      }
+    },
+    {
+      "id": "c5cf5e92-7d66-5c08-9dc2-f47aa945a55e",
+      "name": "Enviar mail a Producción",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        240
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.para }}",
+        "subject": "={{ $json.asunto }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail SERVPORT"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "7b6116fe-2dc7-50f4-87bc-2352883b7def",
+      "name": "Marcar como enviados en el portal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/produccion/marcar",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ internos: $('Armar el mail').first().json.internos, lote: $('Armar el mail').first().json.lote }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SERVPORT n8n"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "046efbcb-bf7b-513c-a468-6bff17fbd16e",
+      "name": "Texto del aviso (ok)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        160
+      ],
+      "parameters": {
+        "jsCode": "// Texto del aviso a Slack cuando el mail a Producción salió bien.\nconst m = $('Armar el mail').first().json;\nconst r = $input.first().json || {};\nconst prueba = m.modo !== 'real';\nconst marc = prueba ? ' (modo prueba: no se marcó nada como enviado)' : ` (marcados en el portal: ${r.marcados ?? '?'})`;\nreturn [{ json: { canal: '#servport-produccion', texto: `${prueba ? ':test_tube: [PRUEBA] ' : ':factory: '}Se avisó a Producción de ${m.cantidad} pedido(s) que pasaron a azul${marc}:\\n${m.resumen}` } }];\n"
+      }
+    },
+    {
+      "id": "eb1219ec-82e9-51d6-b37c-9e70b7e28c27",
+      "name": "Avisar en Slack (ok)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1680,
+        160
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.canal }}"
+        },
+        "otherOptions": {
+          "unfurl_links": false,
+          "includeLinkToWorkflow": false
+        },
+        "messageType": "text",
+        "text": "={{ $json.texto }}"
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack SERVPORT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4b5cc640-e2c5-53a5-abcc-3dc72e81582f",
+      "name": "Texto del aviso (error)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        380
+      ],
+      "parameters": {
+        "jsCode": "// Aviso a Slack cuando NO se pudo mandar el mail a Producción (los pedidos NO se marcan: se reintenta en la próxima corrida).\nconst m = $('Armar el mail').first().json;\nreturn [{ json: { canal: '#servport-produccion', texto: `:rotating_light: No se pudo enviar el mail a Producción (${m.cantidad} pedido(s)). No se marcó nada: se reintenta solo en la próxima corrida. Revisar la credencial de Gmail en n8n.\\n${m.resumen}` } }];\n"
+      }
+    },
+    {
+      "id": "9e867427-c1cf-5055-8f33-0ec02430592d",
+      "name": "Avisar en Slack (error)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        380
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.canal }}"
+        },
+        "otherOptions": {
+          "unfurl_links": false,
+          "includeLinkToWorkflow": false
+        },
+        "messageType": "text",
+        "text": "={{ $json.texto }}"
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack SERVPORT"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Cada 30 minutos (lunes a viernes)": {
+      "main": [
+        [
+          {
+            "node": "Pedir pendientes al portal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probar a mano": {
+      "main": [
+        [
+          {
+            "node": "Pedir pendientes al portal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir pendientes al portal": {
+      "main": [
+        [
+          {
+            "node": "¿Hay pedidos para avisar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay pedidos para avisar?": {
+      "main": [
+        [
+          {
+            "node": "Armar el mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar el mail": {
+      "main": [
+        [
+          {
+            "node": "Enviar mail a Producción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar mail a Producción": {
+      "main": [
+        [
+          {
+            "node": "Marcar como enviados en el portal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Texto del aviso (error)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar como enviados en el portal": {
+      "main": [
+        [
+          {
+            "node": "Texto del aviso (ok)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Texto del aviso (ok)": {
+      "main": [
+        [
+          {
+            "node": "Avisar en Slack (ok)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Texto del aviso (error)": {
+      "main": [
+        [
+          {
+            "node": "Avisar en Slack (error)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 300,
+    "timezone": "America/Argentina/Cordoba",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "meta": {
+    "generadoPor": "n8n_agentes/generar_flujos.py"
+  }
+}

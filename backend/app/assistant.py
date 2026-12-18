@@ -14,22 +14,34 @@ Cómo está pensado (importante para quien lo mantenga):
 import re
 import unicodedata
 
-from . import engine, services
+from . import ayuda as ayuda_mod, derivaciones, pase_azul, services, zstats
 from .permissions import can, require
 
 MAX_TEXTO = 600
 
 # Las únicas acciones que el asistente puede ejecutar cuando la persona confirma con un botón.
-ACCIONES = ("create_order", "request_code")
+ACCIONES = ("create_order", "request_code", "derivar_elegir", "derivar")
 
 _CODIGO = r"[A-Za-z0-9][A-Za-z0-9._/\-]*"           # DIS206AA, X-1, TOR-M8
-_NO_ES_CODIGO = {"EL", "LA", "LOS", "LAS", "UN", "UNA", "CODIGO", "POR", "A", "CON", "DE", "DEL", "X", "Y", "O", "QUE", "CUAL"}
+_NO_ES_CODIGO = {"EL", "LA", "LOS", "LAS", "UN", "UNA", "CODIGO", "POR", "A", "CON", "DE", "DEL", "X", "Y", "O", "QUE", "CUAL",
+                 "PEDIDO", "PEDIDOS", "AZUL", "VERDE", "PRODUCCION", "PRODUCCIÓN", "MAGNUS", "LISTA", "LISTAS", "CARPETA", "CARPETAS", "PRODUCTO", "PRODUCTOS", "NARANJA",
+                 "AMARILLO", "BLANCO", "PORTAL", "SISTEMA", "ESTADO", "OBSOLETO", "REVISION", "REVISIÓN", "VERSION", "VERSIÓN", "EQUIPO", "EQUIPOS"}
 _ARTICULO = r"(?:(?:el|la|al|del|un|una)\s+)?(?:(?:codigo|insumo|material|item|producto)\s+)?"
 _CAMBIO = re.compile(
     rf"\b(?:cambi\w*|reemplaz\w*|sustitu\w*|pas(?:ar|a|alo|ame)|actualiz\w*)\s+(?:de\s+)?{_ARTICULO}(?P<a>{_CODIGO})\s+(?:por|a|con|x|->|=>)\s+{_ARTICULO}(?P<b>{_CODIGO})")
 _INFO = re.compile(
     rf"\b(?:donde\s+(?:esta|se\s+usa|aparece|figura)|en\s+que\s+(?:carpetas?|planillas?|archivos?)\s+(?:esta|se\s+usa|aparece)|info\w*(?:\s+(?:de|sobre))?|que\s+es|descripcion\s+de|datos\s+de|mostr\w+|ver|detalle\s+de)\s+{_ARTICULO}(?P<c>{_CODIGO})")
 _FALTA = re.compile(r"\b(?:avis\w+|falta\w*|no\s+existe\w*|no\s+hay\s+codigo|nuevo\s+codigo|dar\s+de\s+alta|alta\s+de)\b")
+_DERIVAR = re.compile(r"\b(?:deriv\w+|pasame\s+con|pasalo\s+a|pasarlo\s+a|hablar\s+con|contactar\w*|consultar\s+con|comunicar\w*\s+con|"
+                      r"(?:una|un)\s+(?:persona|humano|responsable)|alguien\s+de\s+(?:ingenieria|abastecimiento|administracion|gerencia|sistemas|produccion))\b")
+_AYUDA = re.compile(r"\b(?:como\s+(?:funciona|es|se\s+\w+|hago|puedo)|que\s+(?:significa|es|son|hace|se\s+tiene|tienen|reglas?|pasa|criterios?)|para\s+que\s+sirve|por\s+que|"
+                    r"cuando\s+(?:se|pasa|puedo)|quien\s+(?:puede|aprueba|autoriza|decide)|explic\w+|tienen?\s+en\s+cuenta|se\s+tiene\s+en\s+cuenta|flujo|paso\s+a\s+paso)\b")
+_Z_PALABRA = re.compile(r"\b(?:z|carpetas?|doc[_ ]?productos|documentacion|listas?\s+de\s+(?:materiales|productos)|productos?)\b")
+_Z_NUMEROS = re.compile(r"\b(?:porcentaje|porciento|cuantas?|cuantos|cantidad\s+de|que\s+porcentaje|%)|%")
+_Z_COLOR = re.compile(r"\b(?:naranjas?|amarill\w+|blancas?|blancos?|filas?)\b")
+_Z_INCONS = re.compile(r"\b(?:incoherenc\w+|inconsistenc\w+|inconsistente\w*|incongruenc\w+|problemas?|errores?|fallas?|rotos?|duplicad\w+|repetid\w+|sin\s+lista|revisar)\b")
+_PASE_PALABRA = re.compile(r"\b(?:azul|verde|pase|produccion|autoriz\w+|magnus)\b")
+_PASE_N = re.compile(r"\b(?:pedido|ped|nro|numero|n[°º])\.?\s*(?:n[°º.]*\s*)?#?\s*(\d{3,})")
 _PEDIDO_N = re.compile(r"\bpedido\s*(?:n[°ºo.]*\s*)?#?\s*(\d+)")
 _PEDIDOS = re.compile(r"\b(?:mis\s+pedidos|pedidos|pendientes|por\s+aprobar)\b")
 _PROHIBIDO = re.compile(r"\b(?:aprob(?:ar|a|ame|alo|ado)|aprueb(?:a|ame|alo)|rechaz(?:ar|a|alo)|revert(?:ir|i|ilo|ime)|deshac(?:er|e|elo)|"
@@ -79,7 +91,7 @@ def _num(txt):
 
 # --------------------------------------------------------------------------- interpretar
 def interpretar(texto):
-    """Devuelve (intención, datos). Intenciones: saludo, cambio, info, falta, pedido, pedidos, prohibido, buscar, nada."""
+    """Devuelve (intención, datos). Intenciones: saludo, cambio, derivar, pase_estado, z_inconsistencias, z_resumen, ayuda, info, falta, pedido, pedidos, prohibido, buscar, nada."""
     orig = (texto or "").strip()
     t = _t(orig)
     if not t:
@@ -101,6 +113,17 @@ def interpretar(texto):
         return "prohibido", {}
     if _SALUDO.match(t) and len(t.split()) <= 3:
         return "saludo", {}
+    if _DERIVAR.search(t):
+        return "derivar", {"texto": orig}
+    pn = _PASE_N.search(t)
+    if pn and _PASE_PALABRA.search(t):
+        return "pase_estado", {"pedido": pn.group(1)}                # «¿pasó a azul el pedido 4450?» (número de Magnus, no del portal)
+    if _Z_PALABRA.search(t) and _Z_INCONS.search(t):
+        return "z_inconsistencias", {"texto": t}
+    if _Z_PALABRA.search(t) and _Z_NUMEROS.search(t) and (_Z_COLOR.search(t) or re.search(r"\bcarpetas?\b|\blistas?\b", t)):
+        return "z_resumen", {"texto": t}
+    if _AYUDA.search(t) and not _INFO.search(t):
+        return "ayuda", {"texto": orig}
     n = _PEDIDO_N.search(t)
     if n:
         return "pedido", {"id": int(n.group(1))}
@@ -122,6 +145,7 @@ def _ayuda(user):
     if can(user["role"], "request"):
         puede.append("avisar a Ingeniería que falta un código («avisar que falta el tornillo M8 inox»)")
     puede.append("contarte cómo van tus pedidos («mis pedidos», «pedido 12»)")
+    puede.append("derivar tu consulta a una persona de Ingeniería, Abastecimiento, Administración, Gerencia, Sistemas o Producción, por Slack o mail («derivar a Ingeniería»)")
     return _r("Hola, soy el asistente del portal. Puedo ayudarte con esto:", bullets=puede + [
         "Lo que no hago: aprobar, rechazar ni revertir pedidos, ni ejecutar la limpieza. Eso lo decide siempre una persona desde Pedidos."],
         suggest=["cambiar CODIGO-ACTUAL por CODIGO-NUEVO", "dónde está CODIGO", "busco ", "mis pedidos"])
@@ -218,6 +242,177 @@ def _falta(user, d):
               actions=[{"label": "Enviar el aviso", "do": "request_code", "params": {"what": what}, "style": "primary"}])
 
 
+# --------------------------------------------------------------------------- ayuda del sistema, números de Z y estado de un pedido
+def _md_plano(texto, maximo=6):
+    """El texto de ayuda está escrito en markdown; el chat muestra texto plano: párrafos → renglones, tablas → «a → b»."""
+    out, tabla = [], 0
+    for ln in texto.splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        if ln.startswith("|"):
+            celdas = [c.strip() for c in ln.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c) for c in celdas):
+                continue
+            tabla += 1
+            if tabla == 1:                                       # encabezado de la tabla
+                continue
+            ln = " → ".join(celdas)
+        else:
+            tabla = 0
+        ln = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", ln)
+        ln = re.sub(r"[*_`]+", "", ln).lstrip("-• ").strip()
+        if ln:
+            out.append(ln)
+    return out[:maximo]
+
+
+def _ayuda_tema(user, d):
+    r = ayuda_mod.buscar(d["texto"], n=2)
+    if not r:
+        return opciones_derivacion(user, "", d["texto"], "El Asistente no tenía una explicación escrita para esta pregunta.",
+                                   intro="No tengo una explicación escrita para eso y prefiero no inventarla. Si querés, derivo la pregunta a una persona.")
+    t = r[0]
+    bullets = _md_plano(t["texto"])
+    links = [{"label": "Ir a la pantalla", "href": t["enlace"]}] if t["enlace"].startswith("#/") else []
+    otros = [x["titulo"] for x in r[1:]]
+    if otros:
+        bullets.append("También puede servirte: " + "; ".join(otros) + ".")
+    return _r(t["titulo"], bullets=bullets, links=links or None, suggest=["¿qué significa el color naranja?", "¿quién puede aprobar pedidos?"] if t["id"] == "pase-azul" else None)
+
+
+def _hace(z):
+    h = z.get("antiguedad_horas")
+    return "recién" if h is None or h < 1 else (f"hace {round(h)} h" if h < 48 else f"hace {round(h / 24)} días")
+
+
+def _z_meta(z):
+    if z.get("disponible") is False:
+        return _r(z["mensaje"], bullets=[f"Avance del recorrido: {z['progreso']}."] if z.get("progreso") else None)
+    return None
+
+
+def _z_resumen(user, d):
+    if not can(user["role"], "zstats_ver"):
+        return _r("No tenés permiso para ver los números de Doc_Productos.", error=True)
+    t = d["texto"]
+    fam = next((f for f in zstats.familias() if re.search(r"(?<![a-z0-9_])" + re.escape(f.lower()) + r"(?![a-z0-9_])", t)), "")
+    z = zstats.resumen(user, fam)
+    falta = _z_meta(z)
+    if falta:
+        return falta
+    if not z.get("carpetas"):
+        return _r(z.get("mensaje", "No hay carpetas para esa familia."))
+    clave, nombre = ("con_amarillo", "amarillo") if "amarill" in t else (("solo_blanco", "todo blanco") if "blanc" in t else ("con_naranja", "naranja"))
+    x = z[clave]
+    donde = f" de la familia {fam}" if fam else ""
+    if clave == "solo_blanco":
+        head = f"{x['cantidad']} de las {z['con_lista_leida']} carpetas{donde} con lista leída tienen todas las filas en blanco ({x['pct_sobre_con_lista']} %)."
+    else:
+        head = (f"{x['cantidad']} de las {z['con_lista_leida']} carpetas{donde} con lista leída tienen al menos una fila en {nombre} ({x['pct_sobre_con_lista']} %). "
+                f"Sobre las {z['carpetas']} carpetas revisadas son el {x['pct_sobre_total_carpetas']} %.")
+    f = z["filas"]
+    b = [f"Carpetas revisadas: {z['carpetas']}; con lista leída: {z['con_lista_leida']}; sin lista o que no se pudieron leer: {z['sin_lista_o_no_leida']['cantidad']}.",
+         f"Filas: {f['total']} en total (blanco {f['blanco']}, amarillo {f['amarillo']}, naranja {f['naranja']}).",
+         f"Datos actualizados {_hace(z)} ({z['actualizado'].replace('T', ' ')})" + ("; el recorrido quedó incompleto." if z.get("incompleto") else ".") + (" Se está actualizando ahora." if z.get("actualizando") else "")]
+    if not fam and z.get("familias_con_mas_naranja") and z["con_naranja"]["cantidad"]:
+        b.append("Familias con más carpetas con naranja: " + ", ".join(f"{r['familia']} ({r['con_naranja']})" for r in z["familias_con_mas_naranja"][:4] if r["con_naranja"]) + ".")
+    return _r(head, bullets=b, links=[{"label": "Cómo se calculan estos números", "href": "#/asistente"}], suggest=["¿hay inconsistencias en Z?", "¿qué significa el color naranja?"])
+
+
+def _z_inconsistencias(user, d):
+    if not can(user["role"], "zstats_ver"):
+        return _r("No tenés permiso para ver los números de Doc_Productos.", error=True)
+    t = d["texto"]
+    tipo = next((v for k, v in (("sin lista", "sin_lista"), ("roto", "acceso_roto"), ("duplicad", "duplicado"), ("repetid", "duplicado"), ("invalid", "codigo_invalido"),
+                                ("version", "version"), ("revision", "version"), ("ilegible", "ilegible"), ("google", "solo_google")) if k in t), "")
+    z = zstats.inconsistencias(user, tipo, "", 8)
+    falta = _z_meta(z)
+    if falta:
+        return falta
+    if z.get("error"):
+        return _r(z["error"], error=True)
+    pt = z["cantidad_por_tipo"]
+    if not z["total_filtrado"]:
+        return _r("No encontré inconsistencias de ese tipo en las carpetas revisadas." if tipo else "No encontré inconsistencias en las carpetas revisadas.",
+                  bullets=[f"Datos actualizados {_hace(z)}."])
+    resumen = [f"{n} · {z['descripcion_de_tipos'][k]}" for k, n in sorted(pt.items(), key=lambda kv: -kv[1]) if not tipo or k == tipo]
+    ejemplos = [f"{h['familia']}/{h['producto']}: {h['detalle']}" for h in z["hallazgos"][:6]]
+    return _r(f"Encontré {z['total_filtrado']} inconsistencias{' de ese tipo' if tipo else ''} en {z['carpetas_revisadas']} carpetas.",
+              bullets=resumen + ["Primeras:"] + ejemplos + [f"Datos actualizados {_hace(z)}."],
+              suggest=["inconsistencias sin lista", "inconsistencias duplicados"] if not tipo else None,
+              actions=[a for a in opciones_derivacion(user, "ingenieria", f"Revisar inconsistencias de Z ({z['total_filtrado']} {tipo or 'en total'})").get("actions", [])[:1]])
+
+
+def _pase_estado(user, d):
+    if not can(user["role"], "pase_ver"):
+        return _r("El estado del pase a azul lo ven Abastecimiento, Ingeniería, Gerencia y Sistemas.", error=True)
+    z = pase_azul.estado_de_pedido(d["pedido"])
+    if not z["encontrado"]:
+        return _r(z["mensaje"], links=[{"label": "Ir a Pase a azul", "href": "#/pase-azul"}])
+    b = []
+    for p in z["pase_a_azul"][:2]:
+        est = {"pendiente": "espera que una persona lo autorice", "autorizado": "una persona ya lo autorizó", "aplicada": "se autorizó y se aplicó", "rechazado": "una persona lo rechazó"}.get(p["estado_en_el_portal"], p["estado_en_el_portal"])
+        b.append(f"Pedido {p['pedido'] or p['interno']} ({p['cliente'] or 'sin cliente'}): {est}. Revisión: {p['resultado_de_la_revision'] or '—'}. {p['motivo']}".strip())
+        if p["filas_naranja"] or p["filas_amarillo"]:
+            b.append(f"Filas de las listas: {p['filas_naranja']} naranja, {p['filas_amarillo']} amarillo.")
+        if p["decidido_por"]:
+            b.append(f"Lo decidió {p['decidido_por']} el {str(p['decidido'])[:10]}.")
+    for e in z["aviso_a_produccion"][:2]:
+        b.append("Aviso a Producción: " + ("ya se avisó" if e["estado"] == "enviado" else "pedido que ya estaba en azul al empezar (no se avisa)" if e["estado"] == "base" else e["estado"]) + ".")
+    b.append("El pase real a azul se hace en Magnus: el portal propone y una persona autoriza.")
+    return _r(f"Estado del pedido {d['pedido']}:", bullets=b, links=[{"label": "Abrir Pase a azul", "href": "#/pase-azul"}])
+
+
+# --------------------------------------------------------------------------- derivar a una persona
+def _area_en(t):
+    """Área que se nombra en el texto (ya normalizado) o '' si ninguna / más de una."""
+    hall = [a["id"] for a in derivaciones.catalogo().values() if re.search(r"\b" + re.escape(_t(a["nombre"])) + r"\b|\b" + re.escape(a["id"]) + r"\b", t)]
+    return hall[0] if len(hall) == 1 else ""
+
+
+def opciones_derivacion(user, area="", mensaje="", contexto="", motivo="", intro=""):
+    """Respuesta con botones para derivar la consulta a una PERSONA. Nada se manda hasta que apriete uno (por Slack o por mail).
+    Sin área: un botón por área. Con área: un botón por vía disponible. La usan el Asistente y, vía /api/assistant/agentes, los agentes."""
+    cat = derivaciones.catalogo()
+    mensaje, contexto = (mensaje or "").strip()[:derivaciones.MAX_MENSAJE], (contexto or "").strip()[:derivaciones.MAX_CONTEXTO]
+    base = {"mensaje": mensaje, "contexto": contexto}
+    if not can(user["role"], "derivar_crear") or user["role"] == "Automatización":
+        return _r("No tenés permiso para derivar consultas desde acá.", error=True)
+    if area in cat:
+        a = cat[area]
+        acts = []
+        if a["slack"]:
+            acts.append({"label": f"Derivar a {a['nombre']} por Slack", "do": "derivar", "params": base | {"area": area, "via": "slack"}, "style": "primary"})
+        if a["correos"]:
+            acts.append({"label": f"Derivar a {a['nombre']} por mail", "do": "derivar", "params": base | {"area": area, "via": "mail"}})
+        if a["slack"] and a["correos"]:
+            acts.append({"label": "Por Slack y mail", "do": "derivar", "params": base | {"area": area, "via": "ambos"}})
+        acts.append({"label": "Elegir otra área", "do": "derivar_elegir", "params": base})
+        if not (a["slack"] or a["correos"]):
+            return _r(f"{a['nombre']} todavía no tiene canal de Slack ni correo cargados, así que no puedo avisarle desde acá. Probá con otra área o avisale a Sistemas.",
+                      actions=[acts[-1]], bullets=[motivo] if motivo else None)
+        return _r(intro or f"Si querés, derivo tu consulta a {a['nombre']}. Te va a responder una persona directamente, no yo.", bullets=([motivo] if motivo else []) + ["Sale solo si apretás uno de los botones."], actions=acts)
+    acts = [{"label": c["nombre"], "do": "derivar_elegir", "params": base | {"area": k}} for k, c in cat.items() if c["slack"] or c["correos"]]
+    if not acts:
+        return _r("Todavía no hay canales de Slack ni correos cargados para derivar consultas. Avisale a Sistemas (ver docs/GUIA_OPERATIVA.md).", error=True)
+    lineas = [f"{c['nombre']}: {'; '.join(c['temas'][:2])}" for c in cat.values() if c["slack"] or c["correos"]]
+    return _r(intro or "¿A qué área querés derivar la consulta? Te va a responder una persona.", bullets=([motivo] if motivo else []) + lineas, actions=acts)
+
+
+def _derivar(user, d):
+    t = _t(d["texto"])
+    area = _area_en(t)
+    resto = re.sub(r"\b(?:deriv\w+|pasame\s+con|pasalo\s+a|pasarlo\s+a|hablar\s+con|consultar\s+con|por\s+favor|a|con)\b", " ", t)
+    resto = re.sub(r"\s+", " ", resto).strip(" :,.-")
+    mensaje = d["texto"].strip() if len(resto) >= 25 else ""
+    r = opciones_derivacion(user, area, mensaje)
+    if not mensaje:
+        r.setdefault("bullets", []).append("Para que no tengas que repetirlo, escribí tu consulta en la pantalla «Consultas derivadas» o en el botón «Derivar a una persona» debajo del chat: ahí podés redactarla completa antes de mandarla.")
+        r.setdefault("links", []).append({"label": "Derivar una consulta", "href": "#/derivaciones"})
+    return r
+
+
 def _resumen_pedido(o):
     s = o.get("summary")
     det = f" ({services._pl(s['cells'], 'celda')} en {services._pl(s['folders'], 'carpeta')})" if s else ""
@@ -260,6 +455,16 @@ def responder(user, texto):
         return _ayuda(user)
     if intencion == "cambio":
         return _cambio(user, d)
+    if intencion == "derivar":
+        return _derivar(user, d)
+    if intencion == "pase_estado":
+        return _pase_estado(user, d)
+    if intencion == "z_resumen":
+        return _z_resumen(user, d)
+    if intencion == "z_inconsistencias":
+        return _z_inconsistencias(user, d)
+    if intencion == "ayuda":
+        return _ayuda_tema(user, d)
     if intencion == "prohibido":
         return _r("Eso no lo hago yo: aprobar, rechazar, cancelar, revertir o ejecutar la limpieza lo decide siempre una persona, desde Pedidos. "
                   "Yo puedo dejarte el pedido listo y avisarte cómo va.", links=[{"label": "Ir a Pedidos", "href": "#/pedidos"}])
@@ -281,6 +486,13 @@ def ejecutar(user, accion, params):
     params = params or {}
     if not isinstance(params, dict):
         raise ValueError("Los datos de la acción no son válidos.")
+    if accion == "derivar_elegir":
+        return opciones_derivacion(user, str(params.get("area") or ""), str(params.get("mensaje") or ""), str(params.get("contexto") or ""))
+    if accion == "derivar":
+        if len(str(params.get("mensaje") or "").strip()) < 5:
+            return _r("Para derivar necesito la consulta escrita: usá el botón «Derivar a una persona» debajo del chat y redactala.", links=[{"label": "Derivar una consulta", "href": "#/derivaciones"}])
+        r = derivaciones.crear(user, str(params.get("area") or ""), str(params.get("via") or ""), str(params.get("mensaje") or ""), str(params.get("contexto") or ""))
+        return _r(r["aviso"], bullets=[r["sin_la_otra_via"]] if r["sin_la_otra_via"] else None, links=[{"label": "Ver mis consultas derivadas", "href": "#/derivaciones"}])
     if accion == "create_order":
         o = services.create_order(user, "codigo", params)
         return _r(f"Listo: el pedido #{o['id']} quedó enviado a aprobación ({o['params']['from']} → {o['params']['to']}).",
