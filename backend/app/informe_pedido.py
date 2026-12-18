@@ -17,7 +17,8 @@ from .db import connect
 AZUL = PatternFill("solid", fgColor="1F4E78")
 GRIS = PatternFill("solid", fgColor="E7EEF7")
 COLORES = {"Aplicado": "E2F0D9", "Falló": "F8D7DA", "Sin cambios": "FFF2CC", "No se aplicó": "EDEDED",
-           "Quedó pendiente": "FFE5B4", "Sacada al aprobar": "EDEDED", "Omitido": "FFE5B4"}
+           "Quedó pendiente": "FFE5B4", "Sacada al aprobar": "EDEDED", "Omitido": "FFE5B4", "Omitido a mano": "FCE4D6",
+           "Falló, omitido a mano": "FCE4D6"}
 
 TIPOS = {"codigo": "Cambio de código", "reemplazos": "Reemplazos posibles"}
 ESTADOS = {"pendiente": "Espera aprobación", "ejecutando": "Ejecutando", "completado": "Completado", "parcial": "Con pendientes",
@@ -73,11 +74,11 @@ def _titulo(o):
     return f"Cambiar {p.get('from', '')} por {p.get('to', '')}"
 
 
-def _estado_archivo(o, rel, done, failed, unchanged, scope, folder):
+def _estado_archivo(o, rel, done, failed, unchanged, scope, folder, omit=False):
     if rel in done:
         return "Aplicado", ""
     if rel in failed:
-        return "Falló", failed[rel]
+        return ("Omitido a mano", "Falló y se dio por terminado sin cambiarlo. " + failed[rel]) if omit else ("Falló", failed[rel])
     if rel in unchanged:
         return "Sin cambios", "El archivo ya tenía lo pedido."
     if scope is not None and folder not in scope:
@@ -89,6 +90,8 @@ def _estado_archivo(o, rel, done, failed, unchanged, scope, folder):
         return "No se aplicó", "El pedido se revirtió."
     if st == "pendiente":
         return "No se aplicó", "El pedido todavía espera una decisión."
+    if omit:
+        return "Omitido a mano", "No llegó a aplicarse y se dio por terminado sin cambiarlo (ver «Errores y omitidos»)."
     return "Quedó pendiente", "No llegó a aplicarse (ver «Errores y omitidos»)."
 
 
@@ -127,7 +130,7 @@ def _resumen(wb, con, o, evs, res, filas_estado):
     fin = next((e for e in reversed(evs) if e["by"] == "sistema" and (e["text"].startswith(("Terminó", "Listo")) or "terminó" in e["text"].lower())), None)
     filas = [("DETALLE DEL PEDIDO", "")]
     filas += [("Pedido", f"#{o['id']}"), ("Qué se pidió", _titulo(o)), ("Tipo", TIPOS.get(o["type"], o["type"])),
-              ("Estado actual", ESTADOS.get(st, st)), ("", "")]
+              ("Estado actual", ESTADOS.get(st, st) + (" (con pendientes omitidos a mano)" if (res or {}).get("omitido_a_mano") else "")), ("", "")]
     filas += [("QUIÉN Y CUÁNDO", ""),
               ("Lo pidió", _persona(con, o["created_by"])), ("Área de quien lo pidió", _rol(con, o["created_by"])), ("Fecha y hora del pedido", _fecha(o["created_at"]))]
     if quien_aprobo or (o["decided_by"] and st not in ("rechazado", "cancelado", "pendiente")):
@@ -144,6 +147,11 @@ def _resumen(wb, con, o, evs, res, filas_estado):
         filas += [("Decisión", "Todavía no se decidió")]
     if fin:
         filas += [("Terminó de aplicarse", _fecha(fin["at"]))]
+    om = res.get("omitido_a_mano") if res else None
+    if om:
+        filas += [("Pendientes omitidos a mano por", _persona(con, om["by"])), ("Fecha y hora en que se omitieron", _fecha(om["at"])),
+                  ("Motivo para omitirlos", om.get("comment", "")),
+                  ("Archivos con error que NO se cambiaron", om.get("con_error", 0)), ("Archivos omitidos que NO se cambiaron", om.get("omitidos", 0))]
     if revirtio:
         filas += [("Lo revirtió", _persona(con, revirtio["by"])), ("Fecha y hora de la reversión", _fecha(revirtio["at"]))]
     filas += [("", ""), ("QUÉ SE PEDÍA", "")]
@@ -204,6 +212,7 @@ def armar(o, con):
     sim = o.get("sim") or {"folders": {}}
     p = o["params"]
     scope = p.get("scope")
+    omit = bool(res.get("omitido_a_mano"))
     done = {d.get("file"): d for d in res.get("done", []) if d.get("file")}
     failed = {f["file"]: f["why"] + (f" [{f['detalle']}]" if f.get("detalle") else "") for f in res.get("failed", [])}
     unchanged = set(res.get("unchanged", []))
@@ -211,7 +220,7 @@ def armar(o, con):
     filas_estado, vistos = [], set()
     for carpeta, fs in sim["folders"].items():
         for f in fs:
-            est, obs = _estado_archivo(o, f["file"], done, failed, unchanged, scope, carpeta)
+            est, obs = _estado_archivo(o, f["file"], done, failed, unchanged, scope, carpeta, omit)
             filas_estado.append((f, est, obs, carpeta))
             vistos.add(f["file"])
     for rel, d in done.items():
@@ -252,8 +261,8 @@ def armar(o, con):
         _hoja(wb, "Celdas", ["Qué pasó", "Archivo (ruta completa)", "Hoja", "Celda", "Cambio"], celdas, [16, 80, 22, 10, 45], estado_col=0)
 
     # ---- errores y omitidos
-    prob = [["Falló", _ruta(f["file"]), f.get("why", ""), f.get("detalle", "")] for f in res.get("failed", [])]
-    prob += [["Omitido", _ruta(s["file"]), s.get("why", ""), s.get("detalle", "")] for s in res.get("skipped", [])]
+    prob = [["Falló, omitido a mano" if omit else "Falló", _ruta(f["file"]), f.get("why", ""), f.get("detalle", "")] for f in res.get("failed", [])]
+    prob += [["Omitido a mano" if omit else "Omitido", _ruta(s["file"]), s.get("why", ""), s.get("detalle", "")] for s in res.get("skipped", [])]
     _hoja(wb, "Errores y omitidos", ["Qué pasó", "Archivo (ruta completa)", "Motivo", "Detalle técnico"], prob, [12, 80, 60, 60], estado_col=0)
 
     # ---- accesos directos

@@ -932,6 +932,7 @@ V.pedido = async (id) => {
   if (canDecide) h += `<button class="btn ok" data-act="approve" data-id="${o.id}">${ic('check')} Aprobar</button><button class="btn bad" data-act="reject" data-id="${o.id}">${ic('x')} Rechazar</button>`;
   if (o.status === 'pendiente' && (own || S.user.role === 'Sistemas')) h += `<button class="btn" data-act="cancel" data-id="${o.id}">${ic('x')} Cancelar pedido</button>`;
   if (['falló', 'parcial'].includes(o.status) && o.sim && can('approve')) h += `<button class="btn primary" data-act="retry" data-id="${o.id}">${ic('refresh')} Reintentar lo que no se pudo</button>`;
+  if (o.status === 'parcial' && o.sim && can('approve')) h += `<button class="btn" data-act="omitir" data-id="${o.id}" title="Deja los archivos pendientes como están y marca el pedido como completado">${ic('check')} Omitir los pendientes y dar por terminado</button>`;
   if (['completado', 'parcial'].includes(o.status) && can('revert')) h += `<button class="btn bad" data-act="revert" data-id="${o.id}">${ic('undo')} Revertir</button>`;
   if (!['pendiente', 'ejecutando'].includes(o.status)) h += `<button class="btn" data-act="export" data-id="${o.id}" title="Excel con quién lo pidió, quién lo autorizó, las fechas, los cambios por archivo (con sus rutas) y el historial">${ic('download')} Exportar detalle a Excel</button>`;
   h += '</div>';
@@ -939,7 +940,8 @@ V.pedido = async (id) => {
   if (own && o.status === 'pendiente' && !canDecide) h += `<div class="notice info">Lo tiene que aprobar otra persona. No podés aprobar un pedido que pediste vos.</div>`;
   if (o.status === 'ejecutando') h += '<div class="notice info"><span class="spin"></span> <b>Se está aplicando.</b> Podés salir de esta pantalla: sigue por detrás (mirá la barra de tareas en curso) y esta página se actualiza sola al terminar.</div>';
   if (o.status === 'falló') h += `<div class="notice bad"><b>El pedido no se pudo aplicar.</b> El motivo de cada archivo está más abajo. Los respaldos están a salvo. Cuando se resuelva la causa, usá <b>«Reintentar lo que no se pudo»</b>.</div>`;
-  if (o.status === 'completado') h += '<div class="notice ok"><b>Listo.</b> El cambio se aplicó.</div>';
+  if (o.status === 'completado' && o.result && o.result.omitido_a_mano) { const om = o.result.omitido_a_mano; h += `<div class="notice info"><b>Se dio por terminado omitiendo los pendientes.</b> ${esc(nameOf(om.by))} lo decidió el ${fdate(om.at)}: ${pl(om.con_error, 'archivo')} con error y ${pl(om.omitidos, 'archivo')} omitido${om.omitidos === 1 ? '' : 's'} quedaron <b>sin cambiar</b>.${om.comment ? ' Motivo: ' + esc(om.comment) : ''}</div>`; }
+  else if (o.status === 'completado') h += '<div class="notice ok"><b>Listo.</b> El cambio se aplicó.</div>';
   if (o.status === 'parcial') h += '<div class="notice"><b>Quedaron archivos pendientes.</b> Mirá el motivo de cada uno más abajo. Lo que ya se aplicó no se toca: <b>«Reintentar»</b> hace solo lo que falta.</div>';
   h += `<div class="panel">${h2i('file', 'Cómo se cambia')}<dl class="kv">`;
   if (o.type === 'codigo') {
@@ -982,8 +984,13 @@ function resultPanel(o) {
   if (o.type === 'reemplazos' && !r.done) return `<div class="panel">${h2i('check-circle', 'Resultado')}<p>${r.added.length ? 'Se agregaron: ' + r.added.map(codeTag).join(' ') : 'Ya estaban cargados.'}</p></div>`;
   let h = `<div class="panel">${h2i('check-circle', 'Archivos modificados')}<p class="muted small">Cada archivo lleva la hoja <b>Control de cambios</b> con qué cambió, quién lo pidió, quién lo autorizó y la fecha.</p>`;
   h += r.done.length ? `<div style="overflow:auto"><table><thead><tr><th>Archivo nuevo</th><th>Antes</th><th>Celdas</th></tr></thead><tbody>${r.done.map((d) => `<tr><td class="mono small">${esc(base(d.new))}</td><td class="small">${d.new === d.orig ? '<span class="muted">mismo archivo</span>' : esc(base(d.orig))}${d.obsoleto ? ' <span class="pill p-gray">OBSOLETO</span>' : ''}</td><td>${d.cells}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No se modificó ningún archivo.</p>';
-  if (r.failed.length) h += `<div class="notice bad"><b>Con error (y por qué):</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
-  if (r.skipped.length) h += `<div class="notice"><b>Omitidos (quedan pendientes; «Reintentar» los vuelve a probar):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
+  if (r.omitido_a_mano) {
+    if (r.failed.length) h += `<div class="notice"><b>Con error, omitidos a mano (no se cambiaron):</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
+    if (r.skipped.length) h += `<div class="notice"><b>Omitidos, dados por terminados (no se cambiaron):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
+  } else {
+    if (r.failed.length) h += `<div class="notice bad"><b>Con error (y por qué):</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
+    if (r.skipped.length) h += `<div class="notice"><b>Omitidos (quedan pendientes; «Reintentar» los vuelve a probar):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
+  }
   if (r.links_updated) h += `<div class="notice ok"><b>${pl(r.links_updated, 'acceso directo')} actualizado${r.links_updated === 1 ? '' : 's'}</b> para que sigan abriendo la revisión nueva.</div>`;
   if (r.links_manual && r.links_manual.length) h += `<div class="notice"><b>Accesos directos para revisar a mano:</b><ul>${r.links_manual.map((m) => `<li class="small">${esc(m.lnk)} — ${esc(m.why)}</li>`).join('')}</ul></div>`;
   if (r.alts_added && r.alts_added.length) h += `<p>Reemplazos posibles agregados a ${codeTag(o.params.to)}: ${r.alts_added.map(codeTag).join(' ')}</p>`;
@@ -1456,6 +1463,11 @@ document.addEventListener('click', (e) => {
       try { await api('POST', `/api/orders/${id}/retry`); toast('Reintentando lo que quedó pendiente…'); pgKick(); render(); } catch (err) { btn.disabled = false; throw err; }
       return;
     }
+    if (a === 'omitir') {
+      const o = await api('GET', '/api/orders/' + id); const r = o.result || { failed: [], skipped: [] };
+      return modal(`${h2i('check', 'Omitir los pendientes')}<p>Se dan por terminados el pedido y sus pendientes: <b>${pl(r.failed.length, 'archivo')} con error</b> y <b>${pl(r.skipped.length, 'archivo')} omitido${r.skipped.length === 1 ? '' : 's'}</b> <b>no se van a cambiar</b>. Lo que ya se aplicó queda como está y el pedido pasa a <b>Completado</b>. Después ya no se puede usar «Reintentar» para esos archivos.</p><div class="f"><label for="cm">Motivo (opcional)</label><input id="cm" placeholder="Por ejemplo: esas planillas están en desuso"></div><div class="acts"><button class="btn primary" data-act="doomitir" data-id="${id}">${ic('check')} Omitir y dar por terminado</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    }
+    if (a === 'doomitir') { await api('POST', `/api/orders/${id}/skip-pending`, { comment: $('#cm').value }); closeModal(); toast('Pedido dado por terminado'); return render(); }
     if (a === 'reject') return modal(`${h2i('x', 'Rechazar el pedido')}<div class="f"><label for="cm">Motivo</label><input id="cm"></div><div class="acts"><button class="btn bad" data-act="doreject" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'doreject') { await api('POST', `/api/orders/${id}/reject`, { comment: $('#cm').value }); closeModal(); toast('Pedido rechazado'); return render(); }
     if (a === 'cancel') { if (!confirm('¿Cancelar este pedido?')) return; await api('POST', `/api/orders/${id}/cancel`); toast('Pedido cancelado'); return render(); }

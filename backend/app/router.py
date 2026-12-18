@@ -85,6 +85,7 @@ ROUTES = [
     ("GET", r"/api/orders/(\d+)/export", lambda u, m, q, b: informe_pedido.exportar(u, int(m[0]))),
     ("POST", r"/api/orders/(\d+)/approve", lambda u, m, q, b: services.approve(u, int(m[0]), b.get("comment", ""), b.get("folders"))),
     ("POST", r"/api/orders/(\d+)/retry", lambda u, m, q, b: services.reintentar(u, int(m[0]))),
+    ("POST", r"/api/orders/(\d+)/skip-pending", lambda u, m, q, b: services.omitir_pendientes(u, int(m[0]), b.get("comment", ""))),
     ("POST", r"/api/orders/(\d+)/reject", lambda u, m, q, b: services.reject(u, int(m[0]), b.get("comment", ""))),
     ("POST", r"/api/orders/(\d+)/cancel", lambda u, m, q, b: services.cancel(u, int(m[0]))),
     ("POST", r"/api/orders/(\d+)/revert", lambda u, m, q, b: services.revert(u, int(m[0]))),

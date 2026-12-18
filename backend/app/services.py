@@ -515,6 +515,36 @@ def approve(user, oid, comment="", folders=None):
         con.close()
 
 
+def omitir_pendientes(user, oid, comment=""):
+    """Da por terminado un pedido «parcial»: los archivos que quedaron con error u omitidos se dejan como están (NO se tocan) y el pedido
+    pasa a «completado». Queda anotado quién lo hizo, cuándo, por qué y cuántos archivos eran (la lista sigue en el resultado y en el Excel).
+    Solo vale cuando ya se aplicó algo: un pedido que no pudo cambiar ningún archivo («falló») no se puede dar por completado."""
+    require(user, "approve")
+    _writable()
+    con = connect()
+    try:
+        o = _order(con, oid)
+        if o["status"] != "parcial":
+            raise ValueError("Solo se pueden omitir los pendientes de un pedido que quedó «con pendientes» (con algo ya aplicado).")
+        res = _res_base(json.loads(o["result"]) if o["result"] else None)
+        cf, cs = len(res["failed"]), len(res["skipped"])
+        if not (cf or cs):
+            raise ValueError("Este pedido no tiene archivos pendientes.")
+        comment = (comment or "").strip()
+        res["omitido_a_mano"] = {"by": user["email"], "at": now(), "con_error": cf, "omitidos": cs, "comment": comment}
+        cur = con.execute("UPDATE orders SET status='completado', result=? WHERE id=? AND status='parcial'", (json.dumps(res), oid))
+        if cur.rowcount != 1:                                   # justo se estaba reintentando o lo cambió otra persona
+            con.rollback()
+            raise ValueError("El pedido cambió de estado: volvé a abrirlo.")
+        event(con, oid, user["email"], f"Omitió los pendientes y dio por terminado el pedido: {cf} archivos con error y {cs} omitidos quedan sin cambiar."
+                                       + (f" Motivo: {comment}" if comment else ""))
+        audit(con, user["email"], "Omitió pendientes de un pedido", f"#{oid}", f"{cf} con error, {cs} omitidos" + (f": {comment}" if comment else ""))
+        con.commit()
+        return order_dict(con, _order(con, oid))
+    finally:
+        con.close()
+
+
 REINTENTABLES = ("falló", "parcial")
 
 
