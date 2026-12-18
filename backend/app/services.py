@@ -5,8 +5,10 @@ import json
 import math
 import secrets
 import threading
+import time
+from pathlib import Path
 
-from . import codificacion, engine, events, limpieza
+from . import codificacion, engine, events, limpieza, progreso
 from .config import settings
 from .db import asignaciones, connect
 from .permissions import PermissionDenied, SERVICE_ROLE, can, require, ROLES
@@ -338,6 +340,7 @@ def preview(user, params):
     require(user, "create")
     clean = _clean_codigo(params)
     sim = engine.simulate(settings.docs_root, clean["from"], settings.scan_ttl)
+    sim["indice"] = engine.info_recorrido(settings.docs_root)          # de hace cuánto es la lista de archivos que se muestra
     if not sim["total_cells"]:
         raise ValueError(_not_found(clean["from"], sim))
     dest = engine.simulate(settings.docs_root, clean["to"], settings.scan_ttl)
@@ -366,6 +369,7 @@ def create_order(user, typ, params):
         raise ValueError("Tipo de pedido no soportado.")
     clean = _clean_codigo(params)
     sim = engine.simulate(settings.docs_root, clean["from"], settings.scan_ttl)
+    sim["indice"] = engine.info_recorrido(settings.docs_root)
     if not sim["total_cells"]:
         raise ValueError(_not_found(clean["from"], sim))
     con = connect()
@@ -392,14 +396,13 @@ def _create_reemplazos(user, params):
     known = code_exists(code)
     if not known:
         raise ValueError(f"{code} no existe en el catálogo ni en las planillas.")
-    mode = params.get("rev_mode", "rev")
-    if mode not in ("rev", "ver"):
-        raise ValueError("rev_mode debe ser 'rev' o 'ver'.")
+    # las sugerencias de códigos NO son un cambio de versión ni de revisión: se escriben en el mismo archivo (no hay «tipo de cambio» que elegir)
     clean = {"code": code, "alts": alts, "reason": (params.get("reason") or "").strip(),
-             "planillas": _flag(params.get("planillas")), "rev_mode": mode}
+             "planillas": _flag(params.get("planillas"))}
     sim = None
     if clean["planillas"]:
         sim = engine.simulate(settings.docs_root, code, settings.scan_ttl)
+        sim["indice"] = engine.info_recorrido(settings.docs_root)
         if not sim["total_cells"]:
             raise ValueError(f"{code} no aparece en ninguna planilla. Destildá «escribir en las planillas» para cargarlo solo en el catálogo.")
     con = connect()
@@ -473,7 +476,9 @@ def cancel(user, oid):
 
 def approve(user, oid, comment="", folders=None):
     """Aprueba y ejecuta. 'folders' = carpetas elegidas (subconjunto de las que tienen el código).
-    Sin 'folders' se aplican todas. Elegir carpetas requiere el permiso 'pickfolders'."""
+    Sin 'folders' se aplican todas. Elegir carpetas requiere el permiso 'pickfolders'.
+    Con APROBAR_SEGUNDO_PLANO (por defecto) contesta enseguida con el pedido «ejecutando» y aplica los cambios por detrás (barra de progreso);
+    la pantalla del pedido se actualiza sola al terminar."""
     require(user, "approve")
     _writable()
     con = connect()
@@ -505,121 +510,288 @@ def approve(user, oid, comment="", folders=None):
         event(con, oid, user["email"], "Aprobó el pedido." + (f" Comentario: {comment}" if comment else ""))
         audit(con, user["email"], "Aprobó pedido", f"#{oid}", f"{len(chosen)} carpetas")
         con.commit()
-        try:
-            with _FILES_LOCK:
-                _execute(con, oid, user)
-        except Exception as e:                      # que no quede "ejecutando" para siempre si algo falla
-            res = {"done": [], "failed": [{"file": "(todo el pedido)", "why": f"error inesperado: {e}"}], "skipped": [],
-                   "changes": 0, "unchanged": [], "links_updated": 0, "links_manual": []}
-            con.execute("UPDATE orders SET status='falló', result=? WHERE id=?", (json.dumps(res), oid))
-            event(con, oid, "sistema", f"La ejecución se cortó por un error inesperado: {e}. Revisá los respaldos antes de repetir.")
-            con.commit()
-            raise
-        return order_dict(con, _order(con, oid))
+        return _lanzar(con, oid, user, reintento=False)
     finally:
         con.close()
+
+
+REINTENTABLES = ("falló", "parcial")
+
+
+def reintentar(user, oid):
+    """Vuelve a intentar los cambios que no se pudieron hacer en un pedido «parcial» o «falló»: los archivos con error y los omitidos (abiertos por otra
+    persona, sin leer…). Lo que ya se aplicó no se toca. Se puede repetir las veces que haga falta."""
+    require(user, "approve")
+    _writable()
+    con = connect()
+    try:
+        o = _order(con, oid)
+        if o["status"] not in REINTENTABLES:
+            raise ValueError("Solo se reintentan pedidos que quedaron con pendientes o que fallaron.")
+        if not o["sim"]:
+            raise ValueError("Este pedido no modificó planillas: no hay nada que reintentar.")
+        cur = con.execute("UPDATE orders SET status='ejecutando' WHERE id=? AND status IN ('falló','parcial')", (oid,))  # nosec B608
+        if cur.rowcount != 1:
+            con.rollback()
+            raise ValueError("El pedido ya está ejecutándose o cambió de estado.")
+        event(con, oid, user["email"], "Pidió reintentar los cambios que no se pudieron hacer.")
+        audit(con, user["email"], "Reintentó pedido", f"#{oid}")
+        con.commit()
+        return _lanzar(con, oid, user, reintento=True)
+    finally:
+        con.close()
+
+
+def _lanzar(con, oid, user, reintento):
+    """Ejecuta el pedido (que ya quedó «ejecutando»): por detrás y devolviendo enseguida, o esperando hasta el final (APROBAR_SEGUNDO_PLANO=0)."""
+    if settings.aprobar_segundo_plano:
+        threading.Thread(target=_ejecutar_y_cerrar, args=(oid, user, reintento), daemon=True, name=f"pedido-{oid}").start()
+        return order_dict(con, _order(con, oid))
+    _ejecutar_y_cerrar(oid, user, reintento, con=con, propagar=True)
+    return order_dict(con, _order(con, oid))
+
+
+def _ejecutar_y_cerrar(oid, user, reintento, con=None, propagar=False):
+    """Corre _execute con el candado de archivos. Si algo se corta (error inesperado, la VPN, el disco) el pedido NO queda «ejecutando» para siempre:
+    pasa a «parcial» (si ya se había aplicado algo) o «falló», con el motivo a la vista y los respaldos intactos."""
+    propia = con is None
+    if propia:
+        con = connect()
+    try:
+        with _FILES_LOCK:
+            _execute(con, oid, user, reintento)
+    except Exception as e:
+        _marcar_corte(con, oid, e)
+        if propagar:
+            raise
+    finally:
+        if propia:
+            con.close()
+
+
+def _res_base(res=None):
+    base = {"done": [], "failed": [], "skipped": [], "changes": 0, "unchanged": [], "links_updated": 0, "links_manual": []}
+    base.update(res or {})
+    return base
+
+
+def _porque(e):
+    """(motivo en palabras de la oficina, detalle técnico) de un error al tocar un archivo: qué pasó y qué hacer."""
+    import errno
+    import zipfile
+    nombre = type(e).__name__
+    txt = str(e)
+    detalle = f"{nombre}: {txt}" if txt else nombre
+    w = getattr(e, "winerror", None)
+    if isinstance(e, PermissionError) and w in (32, 33):
+        return "el archivo está abierto en otro equipo (Excel lo tiene tomado). Pedí que lo cierren y reintentá.", detalle
+    if isinstance(e, PermissionError):
+        return ("sin permiso para escribir ahí, o el archivo es de solo lectura. Revisá que la cuenta con la que corre el portal pueda escribir en esa "
+                "carpeta de Z:."), detalle
+    if isinstance(e, (TimeoutError, ConnectionError)) or w in (53, 59, 64, 121, 1219, 1231, 1232) or (isinstance(e, OSError) and e.errno in (errno.ETIMEDOUT, errno.EHOSTUNREACH, errno.ENETUNREACH)):
+        return "se cortó o tardó demasiado la conexión con Z: (¿la VPN?). Revisá la conexión y reintentá.", detalle
+    if isinstance(e, FileNotFoundError):
+        return "el archivo o su carpeta ya no está donde estaba (alguien lo movió, o se cortó la conexión con Z:).", detalle
+    if isinstance(e, zipfile.BadZipFile) or "not a zip file" in txt.lower():
+        return "el archivo está dañado y no se puede abrir como planilla de Excel.", detalle
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return "no hay espacio en el disco (respaldos o Z:).", detalle
+    if isinstance(e, (ValueError, RuntimeError)) and txt:
+        return txt, detalle
+    return f"error inesperado ({nombre}): {txt}", detalle
+
+
+def _fallo(archivo, e):
+    why, detalle = _porque(e)
+    return {"file": archivo, "why": why, "detalle": detalle}
+
+
+def _marcar_corte(con, oid, e):
+    import traceback
+    why, detalle = _porque(e)
+    print(f"[portal] el pedido #{oid} se cortó: {detalle}\n{traceback.format_exc()}", flush=True)
+    try:
+        o = _order(con, oid)
+        res = _res_base(json.loads(o["result"]) if o["result"] else None)
+        res["failed"] = [x for x in res["failed"] if x.get("file") != "(todo el pedido)"] + [{"file": "(todo el pedido)", "why": why, "detalle": detalle}]
+        estado = "parcial" if res["done"] else "falló"
+        con.execute("UPDATE orders SET status=?, result=? WHERE id=?", (estado, json.dumps(res), oid))
+        event(con, oid, "sistema", f"La ejecución se cortó: {why} ({detalle}). "
+                                   + ("Lo que ya se aplicó quedó aplicado. " if res["done"] else "") + "Los respaldos están a salvo: cuando se resuelva, usá «Reintentar».")
+        con.commit()
+    except Exception as e2:                      # nunca dejar el pedido «ejecutando» por un error al informar el error
+        print(f"[portal] no se pudo anotar el corte del pedido #{oid}: {e2!r}", flush=True)
+    progreso.fallar(f"pedido-{oid}", why)
 
 
 def recover_interrupted():
     """Al arrancar: pedidos que quedaron 'ejecutando' porque el portal se cerro a mitad de la ejecucion.
     Sin respaldos todavia no se toco ninguna planilla: vuelven a quedar pendientes. Con respaldos puede haber
-    cambios a medias: quedan como 'falló' para revisarlos a mano con la carpeta de respaldos."""
+    cambios a medias: quedan como 'falló' (o 'parcial' si ya se anotaron archivos aplicados) para revisarlos con la carpeta de respaldos o reintentar."""
     con = connect()
     try:
-        rows = con.execute("SELECT id FROM orders WHERE status='ejecutando'").fetchall()
+        rows = con.execute("SELECT id, result FROM orders WHERE status='ejecutando'").fetchall()
         for r in rows:
             oid = r["id"]
             bdir = settings.backup_dir / f"pedido_{oid}"
             tocado = bdir.exists() and any(f.is_file() for f in bdir.rglob("*"))
-            if not tocado:
+            previo = _res_base(json.loads(r["result"])) if r["result"] else _res_base()
+            if not tocado and not previo["done"]:
                 con.execute("UPDATE orders SET status=? WHERE id=?", (OPEN, oid))
                 event(con, oid, "sistema", "El portal se cerró mientras ejecutaba este pedido, antes de modificar ninguna planilla. "
                                            "Vuelve a quedar pendiente para aprobarlo de nuevo.")
             else:
-                res = {"done": [], "failed": [{"file": "(todo el pedido)", "why": "el portal se cerró a mitad de la ejecución"}],
-                       "skipped": [], "changes": 0, "unchanged": [], "links_updated": 0, "links_manual": []}
-                con.execute("UPDATE orders SET status='falló', result=? WHERE id=?", (json.dumps(res), oid))
+                previo["failed"] = [x for x in previo["failed"] if x.get("file") != "(todo el pedido)"] + [
+                    {"file": "(todo el pedido)", "why": "el portal se cerró a mitad de la ejecución", "detalle": "el proceso se detuvo antes de terminar"}]
+                estado = "parcial" if previo["done"] else "falló"
+                con.execute("UPDATE orders SET status=?, result=? WHERE id=?", (estado, json.dumps(previo), oid))
                 event(con, oid, "sistema", f"El portal se cerró a mitad de la ejecución y puede haber planillas cambiadas. "
-                                           f"Los respaldos están en {bdir}. Revisá antes de repetir el pedido.")
-            audit(con, "sistema", "Recuperó pedido interrumpido", f"#{oid}", "pendiente" if not tocado else "falló")
+                                           f"Los respaldos están en {bdir}. Revisá y usá «Reintentar» para terminar lo que falta.")
+            audit(con, "sistema", "Recuperó pedido interrumpido", f"#{oid}", "pendiente" if not tocado and not previo["done"] else "falló")
         con.commit()
         return [r["id"] for r in rows]
     finally:
         con.close()
 
 
-def _execute(con, oid, approver):
+def _guardar_parcial(con, oid, res):
+    """Va dejando anotado en la base lo que se aplicó (cada tanto): si el portal se cierra, el reintento sabe qué archivos ya están hechos."""
+    con.execute("UPDATE orders SET result=? WHERE id=? AND status='ejecutando'", (json.dumps(res), oid))
+    con.commit()
+
+
+def _execute(con, oid, approver, reintento=False):
     o = _order(con, oid)
     params = json.loads(o["params"])
     root, bdir = settings.docs_root, settings.backup_dir / f"pedido_{oid}"
+    # sugerencias de códigos (pedido «reemplazos»): se escriben en el archivo tal cual, SIN cambiar versión ni revisión y sin mover nada a OBSOLETO
+    modo = "inplace" if o["type"] == "reemplazos" else params["rev_mode"]
+    previo = _res_base(json.loads(o["result"])) if (reintento and o["result"]) else None
+    pid = f"pedido-{oid}"
+    progreso.iniciar(pid, f"Aplicando el pedido #{oid}" + (" (reintento)" if reintento else ""), etapa="Releyendo las carpetas del pedido",
+                     vista="pedidos", cancelable=True, permiso="approve")
     # volver a simular: los archivos pudieron cambiar desde que se pidió. Solo se releen las carpetas del pedido
     # (no todo el servidor): es lo único que se va a modificar.
     code_src = params["from"] if "from" in params else params["code"]
     fresh = engine.simulate_scope(root, code_src, params["scope"], settings.scan_ttl)
     todo = [f for fol in params["scope"] for f in fresh["folders"].get(fol, [])]
-    antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs)
-    if fresh["total_cells"] != antes:
-        event(con, oid, "sistema", f"Se volvió a simular y cambió el resultado: {fresh['total_cells']} celdas "
-                                   f"(antes {antes}). Se usa la simulación nueva.")
-        con.commit()          # no dejar una transacción abierta durante toda la ejecución: bloquearía a los demás usuarios
-    done, failed, changes_n, unchanged = [], [], 0, []
+    if previo is not None:
+        hechos = {d.get("file") for d in previo["done"]}
+        pend = {x["file"] for x in previo["failed"]} | {x["file"] for x in previo["skipped"]}
+        todo_el_pedido = "(todo el pedido)" in pend
+        todo = [f for f in todo if f["file"] not in hechos and (todo_el_pedido or f["file"] in pend)]
+        event(con, oid, "sistema", f"Reintento: quedan {len(todo)} archivos por aplicar ({len(hechos)} ya estaban hechos).")
+        con.commit()
+    else:
+        antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs)
+        if fresh["total_cells"] != antes:
+            event(con, oid, "sistema", f"Se volvió a simular y cambió el resultado: {fresh['total_cells']} celdas "
+                                       f"(antes {antes}). Se usa la simulación nueva.")
+            con.commit()          # no dejar una transacción abierta durante toda la ejecución: bloquearía a los demás usuarios
+    done = list(previo["done"]) if previo else []
+    failed, unchanged = [], list(previo["unchanged"]) if previo else []
+    changes_n = previo["changes"] if previo else 0
     qty = params.get("qty") or {"on": False}
     factor = qty["factor"] if qty["on"] else None
     creator = get_user(o["created_by"]) or {"name": o["created_by"]}
-    for f in todo:
+    hoy = dt.date.today().strftime("%d/%m/%Y")
+    progreso.avanzar(pid, 0, len(todo), "Aplicando los cambios archivo por archivo")
+
+    def trabajar(f):
+        """Todo lo que se hace con UN archivo (respaldo, abrirlo, cambiarlo, guardarlo). Corre en un hilo: varios archivos a la vez."""
         path = engine.from_rel(root, f["file"])
-        try:
-            bk = engine.backup_file(root, path, bdir)
-            info = {"bk": bk}
-            obs_prev = None
-            if params["rev_mode"] == "rev":
-                op = path.parent / engine.OBS / path.name
-                if op.exists():
-                    obs_prev = engine.backup_file(root, op, bdir / "_obs_previos")
-            doc = engine.open_doc(path)
-            if "from" in params:
-                changes = doc.apply_change(params["from"], params["to"], factor)
-                what = f"{params['from']} por {params['to']} en {len(changes)} celdas"
-                if factor:
-                    what += f"; cantidades x{factor:g}"
-                if params.get("suggest_col") and params.get("alts"):
-                    sug = doc.add_suggestions(params["to"], params["alts"])
-                    changes += sug
-                    what += f"; sugerencias ({', '.join(params['alts'])}) en {len(sug)} filas"
-            else:                                           # pedido de reemplazos posibles escrito en planillas
-                changes = doc.add_suggestions(params["code"], params["alts"])
-                what = f"Sugerencias de {params['code']} ({', '.join(params['alts'])}) en {len(changes)} filas"
-                if not changes:
-                    unchanged.append(f["file"])
-                    continue
-            entry = {"what": what, "why": params["reason"], "by": creator["name"], "auth": approver["name"],
-                     "date": dt.date.today().strftime("%d/%m/%Y"), "order": f"#{oid}"}
-            res = engine.revise_and_save(path, doc, params["rev_mode"], entry)
-            info.update(res, obs_prev=obs_prev, cells=len(changes), file=f["file"])
-            if f.get("via"):                                # accesos directos que apuntaban a este archivo
-                if params["rev_mode"] == "rev":
-                    info["links"], man = engine.retarget_links(root, f["via"], path, res["new"], bdir)
-                    info["links_manual"] = man
+        if modo == "inplace" and path.suffix.lower() == ".xls":
+            raise ValueError("es un archivo .xls: para no cambiarle la revisión no se modifica. Pasalo a .xlsx a mano y reintentá")
+        bk = engine.backup_file(root, path, bdir)
+        info = {"bk": bk}
+        obs_prev = None
+        if modo == "rev":
+            op = path.parent / engine.OBS / path.name
+            if op.exists():
+                obs_prev = engine.backup_file(root, op, bdir / "_obs_previos")
+        doc = engine.open_doc(path)
+        if "from" in params:
+            changes = doc.apply_change(params["from"], params["to"], factor)
+            what = f"{params['from']} por {params['to']} en {len(changes)} celdas"
+            if factor:
+                what += f"; cantidades x{factor:g}"
+            if params.get("suggest_col") and params.get("alts"):
+                sug = doc.add_suggestions(params["to"], params["alts"])
+                changes += sug
+                what += f"; sugerencias ({', '.join(params['alts'])}) en {len(sug)} filas"
+        else:                                           # pedido de reemplazos posibles escrito en planillas
+            changes = doc.add_suggestions(params["code"], params["alts"])
+            what = f"Sugerencias de {params['code']} ({', '.join(params['alts'])}) en {len(changes)} filas"
+            if not changes:
+                return ("unchanged", f["file"], None, 0)
+        entry = {"what": what, "why": params["reason"], "by": creator["name"], "auth": approver["name"], "date": hoy, "order": f"#{oid}"}
+        if modo == "inplace":
+            res = engine.save_in_place(path, doc, entry)
+        else:
+            res = engine.revise_and_save(path, doc, modo, entry)
+        info.update(res, obs_prev=obs_prev, cells=len(changes), file=f["file"])
+        return ("done", f["file"], info, len(changes))
+
+    skipped_cancel = []
+    ultimo_guardado = time.monotonic()
+    hecho = 0
+    cancelado = False
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    with ThreadPoolExecutor(max_workers=settings.pedido_hilos, thread_name_prefix=f"pedido-{oid}") as pool:
+        futuros = {pool.submit(trabajar, f): f for f in todo}
+        for fut in as_completed(futuros):
+            f = futuros[fut]
+            if fut.cancelled():                           # el pedido se canceló antes de que este archivo empezara (se informa abajo como pendiente)
+                continue
+            try:
+                tipo, rel, info, n = fut.result()
+            except Exception as e:
+                failed.append(_fallo(f["file"], e))
+            else:
+                if tipo == "unchanged":
+                    unchanged.append(rel)
                 else:
-                    info["links_vigentes"] = [v["lnk"] for v in f["via"]]   # la version anterior sigue vigente
-            done.append(info)
-            changes_n += len(changes)
-        except Exception as e:
-            failed.append({"file": f["file"], "why": str(e)})
+                    if f.get("via"):                        # accesos directos que apuntaban a este archivo
+                        if modo == "rev":
+                            try:
+                                info["links"], man = engine.retarget_links(root, f["via"], Path(info["orig"]), info["new"], bdir)
+                                info["links_manual"] = man
+                            except Exception as e:           # el archivo ya quedó bien: solo los accesos directos se revisan a mano
+                                info["links"], info["links_manual"] = [], [{"lnk": v["lnk"], "why": f"no se pudieron actualizar: {_porque(e)[0]}"} for v in f["via"]]
+                        elif modo == "ver":
+                            info["links_vigentes"] = [v["lnk"] for v in f["via"]]   # la version anterior sigue vigente
+                    done.append(info)
+                    changes_n += n
+            hecho += 1
+            progreso.avanzar(pid, hecho, len(todo), f"{hecho} de {len(todo)} archivos")
+            if time.monotonic() - ultimo_guardado > 2:
+                _guardar_parcial(con, oid, _res_base({"done": done, "failed": failed, "skipped": [], "changes": changes_n, "unchanged": unchanged,
+                                                      "links_updated": sum(len(d.get("links", [])) for d in done),
+                                                      "links_manual": [m for d in done for m in d.get("links_manual", [])]}))
+                ultimo_guardado = time.monotonic()
+            if progreso.cancelada(pid):
+                cancelado = True
+                for otro in futuros:
+                    otro.cancel()
+        if cancelado:
+            skipped_cancel = [{"file": futuros[x]["file"], "why": "no se llegó a aplicar: se canceló el pedido"} for x in futuros if x.cancelled()]
+    done.sort(key=lambda d: d.get("file", ""))
+    omitidos = fresh["skipped"] + skipped_cancel
     if not done and unchanged and not failed:
         status = "completado"          # las planillas ya tenian esas sugerencias: solo se cargo el catalogo
     elif not done:
         status = "falló"
-    elif failed or fresh["skipped"]:
+    elif failed or omitidos:
         status = "parcial"          # quedaron archivos pendientes (abiertos, .ods, con error)
     else:
         status = "completado"
-    result = {"done": done, "failed": failed, "skipped": fresh["skipped"], "changes": changes_n, "unchanged": unchanged,
+    # los motivos «abierto por otra persona (usuario)» agrupados: así se ve de un vistazo qué falta y por qué
+    result = {"done": done, "failed": failed, "skipped": omitidos, "changes": changes_n, "unchanged": unchanged,
               "links_updated": sum(len(d.get("links", [])) for d in done),
               "links_manual": [m for d in done for m in d.get("links_manual", [])]}
     if done:
         engine.invalidate_scan()                    # el índice de celdas sigue sirviendo: lo cambiado se relee solo
-        engine.refresh_async(root)                  # deja listo el recorrido para la próxima búsqueda o pedido
+        engine.refresh_async(root, forzar=settings.scan_stale)     # deja listo el recorrido para la próxima búsqueda o pedido
         if params.get("alts"):
             result["alts_added"] = _add_alts(con, params.get("to") or params["code"], params["alts"], o["created_by"])
             result["added"] = result["alts_added"]
@@ -631,11 +803,21 @@ def _execute(con, oid, approver):
     con.execute("UPDATE orders SET status=?, result=? WHERE id=?", (status, json.dumps(result), oid))
     event(con, oid, "sistema", f"Terminó: {changes_n} cambios en {len(done)} archivos"
                                 + (f", {len(failed)} con error" if failed else "")
-                                + (f", {len(fresh['skipped'])} omitidos" if fresh["skipped"] else "")
+                                + (f", {len(omitidos)} omitidos" if omitidos else "")
                                 + (f"; {result['links_updated']} accesos directos actualizados" if result["links_updated"] else "")
-                                + (f"; {len(result['links_manual'])} accesos directos para revisar a mano" if result["links_manual"] else "") + ".")
+                                + (f"; {len(result['links_manual'])} accesos directos para revisar a mano" if result["links_manual"] else "")
+                                + (". Podés usar «Reintentar» para lo que quedó pendiente." if status in REINTENTABLES else ".")
+                                + (" (cancelado a mitad)" if cancelado else ""))
     audit(con, "sistema", "Ejecutó pedido", f"#{oid}", status)
     con.commit()
+    if cancelado:
+        progreso.marcar_cancelado(pid)
+    elif status == "falló":
+        progreso.fallar(pid, "no se pudo aplicar ningún archivo")
+    else:
+        progreso.terminar(pid, f"{len(done)} archivos modificados" + (f", {len(failed) + len(omitidos)} pendientes" if failed or omitidos else ""))
+
+
 
 
 def revert(user, oid):
@@ -702,7 +884,8 @@ def run_cleanup(user, dry_run=False, acciones=None, decisiones=None):
             try:
                 partes = [f"{len(res['moved']) + len(res['decididos'])} archivos a OBSOLETO"]
                 if res["vencidos"]:
-                    partes.append(f"{len(res['vencidos'])} con más de {limpieza.ANIOS_VENCIMIENTO} años a la papelera")
+                    partes.append(f"{len(res['vencidos'])} a la papelera (más de {limpieza.ANIOS_VENCIMIENTO} años o sobre las {limpieza.MAX_REVISIONES_OBSOLETAS + 1} revisiones), "
+                                  f"{res.get('liberado_bytes', 0)} bytes liberados")
                 if res["ignorados"]:
                     partes.append(f"{len(res['ignorados'])} casos dejados como están")
                 audit(con, user["email"], "Limpieza de obsoletos", res["limpieza"] or "", "; ".join(partes))
@@ -744,7 +927,8 @@ def cleanup_preview(user):
     res = limpieza.analizar(settings.docs_root)
     moved = res["acciones"]
     return {"count": len(moved), "moved": moved[:200], "truncated": len(moved) > 200, "portal_url": settings.portal_url,
-            "conflictos": len(res["conflictos"]), "vencidos": len(res["vencidos"])}
+            "conflictos": len(res["conflictos"]), "vencidos": len(res["vencidos"]), "excedentes": len(res.get("excedentes", [])),
+            "espacio_a_liberar_bytes": res.get("espacio", {}).get("total", 0)}
 
 
 def changes_log(user, q="", limit=300):

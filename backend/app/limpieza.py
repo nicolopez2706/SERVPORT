@@ -37,6 +37,7 @@ from .config import settings
 
 OBS = engine.OBS
 ANIOS_VENCIMIENTO = 10
+MAX_REVISIONES_OBSOLETAS = 4                          # 1 vigente + 4 en OBSOLETO = 5 revisiones: las obsoletas más viejas que esas 4 van a la papelera
 FECHA_MINIMA_CONFIABLE = dt.datetime(1980, 1, 2)      # 0 / 1970 / 1980: la fecha se perdió al copiar; no sirve para decidir un borrado
 PLANILLAS = frozenset(engine.EXTS)                    # .xlsx .xlsm .ods .xls: entre estos formatos un archivo puede ser copia de otro
 COMPARABLES = PLANILLAS | frozenset({".lnk", ".url"})            # lo que se revisa por copias: planillas y los accesos directos a ellas
@@ -183,12 +184,19 @@ def _rel(root, p):
         return str(p)
 
 
-def _abierto(info, a):
-    """¿Alguien lo tiene abierto? (marca de bloqueo de Excel o LibreOffice junto al archivo)."""
+def _abierto_estado(info, a):
+    """None si nadie lo tiene abierto. Hay marca de bloqueo de Excel o LibreOffice junto al archivo Y, en el caso de Excel, el archivo está realmente tomado
+    (una marca ~$ huérfana, de un Excel que se cerró mal, ya no cuenta). Devuelve el estado con el nombre de quien lo tiene, si la marca lo dice."""
     if settings.ignore_locks:
-        return False
+        return None
     m = info["marcas"]
-    return ("~$" + a.nombre).lower() in m or (".~lock." + a.nombre + "#").lower() in m
+    if not (("~$" + a.nombre).lower() in m or (".~lock." + a.nombre + "#").lower() in m):
+        return None
+    return engine.estado_bloqueo(a.ruta)
+
+
+def _abierto(info, a):
+    return _abierto_estado(info, a) is not None
 
 
 # ---------------------------------------------------------------- contenido
@@ -409,8 +417,9 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
         vigentes = sorted((a for fi, a in lst if fi["r"] == rmax), key=lambda a: -a.mtime_ns)
         for fi, a in lst:
             if fi["r"] < rmax:
-                if _abierto(info, a):
-                    omitidos.append({"file": _rel(root, a.ruta), "motivo": "abierto por otra persona"})
+                est = _abierto_estado(info, a)
+                if est:
+                    omitidos.append({"file": _rel(root, a.ruta), "motivo": engine.motivo_bloqueo(est)})
                     por_rev.add(a)       # no se vuelve a considerar en los duplicados
                     continue
                 acciones.append(_accion(root, a, "revision", vigentes[0],
@@ -497,8 +506,9 @@ def _analizar_obsoleta(root, info, vencidos, dudosos, omitidos, ahora):
         if fecha < FECHA_MINIMA_CONFIABLE or fecha > ahora:
             dudosos.append({"file": _rel(root, a.ruta), "motivo": "la fecha de modificación no es confiable (%s): no se toca" % fecha.date()})
             continue
-        if _abierto(info, a):
-            omitidos.append({"file": _rel(root, a.ruta), "motivo": "abierto por otra persona"})
+        est = _abierto_estado(info, a)
+        if est:
+            omitidos.append({"file": _rel(root, a.ruta), "motivo": engine.motivo_bloqueo(est)})
             continue
         anios = (ahora - fecha).days / 365.25
         vencidos.append({"id": _id("vencido", _rel(root, a.ruta), a.mtime_ns, a.tam), "tipo": "vencido", "file": _rel(root, a.ruta),
@@ -522,6 +532,59 @@ def _clave_ignorado(c):
     return hashlib.sha1("|".join(f"{a['rel']}|{a['ts']}|{a['tam']}" for a in c["archivos"]).encode("utf-8")).hexdigest()
 
 
+def _analizar_excedentes(root, carpetas, vencidos, excedentes, omitidos):
+    """Regla 3: de cada planilla se conservan la revisión vigente (carpeta de siempre) y las MAX_REVISIONES_OBSOLETAS revisiones obsoletas más nuevas
+    (en la carpeta de obsoletos de esa misma carpeta). Las obsoletas más viejas que esas van a la papelera, sin importar los años que tengan.
+    Solo se toca lo que está dentro de una carpeta de obsoletos, y solo si la planilla vigente existe (sin ella no se sabe cuántas revisiones hay)."""
+    ya = {v["ruta"] for v in vencidos}                  # lo que ya va a la papelera por antigüedad no se cuenta dos veces
+    hijos = {}
+    for d, info in carpetas.items():
+        if info["obs"] and d.parent in carpetas and not carpetas[d.parent]["obs"]:
+            hijos.setdefault(d.parent, []).append(d)
+    for padre, obs_dirs in hijos.items():
+        vigentes = {}
+        for a in carpetas[padre]["archivos"]:
+            if a.ext in PLANILLAS:
+                fi = engine.file_info(a.nombre)
+                if fi:
+                    v = vigentes.get(fi["family"])
+                    if v is None or fi["r"] > v[0]:
+                        vigentes[fi["family"]] = (fi["r"], a.nombre)
+        if not vigentes:
+            continue
+        fams = {}                                       # familia -> revisión -> [(Archivo, info de su carpeta)]
+        for od in obs_dirs:
+            for a in carpetas[od]["archivos"]:
+                if a.ext not in PLANILLAS:
+                    continue
+                fi = engine.file_info(a.nombre)
+                if fi and fi["family"] in vigentes:
+                    fams.setdefault(fi["family"], {}).setdefault(fi["r"], []).append((a, carpetas[od]))
+        for fam, por_r in fams.items():
+            revs = sorted(por_r, reverse=True)
+            quedan = revs[:MAX_REVISIONES_OBSOLETAS]
+            r_vig, nom_vig = vigentes[fam]
+            for r in revs[MAX_REVISIONES_OBSOLETAS:]:
+                for a, info in por_r[r]:
+                    if str(a.ruta) in ya:
+                        continue
+                    est = _abierto_estado(info, a)
+                    if est:
+                        omitidos.append({"file": _rel(root, a.ruta), "motivo": engine.motivo_bloqueo(est)})
+                        continue
+                    excedentes.append({"id": _id("exceso", _rel(root, a.ruta), a.mtime_ns, a.tam), "tipo": "exceso", "file": _rel(root, a.ruta),
+                                       "ruta": str(a.ruta), "modificado": _iso(a.mtime_ns), "tam": a.tam, "ns": a.mtime_ns, "revision": r,
+                                       "vigente": nom_vig,
+                                       "motivo": f"revisión R{r}: ya hay más de {MAX_REVISIONES_OBSOLETAS + 1} revisiones (vigente R{r_vig} + las {MAX_REVISIONES_OBSOLETAS} obsoletas más nuevas: "
+                                                 f"{', '.join('R' + str(x) for x in sorted(quedan))})"})
+
+
+def _espacio(vencidos, excedentes):
+    """Bytes que se liberan al mandar todo eso a la papelera (la papelera del portal está en otro lugar de Z: o en otro disco; ver PAPELERA_DIR)."""
+    v, e = sum(x["tam"] for x in vencidos), sum(x["tam"] for x in excedentes)
+    return {"vencidos": v, "excedentes": e, "total": v + e, "archivos": len(vencidos) + len(excedentes)}
+
+
 def _analizar_ahora(root, ahora=None):
     t0 = time.monotonic()
     ahora = ahora or dt.datetime.now()
@@ -542,6 +605,8 @@ def _analizar_ahora(root, ahora=None):
                 if fi:
                     familias_v.setdefault(fi["family"].split("|")[0], set()).add((fi["kind"], fi["n"], fi["v"]))
         _analizar_carpeta(root, d, info, acciones, conflictos, omitidos)
+    excedentes = []
+    _analizar_excedentes(root, carpetas, vencidos, excedentes, omitidos)
     ign = _ignorados()
     visibles, n_ign = [], 0
     for c in conflictos:
@@ -552,10 +617,12 @@ def _analizar_ahora(root, ahora=None):
     acciones.sort(key=lambda x: x["file"].lower())
     visibles.sort(key=lambda c: c["carpeta"].lower())
     vencidos.sort(key=lambda x: x["file"].lower())
+    excedentes.sort(key=lambda x: x["file"].lower())
     sin_abrir = sum(1 for o in omitidos if o.get("sin_abrir"))
     return {"calculado": ahora.isoformat(timespec="seconds"), "segundos": round(time.monotonic() - t0, 2), "sin_abrir": sin_abrir, "carpetas": len(carpetas),
             "vigentes": vigentes, "con_varias_versiones": sum(1 for v in familias_v.values() if len(v) > 1),
-            "acciones": acciones, "conflictos": visibles, "vencidos": vencidos, "fechas_dudosas": dudosos,
+            "acciones": acciones, "conflictos": visibles, "vencidos": vencidos, "excedentes": excedentes, "espacio": _espacio(vencidos, excedentes),
+            "max_revisiones_obsoletas": MAX_REVISIONES_OBSOLETAS, "fechas_dudosas": dudosos,
             "omitidos": omitidos, "ignorados": n_ign, "papelera": str(settings.papelera_dir)}
 
 
@@ -800,10 +867,8 @@ def _verificar_igual(a_ruta, mtime_ns, tam):
 
 
 def _con_marca(src):
-    """¿Alguien lo tiene abierto ahora mismo? (se vuelve a mirar justo antes de mover)."""
-    if settings.ignore_locks:
-        return False
-    return (src.parent / ("~$" + src.name)).exists() or (src.parent / (".~lock." + src.name + "#")).exists()
+    """Estado de bloqueo (None si está libre): se vuelve a mirar justo antes de mover, sin usar lo recordado."""
+    return engine.estado_bloqueo(src, forzar=True)
 
 
 def _en_obsoleta(root, p):
@@ -827,15 +892,16 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
     res = analizar(root, forzar=True, ahora=ahora)
     todas = {a["id"]: a for a in res["acciones"]}
     venc = {v["id"]: v for v in res["vencidos"]}
+    exc = {x["id"]: x for x in res.get("excedentes", [])}
     confl = {c["id"]: c for c in res["conflictos"]}
-    salida = {"dry_run": bool(dry_run), "moved": [], "vencidos": [], "decididos": [], "ignorados": [], "omitidos": [], "errores": [], "limpieza": None}
+    salida = {"dry_run": bool(dry_run), "liberado_bytes": 0, "moved": [], "vencidos": [], "decididos": [], "ignorados": [], "omitidos": [], "errores": [], "limpieza": None}
     if acciones is None:
         elegidas, a_papelera = list(todas.values()), []
     else:
         pedidas = {str(i) for i in acciones}
         elegidas = [a for i, a in todas.items() if i in pedidas]
-        a_papelera = [v for i, v in venc.items() if i in pedidas]
-        for i in sorted(pedidas - set(todas) - set(venc)):
+        a_papelera = [v for i, v in venc.items() if i in pedidas] + [x for i, x in exc.items() if i in pedidas]
+        for i in sorted(pedidas - set(todas) - set(venc) - set(exc)):
             salida["omitidos"].append({"id": i, "motivo": "ya cambió desde que lo viste: volvé a analizar"})
     tareas = [("accion", a) for a in elegidas]
     for dec in decisiones or []:
@@ -863,7 +929,8 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
     if dry_run:
         for k, a in tareas:
             salida["decididos" if k == "decision" else "moved"].append({"file": a["file"], "keep": a["keep"], "overwrote": False, "motivo": a["motivo"], "tipo": a["tipo"]})
-        salida["vencidos"] = [{"file": v["file"], "modificado": v["modificado"], "anios": v["anios"]} for v in a_papelera]
+        salida["vencidos"] = [{"file": v["file"], "modificado": v["modificado"], "anios": v.get("anios"), "tipo": v["tipo"], "tam": v["tam"]} for v in a_papelera]
+        salida["liberado_bytes"] = sum(v["tam"] for v in a_papelera)
         salida["ignorados"] = [{"id": c["id"], "carpeta": c["carpeta"]} for c in salida["ignorados"]]
         return salida
     sello = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -876,8 +943,9 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
                     raise FileNotFoundError("ya no está")
                 if not _verificar_igual(src, a["ns"], a["tam"]):
                     raise ValueError("cambió desde que lo viste")
-                if _con_marca(src):
-                    raise PermissionError("abierto por otra persona")
+                est = _con_marca(src)
+                if est:
+                    raise PermissionError(engine.motivo_bloqueo(est))
                 if a.get("keep_ruta") and not _verificar_igual(a["keep_ruta"], a["keep_ns"], a["keep_tam"]):
                     raise ValueError(f"el que tenía que quedar ({a['keep']}) cambió o ya no está: no se movió nada")
                 carpeta, nueva = _destino_obsoleto(src.parent)
@@ -898,15 +966,18 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
                     raise ValueError("cambió desde que lo viste")
                 if not _en_obsoleta(root, src):
                     raise ValueError("ya no está en una carpeta obsoleta")
-                fecha = dt.datetime.fromtimestamp(v["ns"] / 1e9)
-                if not (FECHA_MINIMA_CONFIABLE <= fecha < limite):
-                    raise ValueError(f"no tiene más de {ANIOS_VENCIMIENTO} años")
-                if _con_marca(src):
-                    raise PermissionError("abierto por otra persona")
+                if v["tipo"] == "vencido":
+                    fecha = dt.datetime.fromtimestamp(v["ns"] / 1e9)
+                    if not (FECHA_MINIMA_CONFIABLE <= fecha < limite):
+                        raise ValueError(f"no tiene más de {ANIOS_VENCIMIENTO} años")
+                est = _con_marca(src)
+                if est:
+                    raise PermissionError(engine.motivo_bloqueo(est))
                 dst = _libre((_destino_papelera(sello, v["file"])).parent, _destino_papelera(sello, v["file"]).name)
                 _mover(src, dst)
                 reg["operaciones"].append({"op": "papelera", "src": str(src), "dst": str(dst), "carpeta_creada": None})
-                salida["vencidos"].append({"file": v["file"], "modificado": v["modificado"], "anios": v["anios"], "papelera": str(dst)})
+                salida["vencidos"].append({"file": v["file"], "modificado": v["modificado"], "anios": v.get("anios"), "tipo": v["tipo"], "tam": v["tam"], "papelera": str(dst)})
+                salida["liberado_bytes"] += v["tam"]
             except Exception as e:
                 salida["errores"].append({"file": v["file"], "motivo": _porque(e)})
         hechos = []
@@ -935,7 +1006,7 @@ def _porque(e):
     if isinstance(e, FileNotFoundError):
         return "ya no está"
     if isinstance(e, PermissionError):
-        return str(e) if str(e) == "abierto por otra persona" else "sin permiso o abierto por otra persona"
+        return str(e) if str(e).startswith("abierto por otra persona") else "sin permiso o abierto por otra persona"
     if isinstance(e, (ValueError, FileExistsError)):
         return str(e)
     return f"no se pudo ({type(e).__name__})"

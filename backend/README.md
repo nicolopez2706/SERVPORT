@@ -65,7 +65,7 @@ antes de tocarlo y todo pedido se puede revertir, pero conviene validar con dato
 
 ## Velocidad de las búsquedas
 - El índice de celdas se guarda en `DATA_DIR\indice_celdas.json` y solo se relee lo que cambió. La **primera** lectura de todas las planillas es lenta (los `.xls` se convierten con LibreOffice); después es inmediata.
-- Al arrancar el portal precalienta el índice en segundo plano, y Buscar y Códigos reusan el recorrido de las carpetas durante `SCAN_TTL` segundos (30 por defecto). Los cambios y las simulaciones antes de aprobar siempre recorren de nuevo.
+- Al arrancar el portal precalienta el índice en segundo plano, y Buscar y Códigos reusan el recorrido de las carpetas durante `SCAN_TTL` segundos (300 por defecto) y, con `SCAN_STALE=1`, muestran lo último leído mientras se actualiza por detrás. Al aprobar un pedido se releen siempre las carpetas que se van a cambiar; el pedido se aplica en segundo plano (`APROBAR_SEGUNDO_PLANO`), con varios archivos a la vez (`PEDIDO_HILOS`), y si algo falla queda el motivo de cada archivo y el botón «Reintentar».
 - Si el servidor tiene carpetas enormes sin planillas (software, documentación web), excluirlas con `EXCLUDE_DIRS` acelera todo el recorrido.
 
 ## Asistente
