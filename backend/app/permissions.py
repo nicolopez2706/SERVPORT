@@ -71,6 +71,7 @@ PERMS = {
     "crono_magnus": ["Ingeniería", "Gerencia", "Sistemas", SERVICE_ROLE],   # leer los pedidos de Magnus y armar proyectos (n8n lo programa)
     # ---- administración
     "admin": ["Sistemas"],
+    "borrado": ["Sistemas"],                              # borrar pedidos, auditoría, solicitudes, etc.: solo Sistemas y siempre con su PIN
 }
 
 

@@ -332,6 +332,27 @@ CREATE TABLE IF NOT EXISTS lexa_memoria (
   UNIQUE(email, texto)
 );
 CREATE INDEX IF NOT EXISTS lexa_memoria_email ON lexa_memoria(email);
+-- Borrado de datos (solo Sistemas, siempre con un PIN propio de cada persona). El PIN se guarda cifrado, nunca en un archivo.
+CREATE TABLE IF NOT EXISTS borrado_pin (
+  email TEXT PRIMARY KEY,
+  pin_hash TEXT NOT NULL,
+  creado TEXT NOT NULL,
+  cambiado TEXT,
+  fallos INTEGER NOT NULL DEFAULT 0,
+  bloqueado_hasta TEXT
+);
+-- Constancia de cada borrado y de cada PIN equivocado o cambiado: ninguna pantalla ni ruta del portal la borra.
+-- Guarda quién, cuándo, qué y cuántos (con los filtros usados), nunca el contenido de lo borrado.
+CREATE TABLE IF NOT EXISTS borrado_registro (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL,
+  accion TEXT NOT NULL,
+  categoria TEXT NOT NULL DEFAULT '',
+  cantidad INTEGER NOT NULL DEFAULT 0,
+  filtros TEXT NOT NULL DEFAULT '{}',
+  detalle TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS lexa_ajustes (
   email TEXT PRIMARY KEY,
   memoria INTEGER NOT NULL DEFAULT 1

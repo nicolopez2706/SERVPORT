@@ -269,8 +269,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-magnus': 'swap', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
-const TINT = { 'cruce-magnus': 't-in', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+const ICON = { borrado: 'trash', 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-magnus': 'swap', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
+const TINT = { borrado: 't-rd', 'cruce-magnus': 't-in', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -407,12 +407,12 @@ const MODS = {
     ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
     ['Control', [['cr-informes', 'Informes y Excel'], ['cr-equipo', 'Equipo y valores hora', 'crono_admin'], ['cr-auditoria', 'Auditoría de tiempos']]]] },
 };
-const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin']];
+const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin'], ['borrado', 'Borrado de datos', 'borrado']];
 const NAV_PARENT = { 'cr-grupo': 'cr-grupos', 'cr-proyecto': 'cr-grupos', 'cr-tarea': 'cr-grupos' };
 const LABEL = { inicio: 'Inicio', 'cr-grupo': 'Grupo de trabajo', 'cr-proyecto': 'Proyecto', 'cr-tarea': 'Tarea' };
 Object.values(MODS).forEach((m) => m.nav.forEach(([, items]) => items.forEach((i) => { LABEL[i[0]] = i[1]; })));
 ADMIN_NAV.forEach((i) => { LABEL[i[0]] = i[1]; });
-const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', 'derivaciones', ''].includes(route) ? null : 'docs');
+const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', 'borrado', 'derivaciones', ''].includes(route) ? null : 'docs');
 const myMods = () => Object.keys(MODS).filter((k) => can(MODS[k].perm));
 function shell(route, inner) {
   const mods = myMods();
@@ -1335,6 +1335,45 @@ V.usuarios = async () => {
   <div class="panel">${h2i('plus', 'Dar de alta')}<form data-form="newuser"><div class="two"><div class="f"><label for="ue">Correo</label><input id="ue" name="email" type="email" required></div><div class="f"><label for="un">Nombre</label><input id="un" name="name" required></div></div><div class="two"><div class="f"><label for="ur">Área</label><select id="ur" name="role">${roles.map((r) => `<option>${r}</option>`).join('')}</select></div><div class="f"><label for="up">Clave inicial (opcional)</label><input id="up" name="password" type="text" autocomplete="off" placeholder="Vacío: el portal genera una"><div class="hint">Si la escribís, la persona puede quedarse con esa clave. Si la dejás vacía, el portal genera una temporal que tiene que cambiar.</div><label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="force" style="width:auto"> Obligar a cambiarla en el primer ingreso</label></div></div><button class="btn primary" type="submit">${ic('plus')} Crear usuario</button></form></div>`;
 };
 
+/* ====================== Borrado de datos (solo Sistemas, siempre con PIN propio) ====================== */
+const BOR = { cat: 'pedidos', filtros: {}, vista: null, reg: null };
+const borFiltrosHtml = (cat) => `<div class="two"><div class="f"><label for="bf-ids">Números (ids)</label><input id="bf-ids" name="ids" value="${esc(BOR.filtros.ids || '')}" placeholder="Por ejemplo: 5, 6, 7 (vacío = todos)" autocomplete="off"></div>
+  <div class="f"><label for="bf-per">Persona</label><input id="bf-per" name="persona" value="${esc(BOR.filtros.persona || '')}" placeholder="Parte del correo, por ejemplo: prueba" autocomplete="off"></div></div>
+  <div class="two"><div class="f"><label for="bf-des">Desde (AAAA-MM-DD)</label><input id="bf-des" name="desde" value="${esc(BOR.filtros.desde || '')}" placeholder="2026-12-01" autocomplete="off"></div>
+  <div class="f"><label for="bf-has">Hasta (AAAA-MM-DD)</label><input id="bf-has" name="hasta" value="${esc(BOR.filtros.hasta || '')}" placeholder="2026-12-18" autocomplete="off"></div></div>
+  <div class="two"><div class="f"><label for="bf-est">Estado</label><input id="bf-est" name="estado" value="${esc(BOR.filtros.estado || '')}" placeholder="${cat === 'pedidos' ? 'Por ejemplo: falló, completado, rechazado' : 'Por ejemplo: abierta'}" autocomplete="off"></div>
+  <div class="f"><label for="bf-txt">Que contenga el texto</label><input id="bf-txt" name="texto" value="${esc(BOR.filtros.texto || '')}" placeholder="Por ejemplo: ZZPRUEBA" autocomplete="off"></div></div>
+  ${cat === 'pedidos' ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="con_auditoria" style="width:auto"${BOR.filtros.con_auditoria ? ' checked' : ''}> Borrar también las anotaciones de la auditoría que hablan de esos pedidos</label>` : ''}`;
+
+V.borrado = async () => {
+  const e = await api('GET', '/api/borrado');
+  if (!BOR.reg) BOR.reg = await api('GET', '/api/borrado/registro');
+  const cat = BOR.cat, v = BOR.vista;
+  const pinBox = e.pin.bloqueado_min ? `<div class="notice bad"><b>El borrado está bloqueado</b> por intentos equivocados. Probá de nuevo en ${e.pin.bloqueado_min} minutos.</div>` : '';
+  let h = head('borrado', 'Borrado de datos', 'Solo Sistemas. Sirve sobre todo para limpiar los datos de pedidos de prueba. Cada borrado pide tu PIN, es definitivo y queda una constancia (quién, cuándo y cuántos).');
+  h += `<div class="notice warn"><b>Ojo:</b> lo que se borra no se puede recuperar. Las planillas de <b>Z:</b> nunca se tocan: se borran solo datos del portal (y los respaldos de los pedidos borrados).</div>${pinBox}`;
+  h += `<div class="panel">${h2i('lock', 'Tu PIN de borrado')}<p class="muted small">${e.pin.tiene ? 'Ya tenés un PIN (último cambio: ' + esc(String(e.pin.cambiado).replace('T', ' ').slice(0, 16)) + '). Es solo tuyo: cada persona de Sistemas tiene el suyo.' : 'Todavía no tenés PIN. Creá uno de 6 a 10 números: es distinto de tu clave de ingreso y no se guarda en ningún archivo, solo cifrado.'}</p>
+  <form data-form="borpin"><div class="two"><div class="f"><label for="bp-n">${e.pin.tiene ? 'PIN nuevo' : 'PIN'} (6 a 10 números)</label><input id="bp-n" name="pin" type="password" inputmode="numeric" autocomplete="new-password" required></div>
+  <div class="f"><label for="bp-c">${e.pin.tiene ? 'PIN actual (o tu clave de ingreso si lo olvidaste)' : 'Tu clave de ingreso (para confirmar que sos vos)'}</label><input id="bp-c" name="actual" type="password" autocomplete="current-password" required></div></div>
+  <div class="acts"><button class="btn">${ic('lock')} ${e.pin.tiene ? 'Cambiar mi PIN' : 'Crear mi PIN'}</button></div></form></div>`;
+  h += `<div class="panel">${h2i('trash', '1. Qué querés borrar')}<form data-form="borvista"><div class="f"><label for="bc">Qué</label><select id="bc" name="categoria">${e.categorias.map((c) => `<option value="${c.key}"${c.key === cat ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+  <p class="muted small">${esc((e.categorias.find((c) => c.key === cat) || {}).desc || '')}</p>
+  <p class="muted small">Filtros (opcionales; si no ponés ninguno se borra <b>todo</b> lo de esa categoría):</p>${borFiltrosHtml(cat)}
+  <div class="acts"><button class="btn primary">${ic('search')} Ver qué se borraría</button></div></form></div>`;
+  if (v) {
+    const ok = v.total > 0;
+    h += `<div class="panel">${h2i('clipboard', '2. Esto es lo que se borraría')}<p><b>${v.total.toLocaleString('es-AR')}</b> ${esc((e.categorias.find((c) => c.key === v.categoria) || {}).label || '')}${v.bytes ? ' · respaldos: ' + (v.bytes / 1048576).toFixed(1) + ' MB a liberar' : ''}</p>
+    ${v.advertencias.map((a) => `<div class="notice warn">${esc(a)}</div>`).join('')}
+    ${ok ? `<div style="overflow:auto"><table><tbody>${v.muestra.map((m) => `<tr><td class="small">${esc(m.texto)}</td></tr>`).join('')}</tbody></table></div>${v.total > v.muestra.length ? `<p class="muted small">Se muestran los primeros ${v.muestra.length}; se borran los ${v.total.toLocaleString('es-AR')}.</p>` : ''}
+    <form data-form="borejecutar"><div class="two"><div class="f"><label for="bx-pin">Tu PIN</label><input id="bx-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required></div>
+    <div class="f"><label for="bx-ok">Para confirmar, escribí BORRAR</label><input id="bx-ok" name="confirmo" autocomplete="off" required></div></div>
+    <div class="acts"><button class="btn bad">${ic('trash')} Borrar ${v.total.toLocaleString('es-AR')} para siempre</button></div></form>` : '<p class="muted">No hay nada para borrar con esos filtros.</p>'}</div>`;
+  }
+  const regs = BOR.reg || [];
+  h += `<div class="panel" style="overflow:auto">${h2i('clock', 'Constancia de borrados')}<p class="muted small">Esta lista no se puede borrar desde el portal.</p>${regs.length ? `<table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Cuántos</th><th>Detalle</th></tr></thead><tbody>${regs.map((r) => `<tr><td class="small">${esc(String(r.at).replace('T', ' '))}</td><td class="small">${esc(r.by)}</td><td class="small">${esc(r.accion)}${r.categoria ? ' · ' + esc(r.categoria) : ''}</td><td>${r.cantidad || ''}</td><td class="small muted">${esc((r.detalle || '') + (r.filtros && r.filtros !== '{}' ? ' · filtros: ' + r.filtros : ''))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Todavía no se borró nada ni se usó el PIN.</p>'}</div>`;
+  return h;
+};
+
 V.estado = async () => {
   const h = await api('GET', '/api/health');
   return head('estado', 'Estado del sistema', 'Dónde está trabajando el portal y qué formatos puede tocar.') + `<div class="panel"><dl class="kv"><dt>Carpeta de planillas</dt><dd class="mono small">${esc(h.docs_root)} ${h.docs_root_exists ? '<span class="pill p-ok">existe</span>' : '<span class="pill p-bad">no existe</span>'}</dd><dt>Datos y respaldos</dt><dd class="mono small">${esc(h.data_dir)}</dd><dt>LibreOffice (para .xls)</dt><dd>${h.libreoffice ? `<span class="pill p-ok">encontrado</span> <span class="mono small">${esc(h.libreoffice)}</span>` : '<span class="pill p-bad">no encontrado</span> Los .xls se van a omitir hasta instalarlo.'}</dd><dt>Formatos</dt><dd>${h.formatos.map(esc).join(', ')}</dd><dt>Avisos a n8n</dt><dd>${h.n8n && h.n8n.configured ? `<span class="pill p-ok">configurados</span>${h.n8n.secret ? '' : ' <span class="muted small">sin clave compartida</span>'} <button class="btn sm" data-act="n8ntest">${ic('send', 'sm')} Enviar aviso de prueba</button>` : '<span class="pill p-gray">apagados</span> <span class="muted small">falta N8N_WEBHOOK_URL en el archivo .env</span>'}</dd></dl></div>`;
@@ -1662,6 +1701,17 @@ document.addEventListener('submit', (e) => {
         const i = $('#chatin'); if (i) i.focus(); return;
       }
       case 'reemp': { const r = await api('POST', '/api/orders', { type: 'reemplazos', params: d }); draftClear('reemp'); toast('Pedido enviado a aprobación'); location.hash = '#/pedidos/' + r.id; return; }
+      case 'borpin': { await api('POST', '/api/borrado/pin', { pin: d.pin, pin_actual: d.actual, password: d.actual }); toast('PIN guardado'); BOR.reg = null; return render(); }
+      case 'borvista': {
+        BOR.cat = d.categoria; BOR.filtros = { ids: d.ids || '', persona: d.persona || '', desde: d.desde || '', hasta: d.hasta || '', estado: d.estado || '', texto: d.texto || '', con_auditoria: d.con_auditoria === 'on' };
+        BOR.vista = await api('POST', '/api/borrado/vista', { categoria: BOR.cat, filtros: BOR.filtros }); return render();
+      }
+      case 'borejecutar': {
+        const v = BOR.vista; if (!v) throw new Error('Primero mirá qué se borraría.');
+        try { const r = await api('POST', '/api/borrado/ejecutar', { categoria: v.categoria, filtros: BOR.filtros, pin: d.pin, esperado: v.total, confirmo: d.confirmo }); toast(`Se borraron ${r.borrados.toLocaleString('es-AR')}`); if (r.avisos && r.avisos.length) toast(r.avisos[0], true); }
+        finally { BOR.reg = null; }
+        BOR.vista = null; return render();
+      }
       case 'histsearch': location.hash = '#/historial' + (d.q ? '?q=' + encodeURIComponent(d.q) : ''); return;
       case 'codleer': location.hash = '#/armar?code=' + encodeURIComponent((d.code || '').trim()); return;
       case 'codarmar': { const { familia, ...valores } = d; const r = await api('POST', '/api/codificacion/generar', { familia, valores }); $('#codres').innerHTML = lecturaHtml(r); $('#codres').scrollIntoView({ behavior: 'smooth' }); return; }
