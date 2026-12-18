@@ -287,8 +287,8 @@ const sbox = (name, val, ph) => `<div class="sbox">${ic('search')}<input name="$
 const API_ETIQ = [[/^\/api\/preview/, 'Buscando el código en las planillas', 1], [/^\/api\/orders$/, 'Armando el pedido', 1], [/^\/api\/orders\/\d+\/approve/, 'Aplicando el cambio en las planillas', 1], [/^\/api\/orders\/\d+\/revert/, 'Revirtiendo el cambio', 1],
   [/^\/api\/search/, 'Buscando en las planillas', 1], [/^\/api\/codes/, 'Leyendo los códigos', 1], [/^\/api\/zstats\/exportar/, 'Armando el Excel de naranjas y amarillos', 0], [/^\/api\/zstats/, 'Leyendo el recorrido de listas', 0],
   [/^\/api\/pase-azul/, 'Revisando los pedidos para pasar a azul', 0], [/^\/api\/magnus/, 'Leyendo Magnus', 0], [/^\/api\/cleanup/, 'Revisando los obsoletos', 1], [/^\/api\/links/, 'Revisando los accesos directos', 1],
-  [/^\/api\/revisions/, 'Abriendo Revisiones y obsoletos', 1], [/^\/api\/assistant/, 'Consultando al asistente', 0, 15], [/^\/api\/agente/, 'Consultando al agente', 0, 15], [/^\/api\/propuestas-agentes/, 'Procesando la propuesta', 0],
-  [/^\/api\/codificacion/, 'Leyendo la codificación', 0], [/^\/api\/produccion/, 'Procesando el aviso a Producción', 0]];   // [ruta, título, espera el índice de planillas (1/0), segundos típicos la primera vez]
+  [/^\/api\/revisions/, 'Abriendo Revisiones y obsoletos', 'revisiones'], [/^\/api\/assistant/, 'Consultando al asistente', 0, 15], [/^\/api\/agente/, 'Consultando al agente', 0, 15], [/^\/api\/propuestas-agentes/, 'Procesando la propuesta', 0],
+  [/^\/api\/codificacion/, 'Leyendo la codificación', 0], [/^\/api\/produccion/, 'Procesando el aviso a Producción', 0]];   // [ruta, título, tarea del portal cuyo avance real muestra la tarjeta (1 = el índice de planillas, «revisiones» = el análisis de Revisiones, 0 = ninguna), segundos típicos la primera vez]
 const PGC = { n: 0, vivos: {}, timer: null };
 /* Duración típica de cada tipo de pedido, aprendida de las últimas veces (guardada en este navegador): sirve para estimar el avance de lo que el portal no puede medir por dentro. */
 function pgHist() { try { return JSON.parse(localStorage.getItem('sv_pg_hist') || '{}') || {}; } catch (e) { return {}; } }
@@ -303,7 +303,7 @@ function pgAprender(titulo, seg) {
 function pgCliInicio(method, path) {
   if (path.startsWith('/api/progreso') || path.startsWith('/api/crono/reloj') || path === '/api/me' || path === '/api/health') return 0;   // los sondeos de fondo no llevan tarjeta
   const id = ++PGC.n, et = API_ETIQ.find(([re]) => re.test(path));
-  PGC.vivos[id] = { titulo: et ? et[1] : 'Esperando al portal', t0: Date.now(), indice: !!(et && et[2]), tipico: et ? et[3] : 0 };
+  PGC.vivos[id] = { titulo: et ? et[1] : 'Esperando al portal', t0: Date.now(), tarea: et && et[2] ? (et[2] === 1 ? 'indice' : et[2]) : '', tipico: et ? et[3] : 0 };
   if (!PGC.timer) PGC.timer = setInterval(pgCliTick, 1000);
   return id;
 }
@@ -323,19 +323,28 @@ function pgCliTick() {
 /* Tarjeta de lo que la pantalla está esperando. Avance REAL cuando el pedido espera el índice de planillas (se toma el avance que informa el servidor);
    si no, ESTIMADO («≈») según lo que tardó las últimas veces, que nunca pasa del 95 % hasta que el portal contesta. */
 function pgCliTareas() {
-  const ahora = Date.now(), ind = PG.ult.find((t) => t.id === 'indice' && t.estado === 'en_curso');
+  const ahora = Date.now(), srv = (id) => PG.ult.find((t) => t.id === id && t.estado === 'en_curso');
   return Object.entries(PGC.vivos).filter(([, v]) => ahora - v.t0 > 1200).map(([id, v]) => {
     const seg = (ahora - v.t0) / 1000, base = { id: 'cli' + id, titulo: v.titulo, estado: 'en_curso', mensaje: '', cancelable: false, cancelando: false, permiso: '', cliente: true, transcurrido: Math.round(seg) };
-    if (v.indice && ind) return { ...base, etapa: ind.etapa, hecho: ind.hecho, total: ind.total, porcentaje: ind.porcentaje, restante: ind.restante, adopta: 'indice', fuente: 'real' };
+    const ind = v.tarea ? srv(v.tarea) : null;        // la pantalla muestra el avance REAL de SU tarea (nunca el de otra: el índice y Revisiones son cosas distintas)
+    if (ind) return { ...base, etapa: ind.etapa, hecho: ind.hecho, total: ind.total, porcentaje: ind.porcentaje, restante: ind.restante, adopta: v.tarea, fuente: 'real' };
     const e = pgEsperado(v.titulo, v.tipico), p = Math.min(95, Math.floor(95 * seg / e.s));
     return { ...base, etapa: seg > e.s * 1.15 ? 'Está tardando más que otras veces: sigo esperando al portal' : e.medido ? 'Avance estimado según las últimas veces' : 'Avance estimado (todavía no sé cuánto tarda de verdad)',
       hecho: 0, total: 0, porcentaje: p, restante: seg < e.s ? Math.max(1, Math.round(e.s - seg)) : null, estimado: true, fuente: 'estimado' };
   });
 }
+/* Un pedido GET idéntico a otro que todavía no volvió (salir de una pantalla lenta y volver a entrar) NO se manda de nuevo: se engancha el que ya está en marcha.
+   Así hay una sola tarjeta de «trabajando» y un solo trabajo en el servidor. Cualquier POST/PUT/DELETE descarta lo que estaba en vuelo: lo que se pida después ve el cambio. */
+const API_VUELO = new Map();
 async function api(method, path, body) {
+  const get = String(method).toUpperCase() === 'GET';
+  if (!get) API_VUELO.clear();
+  if (get && API_VUELO.has(path)) return API_VUELO.get(path);
   const pgId = pgCliInicio(method, path);
   let ok = false;
-  try { const r = await api0(method, path, body); ok = true; return r; } finally { pgCliFin(pgId, ok); }
+  const p = (async () => { try { const r = await api0(method, path, body); ok = true; return r; } finally { pgCliFin(pgId, ok); } })();
+  if (get) { API_VUELO.set(path, p); const quitar = () => { if (API_VUELO.get(path) === p) API_VUELO.delete(path); }; p.then(quitar, quitar); }
+  return p;
 }
 async function api0(method, path, body) {
   const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -2367,7 +2376,8 @@ function pgDibujar() {
   const box = $('#progreso'), tab = $('#pgtab');
   if (!box || !tab) return;
   let ts = PG.ult.concat(pgCliTareas());
-  if (ts.some((t) => t.cliente && t.adopta === 'indice')) ts = ts.filter((t) => t.id !== 'indice');       // si una pantalla espera al índice, su tarjeta ya muestra el avance real: no se repite
+  const adoptadas = new Set(ts.filter((t) => t.cliente && t.adopta).map((t) => t.adopta));
+  if (adoptadas.size) ts = ts.filter((t) => t.cliente || !adoptadas.has(t.id));                              // si la tarjeta de una pantalla ya muestra el avance real de una tarea, esa tarea no se repite
   if (pgLexa(ts)) ts = ts.filter((t) => !(t.cliente && t.estado === 'en_curso' && /asistente|agente/i.test(t.titulo)));
   const activas = ts.filter((t) => t.estado === 'en_curso');
   const malas = ts.some((t) => t.estado === 'error');

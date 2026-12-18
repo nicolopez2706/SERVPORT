@@ -20,7 +20,7 @@ def test_las_tarjetas_se_actualizan_en_el_lugar_y_no_se_vuelven_a_crear_cada_seg
 
 def test_el_porcentaje_es_real_o_esta_marcado_como_estimado_y_solo_sube():
     cli = _funcion("pgCliTareas")
-    assert "adopta: 'indice'" in cli and "fuente: 'real'" in cli and "estimado: true" in cli and "Math.min(95," in cli    # nunca llega a 100 % por estimación
+    assert "adopta: v.tarea" in cli and "fuente: 'real'" in cli and "estimado: true" in cli and "Math.min(95," in cli    # nunca llega a 100 % por estimación
     assert "function pgAprender(" in HTML and "sv_pg_hist" in HTML                                                      # aprende cuánto tarda cada pedido
     assert "PG.maxp[k] = Math.max(PG.maxp[k] || 0, t.porcentaje)" in HTML
     assert "≈ " in _funcion("pgActualizar") and "calculando…" in _funcion("pgActualizar")                              # sin dato: no inventa un %

@@ -704,6 +704,107 @@ def test_despues_de_reiniciar_se_muestra_el_ultimo_analisis_sin_recorrer_todo_ot
     assert len(b["por_limpiar"]) == 1 and b["actualizando"]
     assert hecho.wait(10)
     soltar.set()
+    clave = limpieza._clave_cache(docs)
+    t_fin = time.monotonic() + 20
+    while limpieza._ACTUALIZANDO.get(clave, False) and time.monotonic() < t_fin:      # que el hilo termine ANTES de que se deshaga el aislamiento de la prueba:
+        time.sleep(0.05)                                                              # si no, guardaría el análisis en la carpeta data REAL del portal
+
+
+def test_dos_pedidos_a_la_vez_comparten_el_mismo_recorrido_de_z(docs, monkeypatch):
+    """Salir de la pantalla y volver a entrar mientras analiza NO arranca otro recorrido de Z: engancha el que ya está corriendo."""
+    import threading
+    _par_con_revision_vieja(docs)
+    limpieza.invalidar()
+    llamadas, soltar, real = [], threading.Event(), limpieza._analizar_ahora
+
+    def lento(*a, **k):
+        llamadas.append(1)
+        soltar.wait(15)
+        return real(*a, **k)
+    monkeypatch.setattr(limpieza, "_analizar_ahora", lento)
+    res = []
+    hilos = [threading.Thread(target=lambda: res.append(limpieza.analizar(docs, forzar=True))) for _ in range(3)]
+    for h in hilos:
+        h.start()
+    t_fin = time.monotonic() + 10
+    while not llamadas and time.monotonic() < t_fin:
+        time.sleep(0.02)
+    time.sleep(0.3)                                           # los otros dos ya están esperando al primero
+    soltar.set()
+    for h in hilos:
+        h.join(20)
+    assert len(llamadas) == 1 and len(res) == 3 and all(r is res[0] for r in res) and len(res[0]["acciones"]) == 1
+    assert not limpieza._EN_CURSO                             # no queda nada «en marcha»
+
+
+def test_si_el_recorrido_compartido_falla_fallan_los_que_esperaban_y_el_siguiente_arranca_de_cero(docs, monkeypatch):
+    import threading
+    _par_con_revision_vieja(docs)
+    limpieza.invalidar()
+    soltar, real, errores = threading.Event(), limpieza._analizar_ahora, []
+
+    def roto(*a, **k):
+        soltar.wait(15)
+        raise RuntimeError("se cayó la red")
+
+    def pedir():
+        try:
+            limpieza.analizar(docs, forzar=True)
+        except RuntimeError as e:
+            errores.append(str(e))
+    monkeypatch.setattr(limpieza, "_analizar_ahora", roto)
+    hilos = [threading.Thread(target=pedir) for _ in range(2)]
+    for h in hilos:
+        h.start()
+    time.sleep(0.4)
+    soltar.set()
+    for h in hilos:
+        h.join(20)
+    assert errores == ["se cayó la red", "se cayó la red"] and not limpieza._EN_CURSO
+    monkeypatch.setattr(limpieza, "_analizar_ahora", real)
+    assert len(limpieza.analizar(docs, forzar=True)["acciones"]) == 1            # la próxima vez se recorre de nuevo, sin quedar trabada
+
+
+def test_la_pantalla_reutiliza_el_pedido_que_ya_esta_en_marcha():
+    """Para CUALQUIER pantalla: un GET idéntico que todavía no volvió se reutiliza (una sola tarjeta, un solo trabajo en el servidor);
+    un POST/PUT/DELETE descarta lo que estaba en vuelo para que lo siguiente vea el cambio."""
+    assert "API_VUELO" in HTML and "API_VUELO.has(" in HTML and "API_VUELO.clear()" in HTML
+
+
+def test_el_analisis_informa_su_avance_real_en_la_barra_de_tareas(docs, monkeypatch):
+    """La tarjeta «Abriendo Revisiones y obsoletos» muestra el avance de SU propio recorrido (carpetas), no el del índice de planillas."""
+    from app import progreso
+    progreso.vaciar_para_pruebas()
+    _par_con_revision_vieja(docs)
+    limpieza.invalidar()
+    visto, real = [], progreso.avanzar
+    monkeypatch.setattr(progreso, "avanzar", lambda id, hecho=None, total=None, etapa=None: (visto.append((id, hecho, total)), real(id, hecho, total, etapa))[1])
+    r = limpieza.analizar(docs, forzar=True)
+    carpetas = [(h, t) for i, h, t in visto if i == "revisiones" and t]          # los avances del recorrido (el último paso, de comparación, no lleva total)
+    assert carpetas and carpetas[-1][0] == r["carpetas"] > 0                     # termina contando todas las carpetas
+    assert all(a[0] <= b[0] for a, b in zip(carpetas, carpetas[1:])) and all(t >= h for h, t in carpetas)     # solo sube y el total nunca queda por debajo
+    t = [x for x in progreso.listar()["tareas"] if x["id"] == "revisiones"][0]
+    assert t["estado"] == "listo" and "vigentes" in t["mensaje"]
+
+
+def test_si_el_analisis_falla_la_tarjeta_queda_en_error_y_no_colgada(docs, monkeypatch):
+    from app import progreso
+    progreso.vaciar_para_pruebas()
+    limpieza.invalidar()
+
+    def roto(*a, **k):
+        raise RuntimeError("se cayó la red")
+    monkeypatch.setattr(limpieza, "_analizar_ahora", roto)
+    with pytest.raises(RuntimeError):
+        limpieza.analizar(docs, forzar=True)
+    t = [x for x in progreso.listar()["tareas"] if x["id"] == "revisiones"][0]
+    assert t["estado"] == "error" and not progreso.en_curso("revisiones")
+
+
+def test_cada_pantalla_muestra_el_avance_de_su_propia_tarea_y_no_esconde_la_del_indice():
+    """Antes Revisiones tomaba el avance del índice y ocultaba su tarjeta: parecía que el índice no arrancaba y que Revisiones no avanzaba."""
+    assert "[/^\\/api\\/revisions/, 'Abriendo Revisiones y obsoletos', 'revisiones']" in HTML
+    assert "adopta: v.tarea" in HTML and "adoptadas.has(t.id)" in HTML and "adopta === 'indice'" not in HTML
 
 
 def test_despues_de_limpiar_no_queda_un_analisis_viejo_en_disco(docs, usuarios):
@@ -766,12 +867,12 @@ def test_un_corte_de_red_breve_se_reintenta_y_la_carpeta_se_analiza(docs, monkey
 def test_si_la_carpeta_no_abre_el_analisis_queda_marcado_incompleto_y_no_se_guarda(docs, monkeypatch):
     _par_con_revision_vieja(docs)
     limpieza.invalidar()
-    _scandir_que_falla(monkeypatch, "ATT30K003AA", veces=99)
-    r = limpieza.analizar(docs, forzar=True)
-    assert r["sin_abrir"] == 1 and r["acciones"] == []
-    assert any(o.get("sin_abrir") and "no se analizó" in o["motivo"] for o in r["omitidos"])
-    assert not limpieza._archivo_ultimo().exists()                       # un análisis incompleto no queda como «lo último»
-    monkeypatch.undo()
+    with monkeypatch.context() as red_caida:      # solo se deshace la red caída. NO usar monkeypatch.undo(): también borra el aislamiento de DATA_DIR del conftest
+        _scandir_que_falla(red_caida, "ATT30K003AA", veces=99)
+        r = limpieza.analizar(docs, forzar=True)
+        assert r["sin_abrir"] == 1 and r["acciones"] == []
+        assert any(o.get("sin_abrir") and "no se analizó" in o["motivo"] for o in r["omitidos"])
+        assert not limpieza._archivo_ultimo().exists()                   # un análisis incompleto no queda como «lo último»
     monkeypatch.setattr(limpieza, "PAUSAS_REINTENTO", (0, 0, 0))
     r2 = limpieza.analizar(docs, forzar=True)
     assert r2["sin_abrir"] == 0 and len(r2["acciones"]) == 1

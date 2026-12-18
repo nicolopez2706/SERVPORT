@@ -32,6 +32,7 @@ from pathlib import Path
 from . import engine
 from . import links as linkmod
 from . import ods
+from . import progreso
 from .config import settings
 
 OBS = engine.OBS
@@ -112,6 +113,19 @@ def _abrir_carpeta(d):
     return None, error
 
 
+_PREVIO_CARPETAS = [0]       # cuántas carpetas tenía el análisis anterior: sirve de total estimado para la barra mientras se recorre
+
+
+def _progreso_inicio(clave):
+    """Tarjeta «Revisando versiones y revisiones» en la barra de tareas, con el avance real (carpetas recorridas sobre las del análisis anterior)."""
+    try:
+        _PREVIO_CARPETAS[0] = int((_leer_ultimo(clave) or {}).get("carpetas") or 0)
+    except (TypeError, ValueError):
+        _PREVIO_CARPETAS[0] = 0
+    progreso.iniciar("revisiones", "Revisando versiones y revisiones de las planillas", total=_PREVIO_CARPETAS[0], etapa="Recorriendo las carpetas")
+    progreso.fase("revisiones", 0, 90)
+
+
 def _recorrer(root):
     """Una sola pasada por las carpetas, por tandas: las carpetas de cada nivel se abren en paralelo (la espera de la red es lo que
     más tarda). Devuelve ({carpeta: {"archivos": [Archivo], "marcas": {nombres en minúscula}, "obs": bool}}, omitidos)."""
@@ -157,6 +171,8 @@ def _recorrer(root):
                         archivos.append(Archivo(d / nombre, nombre, Path(nombre).suffix.lower(), st.st_mtime_ns, st.st_size, obs))
                     carpetas[d] = {"archivos": archivos, "marcas": marcas, "obs": obs}
                 nivel = siguiente
+                hecho = len(carpetas)                                  # avance REAL para la barra de tareas (no hace nada si no hay una tarea en curso)
+                progreso.avanzar("revisiones", hecho, max(hecho + len(siguiente), _PREVIO_CARPETAS[0]))
     return carpetas, omitidos
 
 
@@ -510,6 +526,8 @@ def _analizar_ahora(root, ahora=None):
     t0 = time.monotonic()
     ahora = ahora or dt.datetime.now()
     carpetas, omitidos = _recorrer(root)
+    progreso.fase("revisiones", 90, 100)
+    progreso.avanzar("revisiones", 0, 0, "Comparando copias y revisiones")
     acciones, conflictos, vencidos, dudosos = [], [], [], []
     vigentes, familias_v = 0, {}
     for d in sorted(carpetas, key=lambda p: str(p).lower()):
@@ -586,6 +604,9 @@ def _leer_ultimo(clave):
     return None
 
 
+_EN_CURSO = {}          # clave -> recorrido de Z: en marcha (un solo recorrido por vez; los demás pedidos esperan a ese)
+
+
 def analizar(root, ttl=None, forzar=False, ahora=None):
     """Análisis completo (solo mira, no cambia nada). Se reutiliza unos segundos para que abrir la pantalla no recorra Z: cada vez;
     cualquier cambio de archivos del portal lo descarta (engine._GEN)."""
@@ -597,17 +618,50 @@ def analizar(root, ttl=None, forzar=False, ahora=None):
         if hit and time.monotonic() - hit[0] < ttl and hit[1] == engine._GEN[0]:
             return hit[2]
     gen = engine._GEN[0]
-    res = _analizar_ahora(root, ahora)
+    propio = None
     if ahora is None:
-        # un análisis incompleto (carpetas que no se pudieron abrir) dura poco y no se guarda en disco: no tiene que
-        # quedar como «lo último» ni mostrarse como si estuviera todo revisado
-        vigencia = time.monotonic() if not res["sin_abrir"] else time.monotonic() - TTL_ANALISIS + TTL_INCOMPLETO
+        # Recorrer Z: por VPN lleva minutos: si ya hay un recorrido igual en marcha (por ejemplo la persona salió de la pantalla y volvió a entrar),
+        # no se empieza otro en paralelo (los dos irían el doble de lento): se espera el que ya está y se devuelve su resultado.
         with _CACHE_LOCK:
-            if gen == engine._GEN[0]:
-                _CACHE[clave] = (vigencia, gen, res)
-        if gen == engine._GEN[0] and not res["sin_abrir"]:
-            _guardar_ultimo(clave, res)
-    return res
+            otro = _EN_CURSO.get(clave)
+            if otro is not None and otro["gen"] == gen:
+                propio = None
+            else:
+                otro = None
+                propio = _EN_CURSO[clave] = {"gen": gen, "evento": threading.Event(), "res": None, "error": None}
+        if otro is not None:
+            otro["evento"].wait()
+            if otro["error"] is not None:
+                raise otro["error"]
+            return otro["res"]
+    if propio is not None:
+        _progreso_inicio(clave)
+    try:
+        res = _analizar_ahora(root, ahora)
+        if ahora is None:
+            # un análisis incompleto (carpetas que no se pudieron abrir) dura poco y no se guarda en disco: no tiene que
+            # quedar como «lo último» ni mostrarse como si estuviera todo revisado
+            vigencia = time.monotonic() if not res["sin_abrir"] else time.monotonic() - TTL_ANALISIS + TTL_INCOMPLETO
+            with _CACHE_LOCK:
+                if gen == engine._GEN[0]:
+                    _CACHE[clave] = (vigencia, gen, res)
+            if gen == engine._GEN[0] and not res["sin_abrir"]:
+                _guardar_ultimo(clave, res)
+        if propio is not None:
+            propio["res"] = res
+            progreso.terminar("revisiones", f"{res['vigentes']} planillas vigentes, {len(res['acciones'])} para pasar a OBSOLETO")
+        return res
+    except BaseException as e:
+        if propio is not None:
+            propio["error"] = e
+            progreso.fallar("revisiones", type(e).__name__)
+        raise
+    finally:
+        if propio is not None:
+            with _CACHE_LOCK:
+                if _EN_CURSO.get(clave) is propio:
+                    del _EN_CURSO[clave]
+            propio["evento"].set()
 
 
 _ACTUALIZANDO = {}
