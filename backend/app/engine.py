@@ -661,7 +661,7 @@ def _walk(root):
                 idx.add_dir(dp)
                 n_dirs += 1
                 if n_dirs % 25 == 0:
-                    _avance_indice(f"Recorriendo las carpetas: {n_dirs} revisadas" + (f" de unas {prev}" if prev else ""), min(n_dirs, prev - 1) if prev else 0, prev)
+                    _avance_indice(f"Recorriendo las carpetas: {n_dirs} revisadas" + (f" de unas {prev}" if prev else ""), min(n_dirs, prev - 1) if prev else 0, prev, _TRAMO_CARPETAS)
                 subdirs = []
                 for e in entradas:
                     full = dp / e.name
@@ -912,7 +912,7 @@ def _resolver_accesos(idx, lnk_files, maps):
         out = []
         for i, (p, k) in enumerate(lnk_files):
             if i % 20 == 0:
-                _avance_indice("Leyendo los accesos directos", i, n)
+                _avance_indice("Leyendo los accesos directos", i, n, _TRAMO_ACCESOS)
             out.append(_resolve_link(idx, p, k, maps))
         return out
     from concurrent.futures import ThreadPoolExecutor
@@ -922,7 +922,7 @@ def _resolver_accesos(idx, lnk_files, maps):
         r = _resolve_link(idx, par[0], par[1], maps)
         hecho[0] += 1
         if hecho[0] % 20 == 0:
-            _avance_indice("Leyendo los accesos directos", hecho[0], n)
+            _avance_indice("Leyendo los accesos directos", hecho[0], n, _TRAMO_ACCESOS)
         return r
     with ThreadPoolExecutor(max_workers=hilos) as ex:
         return list(ex.map(uno, lnk_files))
@@ -939,7 +939,7 @@ def discover(root):
     t2 = time.monotonic()
     bad = [l for l in links if l["status"] == "ilegible" and l["kind"] == "lnk"]
     if bad and os.name == "nt":                     # segundo intento con Windows
-        _avance_indice(f"Consultando a Windows {len(bad)} accesos directos que no se pudieron leer", 0, 0)
+        _avance_indice(f"Consultando a Windows {len(bad)} accesos directos que no se pudieron leer", 0, 0, (50, 50))
         got = linkmod.ps_read([l["lnk"] for l in bad])
         for l in bad:
             t = got.get(str(l["lnk"]))
@@ -987,16 +987,22 @@ def _drive_twin(root, d, p):
     return []
 
 
-def _avance_indice(etapa, hecho=None, total=None):
-    """Informa a la barra de progreso (tarea «indice») si hay una en curso; si no, no hace nada."""
+# Tramos del 0 a 100 % del índice de planillas: así la barra es una sola, sube de corrido y no vuelve a cero al pasar de una etapa a la otra.
+_TRAMO_CARPETAS, _TRAMO_ACCESOS, _TRAMO_LEER = (0, 35), (35, 50), (50, 100)
+
+
+def _avance_indice(etapa, hecho=None, total=None, tramo=None):
+    """Informa a la barra de progreso (tarea «indice») si hay una en curso; si no, no hace nada. «tramo» = (desde, hasta) por ciento de la etapa actual."""
     from . import progreso
+    if tramo:
+        progreso.fase("indice", *tramo)
     progreso.avanzar("indice", hecho, total, etapa)
 
 
 def scan_full(root):
     """(datos, omitidos, descubrimiento)."""
     gen = _GEN[0]
-    _avance_indice("Recorriendo las carpetas y los accesos directos", 0, 0)
+    _avance_indice("Recorriendo las carpetas y los accesos directos", 0, 0, _TRAMO_CARPETAS)
     d = discover(root)
     ok, skipped = [], []
     for p in sorted(d["files"], key=lambda x: _nk(x)):
@@ -1005,7 +1011,10 @@ def scan_full(root):
         else:
             ok.append(p)
     def _avance(i, n, xls=0):
-        _avance_indice("Convirtiendo %d planillas .xls con LibreOffice" % xls if xls and i >= n else "Leyendo las planillas que cambiaron", i, n)
+        if xls and i >= n:
+            _avance_indice("Convirtiendo %d planillas .xls con LibreOffice" % xls, 0, 0, (99, 99))
+        else:
+            _avance_indice("Leyendo las planillas que cambiaron", i, n, _TRAMO_LEER)
     data, errors = index_files(ok, d["index"].sigs, _avance)
     for p, why in errors.items():
         skipped.append({"file": to_rel(root, p), "why": why})

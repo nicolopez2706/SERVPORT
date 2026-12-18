@@ -553,7 +553,7 @@ def purgar(salida):
 def _slug(rel):
     base = sin_tildes(Path(rel).stem)
     base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:60] or "documento"
-    return f"{base}-{hashlib.sha1(rel.encode('utf-8')).hexdigest()[:8]}"
+    return f"{base}-{hashlib.sha1(rel.encode('utf-8'), usedforsecurity=False).hexdigest()[:8]}"
 
 
 def _latido(log, rep, estado, cada):
@@ -643,7 +643,7 @@ def _procesar(real, rel, tipo, raiz_z, salida, tiempo, t0, rep, omitir, estado, 
         if residuo_sensible(texto) or len(texto) < MIN_TEXTO or quitadas > max(3, total * 0.1):
             omitir("quedó algo con forma de dato sensible", rel)
             return True
-    h = hashlib.sha1(texto.encode("utf-8")).hexdigest()
+    h = hashlib.sha1(texto.encode("utf-8"), usedforsecurity=False).hexdigest()
     if h in hashes:
         omitir("repetido", rel)
         return True

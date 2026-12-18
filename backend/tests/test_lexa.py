@@ -454,7 +454,7 @@ def test_el_dibujo_corre_completo_con_un_contexto_de_mentira_y_solo_pide_lo_que_
       }
       return { malos: malos.slice(0, 5), n: n.corridas };
     })()""", prelude=True)
-    assert r["malos"] == [] and r["n"] == 11 * 4 * 2 * 3, r
+    assert r["malos"] == [] and r["n"] == 11 * 5 * 2 * 3, r
 
 
 def test_parpadeo_y_guino_cierran_los_ojos_solo_cuando_corresponde():
