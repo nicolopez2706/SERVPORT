@@ -9,13 +9,22 @@ Para cada fila de color de las listas de materiales dice qué hacer, usando el c
 |---|---|
 | Quitar el amarillo | El código ya existe tal cual en Magnus |
 | Cambiar el código en la lista | Existe, pero escrito distinto (espacios, `-`, `_`, ceros: `AX-M1R` → `AX-M 1R`, `CP50` → `CP050`). Se marca el carácter que difiere y se explica |
-| Confirmar | Hay un código parecido en Magnus (se **propone** cuál) o varios candidatos: lo decide una persona |
-| Dar de alta en Magnus | No existe. Se lista **una sola vez** por artículo aunque esté en varias listas; si hay uno parecido se propone |
-| Derivar a Ingeniería | La fila está **pintada de naranja** (no depende del contenido: un `K5` amarillo se trata como amarillo, con un aviso) |
-| Revisar color | La lista original muestra otro color que el de la exportación |
+| Confirmar si ya existe | Hay un código parecido en Magnus o varios candidatos. **No es un recuadro aparte:** va en «Dar de alta», marcado «A confirmar» y primero en la lista, con el código de Magnus que podría ser y por qué se parece. Lo decide una persona |
+| Dar de alta en Magnus (codificar) | No existe, **o la fila no trae código** (aunque la descripción diga «a definir»: en ese caso se avisa). Se lista **una sola vez** por artículo aunque esté en varias listas, y si hay uno parecido en Magnus también se muestra (columnas «Código parecido en Magnus» y «Cómo se parece») |
+| Derivar a Ingeniería | La fila está **pintada de naranja** (no depende del contenido: un `K5` amarillo se trata como amarillo) |
 
 ## Color limpio
-Antes de decidir, el cruce vuelve a abrir cada lista original (solo lectura, solo dentro de la carpeta de documentos) y lee el color real de la fila con la misma regla del portal: la fila toma el color más grave de sus celdas con texto (naranja > amarillo > otro > blanco). Si una fila de la exportación de amarillos resulta naranja (o al revés) se avisa y queda en «Revisar color». Se puede desmarcar la casilla «Comprobar el color…» si se quiere más velocidad.
+Antes de decidir, el cruce vuelve a abrir cada lista original (solo lectura, solo dentro de la carpeta de documentos) y lee el color real de la fila con la misma regla del portal: la fila toma el color más grave de sus celdas con texto (naranja > amarillo > otro > blanco). Si una fila de la exportación de amarillos resulta naranja (o al revés) se avisa en «Todas las filas» del Excel. Se puede desmarcar la casilla «Comprobar el color…» si se quiere más velocidad.
+
+## De dónde sale el código de cada fila
+El código sale **siempre de la columna «Código Magnus»** (o de una columna llamada exactamente «Código»); **nunca de «Referencia»** (K5, Q1, F1…: referencias del circuito, no códigos). Si una fila llega con «código» igual a la descripción (la referencia leída como código), el cruce vuelve a abrir la lista original, toma la descripción de la columna «Detalle» y deja el código vacío si «Código Magnus» está vacío. Esa fila va a «Dar de alta» con el aviso «no tiene código en la columna Código Magnus».
+Para ver cómo lee el portal una lista concreta: `scripts/revisar_lectura_lista.py` (solo lee).
+
+## Código sugerido según los instructivos (apagado)
+Se probó proponer un código con los instructivos (`sugerir_codigo.py`), pero en la práctica ninguna propuesta servía, así que **ya no se muestra** ni en «Dar de alta» ni en el Excel. El módulo y sus pruebas quedan en el repositorio, sin usarse, por si se retoma.
+
+## Recuadro de color
+Se sacó el recuadro «Revisar el color de la fila». Queda reservado para más adelante: mostrar las filas con colores que no sean ni naranja ni amarillo. El aviso de color de cada fila se sigue calculando y aparece en «Todas las filas» del Excel.
 
 ## Anotaciones
 Si la planilla trae una columna de Observación, el cruce solo **compara** lo anotado contra su propio resultado (recuadro aparte «Anotaciones»). Nunca cambia la acción.

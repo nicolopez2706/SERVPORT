@@ -178,11 +178,60 @@ def test_las_anotaciones_solo_se_comparan():
     assert "verificacion" in [t["clave"] for t in r["tablas"]]
 
 
-def test_un_codigo_que_parece_circuito_es_un_aviso_no_una_derivacion():
+def test_una_referencia_leida_como_codigo_es_una_fila_sin_codigo_para_codificar():
+    """K5 es la REFERENCIA del circuito, no un código: la fila no tiene código, va con las demás a «Dar de alta» y NO a «Revisar el color»."""
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("", "K5", "K5")]), "comprobar_colores": False})
     x = r["filas"][0]
-    assert x["accion"] == ca.A_ALTA and "referencia de circuito" in x["aviso_color"]
-    assert [t for t in r["tablas"] if t["clave"] == "revisar_color"][0]["total"] == 1
+    assert x["accion"] == ca.A_ALTA and x["aviso_color"] == "" and x["codigo"] == ""
+    assert "no tiene código" in x["aviso_alta"]
+    claves = [t["clave"] for t in r["tablas"]]
+    assert "revisar_color" not in claves and "confirmar" not in claves          # no hay recuadro de color ni de «confirmar»: todo va a «Dar de alta»
+    altas = [t for t in r["tablas"] if t["clave"] == "altas"][0]
+    assert altas["total"] == 1 and "Código sugerido (instructivos)" not in altas["cols"] and "Qué dicen los instructivos" not in altas["cols"]
+
+
+def test_una_fila_sin_codigo_que_dice_a_definir_va_a_codificar_no_a_revisar_el_color():
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(),
+                     "lista": lista([fila("", "", "PdS V1 (Falta definir Valores de Resistencia y Capacidad)")]), "comprobar_colores": False})
+    x = r["filas"][0]
+    assert x["accion"] == ca.A_ALTA and x["aviso_color"] == ""
+    altas = [t for t in r["tablas"] if t["clave"] == "altas"][0]
+    assert altas["total"] == 1 and "falta definir" in " ".join(str(c) for c in altas["filas"][0])
+    assert "revisar_color" not in [t["clave"] for t in r["tablas"]]
+
+
+def test_el_codigo_sale_de_codigo_magnus_y_no_de_la_referencia():
+    """Lista con columnas Item | Referencia | Detalle | Código Magnus: la fila K5 está pintada de amarillo y no tiene código; el recorrido la había leído como K5 / K5."""
+    from openpyxl.styles import PatternFill
+    from app.config import settings
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Lista de materiales"
+    ws.append(["Listado de Materiales"])
+    ws.append(["Item", "Referencia", "Detalle", "Código Magnus", "Fabricante", "Proveedor", "Cantidad"])
+    ws.append([21, "K1", "Pulsador 15mm ACE 1NA verde", "ACA 70 MTC", "ACE", "-", 1])
+    ws.append([22, "K5", "Choque 1,3mH 40A", "", "BAW", "-", 1])
+    ws.append([23, "K6", "Algo de otra cosa", "CP050", "BAW", "-", 1])
+    for fila_ in (3, 4, 5):
+        for c in ws[fila_]:
+            c.fill = PatternFill("solid", fgColor="FFFFFF00")
+    carpeta = settings.docs_root / "FAM" / "P9"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / "LISTA_L1V1R0.xlsx"
+    wb.save(ruta)
+    f1, f2, f3 = fila("", "K1", "K1", "P9", 3), fila("", "K5", "K5", "P9", 4), fila("", "K6", "K6", "P9", 5)
+    for f in (f1, f2, f3):
+        f[9] = str(ruta)
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([f1, f2, f3])})
+    k1, k5, k6 = r["filas"]
+    assert (k1["codigo"], k1["accion"]) == ("ACA 70 MTC", ca.A_QUITAR)          # el código sale de «Código Magnus»
+    assert (k5["codigo"], k5["detalle"], k5["accion"]) == ("", "Choque 1,3mH 40A", ca.A_ALTA)
+    assert (k6["codigo"], k6["accion"]) == ("CP050", ca.A_QUITAR)
+    altas = [t for t in r["tablas"] if t["clave"] == "altas"][0]
+    cols = altas["cols"]
+    fila_alta = dict(zip(cols, altas["filas"][0]))
+    assert fila_alta["Código de la lista"].startswith("∅") and fila_alta["Descripción"] == "Choque 1,3mH 40A"     # sin código en la lista: se busca por la descripción
+    assert fila_alta["¿Ya existe en Magnus?"] == "No existe: alta nueva"
 
 
 def test_una_fila_naranja_va_a_ingenieria_solo_por_su_color():
@@ -287,14 +336,18 @@ def test_se_propone_el_codigo_parecido_de_magnus():
     altas = {a["codigo"]: a for a in r["altas"]}
     assert altas["TAM0K90001AA"]["propuesto"]["codigo"] == "TAM0K9001AA" and "Casi igual" in altas["TAM0K90001AA"]["propuesto"]["como"]
     assert y["accion"] == ca.A_CONFIRMAR and y["propuesto"] == "FIN-777"
-    conf = [t for t in r["tablas"] if t["clave"] == "confirmar"][0]
-    assert conf["filas"][0][4] == "FIN-777"
+    assert "confirmar" not in [t["clave"] for t in r["tablas"]]                    # «Confirmar» ya no es un recuadro aparte: va dentro de «Dar de alta»
+    altas_t = [t for t in r["tablas"] if t["clave"] == "altas"][0]
+    por_cod = {str(dict(zip(altas_t["cols"], f))["Código de la lista"]): dict(zip(altas_t["cols"], f)) for f in altas_t["filas"]}
+    conf = [f for f in por_cod.values() if f["¿Ya existe en Magnus?"].startswith("A confirmar")]
+    assert len(conf) == 1 and conf[0]["Código parecido en Magnus"] == "FIN-777" and altas_t["filas"][0] is not None
+    assert [a["a_confirmar"] for a in r["altas"]][0] is True                     # los «A confirmar» salen primero
 
 
 def test_cada_recuadro_tiene_su_excel():
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
     claves = [t["clave"] for t in r["tablas"]]
-    assert {"corregir", "altas", "confirmar", "quitar", "ingenieria", "revisar_color", "verificacion", "dup", "raros"} <= set(claves)
+    assert {"corregir", "altas", "quitar", "ingenieria", "verificacion", "dup", "raros"} <= set(claves) and not {"confirmar", "revisar_color"} & set(claves)
     for t in r["tablas"]:
         wb = load_workbook(io.BytesIO(base64.b64decode(t["informe"]["base64"])))
         assert wb.sheetnames and t["informe"]["name"].endswith(".xlsx") and re.fullmatch(r"[A-Za-z0-9 ._-]+", t["informe"]["name"])
@@ -319,8 +372,8 @@ def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
 def test_excel_de_resultado():
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("NO LO ENCONTRE EN MG", "ZZZ-1", "Algo nuevo")])})
     wb = load_workbook(io.BytesIO(base64.b64decode(r["informe"]["base64"])))
-    assert {"Resumen", "Todas las filas", "Dar de alta", "Anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
-    assert wb["Dar de alta"]["A2"].value == "ZZZ-1"
+    assert {"Resumen", "Todas las filas", "Dar de alta y confirmar", "Anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
+    assert wb["Dar de alta y confirmar"]["A2"].value == "ZZZ-1"
     assert "_filas" not in r and "_altas" not in r
 
 
