@@ -17,7 +17,7 @@ from pathlib import Path
 import threading
 import time
 
-from . import ayuda as ayuda_mod, codificacion, conocimiento, derivaciones, google_drive, ldm, lexa, magnus, magnus_api, pase_azul, services, zstats
+from . import ayuda as ayuda_mod, codificacion, conocimiento, derivaciones, facturacion_lexa, google_drive, ldm, lexa, magnus, magnus_api, pase_azul, services, zstats
 from .config import settings
 from .db import connect
 from .permissions import SERVICE_ROLE, PermissionDenied, require
@@ -958,6 +958,15 @@ def consultar(u, body):
     mensaje = str(body.get("message") or "").strip()
     if not mensaje or len(mensaje) > 2000:
         raise ValueError("Escribí tu consulta (hasta 2000 caracteres).")
+    # Las facturas de proveedores no salen del portal: si la consulta es de eso la contesta Lexa con las reglas de Facturación, sin pasar por n8n ni quedar en su historial.
+    fact = facturacion_lexa.desde_asistente(u, mensaje)
+    if fact:
+        texto = fact["text"] + "".join(f"\n- {x}" for x in fact.get("bullets", []))
+        if body.get("attachment"):
+            texto += "\n\nEl archivo adjunto no se envió a ningún lado: las facturas se leen desde la carpeta, en Facturación."
+        return {"respuesta": texto, "animo": "neutral", "pendientes": [],
+                "acciones": [{"descripcion": x["label"], "enlace": x["href"]} for x in fact.get("links", [])], "agentes_usados": [], "limite_alcanzado": False, "derivacion": None, "opciones": None,
+                "memoria": {"anotadas": [], "olvidadas": 0}, "segundos": 0}
     precalentar()
     ahora = time.monotonic()
     with _LOCK:

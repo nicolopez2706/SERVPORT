@@ -6,3 +6,5 @@ PyJWT>=2.8
 cryptography>=42
 pytest>=8
 xlrd>=2.0
+pypdfium2>=4.30
+zxing-cpp>=2.2

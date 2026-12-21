@@ -1,6 +1,6 @@
 ---
 titulo: Mapa de pantallas de SERVPORT: qué hay en cada menú
-claves: pantallas, menú, menu, dónde está, donde esta, dónde encuentro, secciones, módulos, inicio, pedidos, pase a azul, propuestas de agentes, cambiar un código, reemplazos, códigos, armar o leer un código, códigos que faltan, buscar en planillas, consultas derivadas, historial, revisiones, accesos directos, control contra magnus, listas naranja y amarillo, auditoría, usuarios, estado del sistema, cronos, tablero, grupos, informes, equipo y valores hora
+claves: pantallas, menú, menu, dónde está, donde esta, dónde encuentro, secciones, módulos, inicio, pedidos, pase a azul, propuestas de agentes, cambiar un código, reemplazos, códigos, armar o leer un código, códigos que faltan, buscar en planillas, consultas derivadas, historial, revisiones, accesos directos, control contra magnus, listas naranja y amarillo, auditoría, usuarios, estado del sistema, facturación, control del mes, punteo, cronos, tablero, grupos, informes, equipo y valores hora
 enlace: #/inicio
 ---
 El portal tiene un selector de módulo en el menú. Algunas pantallas se ven solo con ciertos permisos.
@@ -10,6 +10,8 @@ El portal tiene un selector de módulo en el menú. Algunas pantallas se ven sol
 - *Control*: **Historial de cambios** · **Revisiones y obsoletos** (qué revisión es la vigente y qué se limpiaría) · **Accesos directos** (arreglo de .lnk rotos o viejos) · **Control contra Magnus** · **Listas: naranja y amarillo** (exporta qué filas tienen esos colores) · **Auditoría de cambios**.
 
 **Módulo «Cronos · Tiempos y tareas»**: **Mi tablero** · **Tareas del mes** (Administración) · **Grupos y proyectos** (proyectos, equipos y tareas con cronómetro) · **Informes y Excel** · **Equipo y valores hora** (Gerencia y Sistemas; ahí se tilda *Supervisor*) · **Auditoría de tiempos**.
+
+**Módulo «Facturación»** (Administración, Abastecimiento, Gerencia y Sistemas): **Resumen** · **Control del mes** (facturas de la carpeta contra el export de Magnus) · **Punteo de IVA e IIBB** · **Buscar facturas** · **Lexa en Facturación** · **Nombres de archivos** · **Ajustes**.
 
 **Administración del portal (solo Sistemas):** **Usuarios** (altas, áreas, claves) y **Estado del sistema** (carpetas que usa, conexiones).
 

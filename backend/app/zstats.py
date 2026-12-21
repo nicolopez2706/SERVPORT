@@ -65,6 +65,12 @@ def _cargar():
             _est["datos"] = None
 
 
+def _carpeta_visible(carpeta):
+    """Ruta para pegar en el Explorador; un producto que solo está en Google Drive se muestra con su ruta dentro de la unidad."""
+    rd = ldm._ruta_drive(carpeta)
+    return f"Google Drive: {settings.google_unidad}/{rd}" if rd else str(carpeta)
+
+
 def _registro(fam, nom, carpeta):
     try:
         f = ldm.escanear_producto(fam, nom, carpeta)
@@ -83,7 +89,7 @@ def _registro(fam, nom, carpeta):
             "n": f["naranja"], "o": f["otro"], "det": str(f.get("detalle", ""))[:160], "otras": f.get("otras_listas", 0), "av": [str(x)[:200] for x in av[:4]],
             "arch": arch[:160], "hoja": str(f.get("hoja") or "")[:60],
             "obs": [str(x)[:300] for x in (f.get("obsoletas") or [])[:12]],                   # carpetas obsoletas salteadas dentro del producto
-            "carp": str(carpeta)[:400], "ruta": arch_ruta[:400],        # rutas completas: para pegarlas en el Explorador y abrir rápido («google:<id>» si la lista vive en Google Sheets)
+            "carp": _carpeta_visible(carpeta)[:400], "ruta": arch_ruta[:400],        # rutas completas: para pegarlas en el Explorador y abrir rápido («google:<id>» si la lista vive en Google Sheets)
             "lin": [[x["fila"], x["color"][0], x["codigo"], x["detalle"], x["cantidad"], x["texto"]] for x in f.get("lineas", [])],      # n = naranja, a = amarillo
             "cod": cod, "clave": ldm._clave(cod), "cod_ok": bool(chk["valido"]), "cod_fam": chk["familia"] or "", "cod_err": "; ".join(chk["errores"][:2])[:160]}
 
@@ -98,7 +104,7 @@ def _timeout_item():
 
 def _colgada(x, seg):
     fam, nom, _carpeta = x
-    return {"fam": fam, "prod": nom, "carp": str(_carpeta)[:400], "ruta": "", "est": "ilegible", "pase": "", "filas": 0, "b": 0, "a": 0, "n": 0, "o": 0, "det": f"tiempo agotado: la carpeta no respondió en {int(seg)} s", "otras": 0,
+    return {"fam": fam, "prod": nom, "carp": _carpeta_visible(_carpeta)[:400], "ruta": "", "est": "ilegible", "pase": "", "filas": 0, "b": 0, "a": 0, "n": 0, "o": 0, "det": f"tiempo agotado: la carpeta no respondió en {int(seg)} s", "otras": 0,
             "av": [], "arch": "", "hoja": "", "lin": [], "cod": ldm._codigo_de_carpeta(nom), "clave": ldm._clave(ldm._codigo_de_carpeta(nom)), "cod_ok": False, "cod_fam": "", "cod_err": ""}
 
 

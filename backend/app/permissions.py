@@ -1,14 +1,16 @@
 """Roles y permisos del SERVPORT.
 
-El portal tiene dos módulos:
+El portal tiene tres módulos:
   - Códigos y documentación (cambios de código en planillas, revisiones, Magnus...): solo las áreas técnicas.
   - Cronos: grupos de trabajo, proyectos, tareas del mes y cronómetro de tiempos: todas las áreas.
+  - Facturación: control de las facturas de proveedores contra lo cargado en Magnus: Administración, Abastecimiento, Gerencia y Sistemas.
 
-«Administración» y «Colaborador» entran solo a Cronos: no ven el módulo de códigos ni la documentación."""
+«Administración» y «Colaborador» no ven el módulo de códigos ni la documentación."""
 
 DOC_ROLES = ["Abastecimiento", "Ingeniería", "Gerencia", "Sistemas"]      # áreas que usan el módulo de códigos
-CRONO_ONLY_ROLES = ["Administración", "Colaborador"]                          # áreas que solo usan Cronos
+CRONO_ONLY_ROLES = ["Administración", "Colaborador"]                          # áreas que no usan el módulo de códigos
 ROLES = DOC_ROLES + CRONO_ONLY_ROLES                                         # todas las áreas que se pueden asignar
+FACT_ROLES = ["Administración", "Abastecimiento", "Gerencia", "Sistemas"]       # áreas que usan Facturación (nunca el usuario de servicio: las facturas no salen del portal)
 
 # Cronos: cada grupo de trabajo es de un área. Cada persona ve solo los grupos de su área; Gerencia y Sistemas ven todos.
 #   ingenieria:     trabaja por proyectos; cada proyecto nuevo trae las tareas fijas del grupo.
@@ -69,6 +71,11 @@ PERMS = {
     "crono_mes": ["Administración", "Gerencia", "Sistemas"],          # pantalla «Tareas del mes» (grupos de Administración)
     "crono_valores": ["Gerencia", "Sistemas"],           # valor hora de cada persona, importes y facturación
     "crono_magnus": ["Ingeniería", "Gerencia", "Sistemas", SERVICE_ROLE],   # leer los pedidos de Magnus y armar proyectos (n8n lo programa)
+    # ---- módulo Facturación
+    "fact_ver": FACT_ROLES,                              # ver controles, buscar y abrir facturas, preguntarle a Lexa
+    "fact_control": FACT_ROLES,                          # hacer controles y punteos, marcar lo resuelto
+    "fact_renombrar": ["Administración", "Gerencia", "Sistemas"],     # cambiar el nombre de los archivos (es lo único que escribe en la carpeta)
+    "fact_config": ["Administración", "Gerencia", "Sistemas"],        # CUIT propio, códigos 32/36, tolerancia
     # ---- administración
     "admin": ["Sistemas"],
     "borrado": ["Sistemas"],                              # borrar pedidos, auditoría, solicitudes, etc.: solo Sistemas y siempre con su PIN

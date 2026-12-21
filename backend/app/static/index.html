@@ -221,11 +221,26 @@ tr.gone td{opacity:.55}tr.gone td:first-child{text-decoration:line-through}
 #pgtab.on{display:flex}#pgtab .dot{background:var(--btn)}#pgtab.ok{background:var(--green-bg);border-color:#B5DEC4}#pgtab.ok .dot{background:var(--green);animation:none}#pgtab.bad{background:var(--red-bg);border-color:#EDBDB9}#pgtab.bad .dot{background:var(--red);animation:none}
 #pgtab .pgmini{width:46px;height:5px;border-radius:99px;background:var(--line2);overflow:hidden}#pgtab .pgmini i{display:block;height:100%;background:var(--btn)}
 /* En la pantalla de Lexa el cuadro de escribir ocupa el borde de abajo: las tarjetas suben por encima de él y se hacen más compactas (así no tapan el «Enviar»). */
-body[data-ruta="asistente"] #progreso,body[data-ruta="asistente"] #pgtab{bottom:96px}body[data-ruta="asistente"] .pg .pgm{display:none}body[data-ruta="asistente"] .pg{padding:8px 11px}
+body:is([data-ruta="asistente"],[data-ruta="fact-lexa"]) :is(#progreso,#pgtab){bottom:96px}body[data-ruta="asistente"] .pg .pgm{display:none}body[data-ruta="asistente"] .pg{padding:8px 11px}
 @media(max-width:900px){body[data-ruta="asistente"] #progreso,body[data-ruta="asistente"] #pgtab{bottom:150px}}
 /* El avance de la consulta a Lexa se ve en su propia columna, debajo de su estado de ánimo */
 .lxprog{margin:8px auto 0;display:grid;gap:3px;width:min(100%,230px)}.lxprog[hidden]{display:none}.lxprog .pgb{height:7px;border-radius:99px;background:var(--line2);overflow:hidden}.lxprog .pgb i{display:block;height:100%;width:0;background:var(--btn);border-radius:99px;transition:width .5s ease-out}
 .lxprog small{font-size:12px;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+/* ===== Facturación (colores de la marca: naranja #E74E12, turquesa #009CB5, gris #554746) ===== */
+.fthero{background:linear-gradient(125deg,#554746 0%,#3E5C63 55%,#009CB5 100%)}.fthero:before{background:rgba(231,78,18,.42)}
+.modsw.tres{grid-auto-flow:row}aside .modsw.tres a{justify-content:flex-start;padding:6px 10px}
+.fttabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}.fttab{font:inherit;font-weight:700;font-size:14px;display:inline-flex;gap:8px;align-items:center;border:1.5px solid var(--line);background:#fff;color:var(--ink2);border-radius:999px;padding:6px 13px;cursor:pointer}
+.fttab b{background:var(--paper);border-radius:999px;padding:1px 8px;font-size:13px}.fttab:hover{border-color:#009CB5}.fttab.on{background:#554746;border-color:#554746;color:#fff}.fttab.on b{background:rgba(255,255,255,.2)}
+.ftit{border:1px solid var(--line);border-left:5px solid #C9C1C0;border-radius:12px;padding:12px 14px;margin:0 0 10px;background:#fff}
+.ftit.falta_cargar,.ftit.mal_cargada{border-left-color:#E74E12}.ftit.revisar,.ftit.ilegible{border-left-color:#D9A514}.ftit.sin_archivo{border-left-color:#009CB5}.ftit.ok{border-left-color:var(--green)}.ftit.hecho{opacity:.62}
+.ftit .fc{display:flex;gap:6px 14px;align-items:baseline;flex-wrap:wrap}.ftit .fc .tt{margin-left:auto;font-weight:700;white-space:nowrap}
+.ftit table{margin:8px 0 2px}.ftit td,.ftit th{padding:6px 10px}.ftit td.mal{color:var(--red);font-weight:700}.ftit td.bien{color:var(--green);font-weight:700}
+.ftit td.small{min-width:200px}
+.ftit .fp{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:9px}.ftit .fp .mono{overflow-wrap:anywhere}
+.ftfile{border:1.5px dashed #BCC7CF;border-radius:12px;padding:14px;background:var(--paper)}.ftfile input{background:#fff}
+body[data-ruta^="fact-"] .page{padding-bottom:250px}body[data-ruta="fact-lexa"] .page{padding-bottom:0}
+.fttiles{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.ftnom input[type=text]{min-width:260px;padding:6px 9px;font-size:14px}
 </style>
 </head>
 <body>
@@ -270,8 +285,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { borrado: 'trash', 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-amarillos': 'layers', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
-const TINT = { borrado: 't-rd', 'cruce-amarillos': 't-am', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+const ICON = { borrado: 'trash', 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-amarillos': 'layers', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield', 'fact-panel': 'dollar', 'fact-control': 'check-circle', 'fact-punteo': 'clipboard', 'fact-buscar': 'search', 'fact-nombres': 'edit', 'fact-lexa': 'sparkles', 'fact-ajustes': 'wrench' };
+const TINT = { borrado: 't-rd', 'cruce-amarillos': 't-am', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in', 'fact-panel': 't-or', 'fact-control': 't-or', 'fact-punteo': 't-tl', 'fact-buscar': 't-in', 'fact-nombres': 't-am', 'fact-lexa': 't-or', 'fact-ajustes': 't-gr' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -289,7 +304,8 @@ const API_ETIQ = [[/^\/api\/preview/, 'Buscando el código en las planillas', 1]
   [/^\/api\/search/, 'Buscando en las planillas', 1], [/^\/api\/codes/, 'Leyendo los códigos', 1], [/^\/api\/zstats\/exportar/, 'Armando el Excel de naranjas y amarillos', 0], [/^\/api\/zstats/, 'Leyendo el recorrido de listas', 0],
   [/^\/api\/pase-azul/, 'Revisando los pedidos para pasar a azul', 0], [/^\/api\/magnus/, 'Leyendo Magnus', 0], [/^\/api\/cleanup/, 'Revisando los obsoletos', 1], [/^\/api\/links/, 'Revisando los accesos directos', 1],
   [/^\/api\/revisions/, 'Abriendo Revisiones y obsoletos', 'revisiones'], [/^\/api\/assistant/, 'Consultando al asistente', 0, 15], [/^\/api\/agente/, 'Consultando al agente', 0, 15], [/^\/api\/propuestas-agentes/, 'Procesando la propuesta', 0],
-  [/^\/api\/codificacion/, 'Leyendo la codificación', 0], [/^\/api\/produccion/, 'Procesando el aviso a Producción', 0]];   // [ruta, título, tarea del portal cuyo avance real muestra la tarjeta (1 = el índice de planillas, «revisiones» = el análisis de Revisiones, 0 = ninguna), segundos típicos la primera vez]
+  [/^\/api\/codificacion/, 'Leyendo la codificación', 0], [/^\/api\/produccion/, 'Procesando el aviso a Producción', 0],
+  [/^\/api\/facturacion\/nombres/, 'Trabajando con los nombres de las facturas', 0], [/^\/api\/facturacion\/archivo/, 'Abriendo la factura', 0], [/^\/api\/facturacion/, 'Trabajando en Facturación', 0]];   // [ruta, título, tarea del portal cuyo avance real muestra la tarjeta (1 = el índice de planillas, «revisiones» = el análisis de Revisiones, 0 = ninguna), segundos típicos la primera vez]
 const PGC = { n: 0, vivos: {}, timer: null };
 /* Duración típica de cada tipo de pedido, aprendida de las últimas veces (guardada en este navegador): sirve para estimar el avance de lo que el portal no puede medir por dentro. */
 function pgHist() { try { return JSON.parse(localStorage.getItem('sv_pg_hist') || '{}') || {}; } catch (e) { return {}; } }
@@ -408,13 +424,16 @@ const MODS = {
   cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
     ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
     ['Control', [['cr-informes', 'Informes y Excel'], ['cr-equipo', 'Equipo y valores hora', 'crono_admin'], ['cr-auditoria', 'Auditoría de tiempos']]]] },
+  facturacion: { label: 'Facturación · Facturas y Magnus', short: 'Facturación', icon: 'dollar', perm: 'fact_ver', home: 'fact-panel', nav: [
+    ['Control', [['fact-panel', 'Resumen'], ['fact-control', 'Control del mes'], ['fact-punteo', 'Punteo de IVA e IIBB']]],
+    ['Facturas', [['fact-buscar', 'Buscar facturas'], ['fact-lexa', 'Lexa en Facturación'], ['fact-nombres', 'Nombres de archivos'], ['fact-ajustes', 'Ajustes']]]] },
 };
 const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin'], ['borrado', 'Borrado de datos', 'borrado']];
 const NAV_PARENT = { 'cr-grupo': 'cr-grupos', 'cr-proyecto': 'cr-grupos', 'cr-tarea': 'cr-grupos' };
 const LABEL = { inicio: 'Inicio', 'cr-grupo': 'Grupo de trabajo', 'cr-proyecto': 'Proyecto', 'cr-tarea': 'Tarea' };
 Object.values(MODS).forEach((m) => m.nav.forEach(([, items]) => items.forEach((i) => { LABEL[i[0]] = i[1]; })));
 ADMIN_NAV.forEach((i) => { LABEL[i[0]] = i[1]; });
-const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', 'borrado', 'derivaciones', ''].includes(route) ? null : 'docs');
+const modOf = (route) => route.startsWith('cr-') ? 'cronos' : route.startsWith('fact-') ? 'facturacion' : (['inicio', 'usuarios', 'estado', 'borrado', 'derivaciones', ''].includes(route) ? null : 'docs');
 const myMods = () => Object.keys(MODS).filter((k) => can(MODS[k].perm));
 function shell(route, inner) {
   const mods = myMods();
@@ -423,7 +442,7 @@ function shell(route, inner) {
   if (modOf(route) && cur) { S.mod = cur; localStorage.setItem('sv_mod', cur); }
   const navR = NAV_PARENT[route] || route;
   const link = (i, cls = '') => `<a href="#/${i[0]}" class="${cls} ${navR === i[0] ? 'on' : ''}"${navR === i[0] ? ' aria-current="page"' : ''}><span class="ni${i[0] === 'asistente' ? ' lxni' : ''}">${i[0] === 'asistente' ? lexaFace('neutral', 'xs') : ic(ICON[i[0]])}</span><span>${esc(i[1])}</span>${i[0] === 'pedidos' && S.badge ? `<span class="bd">${S.badge}</span>` : ''}${i[0] === 'solicitudes' && S.badgeReq ? `<span class="bd">${S.badgeReq}</span>` : ''}${i[0] === 'cr-tablero' && S.cr && S.cr.tareas.length ? `<span class="bd">${S.cr.tareas.length}</span>` : ''}</a>`;
-  const sw = mods.length > 1 ? `<div class="modsw" role="tablist" aria-label="Módulo">${mods.map((k) => `<a href="#/${MODS[k].home}" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'on' : ''}">${ic(MODS[k].icon, 'sm')}${MODS[k].short}</a>`).join('')}</div>` : '';
+  const sw = mods.length > 1 ? `<div class="modsw${mods.length > 2 ? ' tres' : ''}" role="tablist" aria-label="Módulo">${mods.map((k) => `<a href="#/${MODS[k].home}" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'on' : ''}">${ic(MODS[k].icon, 'sm')}${MODS[k].short}</a>`).join('')}</div>` : '';
   const modNav = cur ? `<div class="modt">${ic(MODS[cur].icon, 'sm')}${esc(MODS[cur].label)}</div>` + MODS[cur].nav.map(([g, items]) => {
     const vis = items.filter((i) => !i[2] || can(i[2]));
     return vis.length ? `<div class="grp">${g}</div>` + vis.map((i) => link(i)).join('') : '';
@@ -465,6 +484,7 @@ V.inicio = async () => {
   const mods = [];
   if (docs) mods.push(`<a class="mod" href="#/pedidos">${chip('file', 't-or')}<span><b>Códigos y documentación</b><span class="d">Cambiar códigos en las planillas, armar códigos nuevos, revisiones, accesos directos y control contra Magnus.</span><span class="k"><span><b>${pend.length}</b> para decidir</span><span><b>${myOpen}</b> míos en espera</span>${can('codegen') || can('request') ? `<span><b>${reqs.length}</b> avisos abiertos</span>` : ''}</span></span></a>`);
   if (cr) mods.push(`<a class="mod" href="#/cr-tablero">${chip('timer', 't-gr')}<span><b>Cronos · Tiempos y tareas</b><span class="d">Cronometrá cada tarea, seguí tus proyectos y las tareas del mes, y derivá trabajo dentro de tu grupo.</span><span class="k"><span><b>${fdur(cr.totales.semana)}</b> esta semana</span><span><b>${cr.tareas.length}</b> tareas a tu cargo</span><span><b>${cr.grupos}</b> ${cr.grupos === 1 ? 'grupo' : 'grupos'}</span></span></span></a>`);
+  if (can('fact_ver')) mods.push(`<a class="mod" href="#/fact-panel">${chip('dollar', 't-tl')}<span><b>Facturación</b><span class="d">Controlá las facturas de proveedores contra Magnus: qué falta cargar, qué está mal cargado y el punteo de IVA e IIBB.</span></span></a>`);
   h += `<div class="mods">${mods.join('')}</div>`;
   if (cr) {
     if (cr.corriendo) h += crRunningPanel(cr.corriendo);
@@ -1338,7 +1358,7 @@ function limpCaso(c, puede) {
     <td style="width:120px">${puede ? `<label><input type="checkbox" data-lmov="${esc(c.id)}" data-rel="${esc(f.rel)}" ${movs.includes(f.rel) ? 'checked' : ''} ${ign ? 'disabled' : ''}> A OBSOLETO</label>` : ''}</td>
     <td><b>${esc(f.nombre)}</b><div class="mono small muted" style="word-break:break-all">${esc(f.ruta)}</div></td>
     <td class="small" style="white-space:nowrap">${esc(limpFecha(f.modificado))}<br><span class="muted">${esc(limpTam(f.tam))}</span></td>
-    <td style="white-space:nowrap"><button class="btn sm" data-act="limp-open" data-rel="${esc(f.rel)}" title="Descargar y abrir este archivo">${ic('file')} Abrir</button> <button class="btn sm" data-act="limp-copy" data-ruta="${esc(f.ruta)}" title="Copiar la ruta completa">Copiar ruta</button></td></tr>`).join('')}</tbody></table></div>
+    <td style="white-space:nowrap"><button class="btn sm" data-act="limp-open" data-rel="${esc(f.rel)}" title="Descargar y abrir este archivo">${ic('file')} Abrir</button> <button class="btn sm" data-act="limp-copy" data-ruta="${esc(f.url || f.ruta)}" title="${f.url ? 'Copiar la dirección de Google Drive' : 'Copiar la ruta completa'}">${f.url ? 'Copiar enlace' : 'Copiar ruta'}</button></td></tr>`).join('')}</tbody></table></div>
   <div class="acts" style="align-items:center">${c.comparable ? `<button class="btn sm" data-act="limp-diff" data-id="${esc(c.id)}">${ic('search')} Ver diferencias</button>` : ''}${puede ? `<label class="small"><input type="checkbox" data-lign="${esc(c.id)}" ${ign ? 'checked' : ''}> Dejar todos como están</label>` : ''}<span class="small muted" data-lestado="${esc(c.id)}">${esc(limpEstadoCaso(c))}</span></div></div>`;
 }
 V.revisiones = async () => {
@@ -1350,6 +1370,7 @@ V.revisiones = async () => {
     + `<p class="small muted">Esta pantalla y Lexa usan la misma regla: solo se marca cuando hay dos revisiones de la <b>misma</b> versión. Una lista de una versión anterior (por ejemplo L1V1 en .ods) al lado de la nueva (L2V2 en Google Sheets) <b>no</b> es un problema, ni lo es el formato del nombre.</p>`
     + `<p class="small muted">Dentro de las carpetas con «obsolet» en el nombre (OBSOLETO, Obsoletos, «… codificación OBSOLETA») no se revisan versiones, revisiones ni repetidos: lo único que se controla es la antigüedad (más de 10 años) y que no sobren revisiones (más de 5 por planilla: la vigente + 4 obsoletas). Todo lo de copias, versiones y revisiones vale <b>solo para planillas</b> (.xlsx, .xls, .ods) y sus accesos directos: fotos, PDF, planos y copias de seguridad no se comparan ni se tocan. Lo que lleva <b>más de 10 años</b> sin modificarse se puede mandar a la papelera (se puede recuperar). Esto vale en todo SERVPORT. Analizado ${esc(limpFecha(s.calculado))} en ${esc(String(s.segundos))} s.${s.actualizando ? ' <b>Se está actualizando por detrás: apretá «Volver a analizar» en un rato para ver lo último.</b>' : ''}</p>`
     + `<div class="tiles">${tile(s.vigentes, 'documentos vigentes', 'file', 't-gr')}${tile(s.con_varias_versiones, 'familias con varias versiones', 'layers', 't-tl')}${tile(n('acciones'), 'van a OBSOLETO', 'refresh', n('acciones') ? 't-am' : 't-gr')}${tile(n('conflictos'), 'para decidir', 'alert', n('conflictos') ? 't-rd' : 't-gr')}${tile(n('vencidos'), 'con más de 10 años', 'clock', n('vencidos') ? 't-am' : 't-gr')}${tile(n('excedentes'), 'obsoletas sobre las ' + ((s.max_revisiones_obsoletas || 4) + 1) + ' revisiones', 'layers', n('excedentes') ? 't-am' : 't-gr')}${tile(limpTam((s.espacio || {}).total || 0), 'se pueden liberar', 'server', (s.espacio || {}).total ? 't-am' : 't-gr')}${n('omitidos') ? `<a href="#limp-omitidos" onclick="document.getElementById('limp-omitidos').scrollIntoView({behavior:'smooth'});return false" style="text-decoration:none;color:inherit">${tile(n('omitidos'), 'sin analizar (ver motivo)', 'alert', 't-rd')}</a>` : ''}</div>`;
+  if (s.drive && s.drive.activo && !s.drive.error) h += `<div class="notice"><b>Google Drive (${esc(s.drive.unidad)}): ${pl(s.drive.planillas, 'planilla')} revisadas con las mismas reglas</b> (las rutas que empiezan con <span class="mono">@Drive</span>). ${s.drive.escritura ? `Lo que va a OBSOLETO se mueve a la carpeta OBSOLETO de su carpeta en Drive, y lo que sale de una carpeta de obsoletos va a la carpeta «${esc(s.drive.papelera)}» de la unidad (no se borra; se puede deshacer).` : 'Lo que está en Drive se muestra, pero el portal no lo mueve mientras la edición de Google esté apagada (GOOGLE_ESCRIBIR=1 en el .env): si lo ejecutás, eso queda como «no se movió».'}</div>`;
   if (n('sin_abrir') || s.sin_abrir) h += `<div class="notice"><b>Análisis incompleto: ${pl(s.sin_abrir, 'carpeta')} no se pudieron abrir</b> (suele ser un corte de la red o de la VPN a Z:). Lo que hay adentro <b>no se revisó</b>, así que puede haber más archivos para mandar a OBSOLETO de los que se muestran. Tocá «Volver a analizar» cuando la conexión esté estable.</div>`;
   h += `<div class="panel"><div class="ph">${h2i('refresh', 'Qué se va a ejecutar')}<span class="small muted" id="limp-resumen"></span><span class="small" id="limp-libera" style="font-weight:600"></span><span class="right"></span><button class="btn" data-act="limp-reanalizar">${ic('refresh')} Volver a analizar</button>${puede ? `<button class="btn primary" id="limp-run" data-act="limp-run" disabled>${ic('check')} <span>Nada marcado para ejecutar</span></button>` : ''}</div>${puede ? '' : '<p class="small muted">Podés ver los resultados; ejecutar la limpieza lo hace Ingeniería o Sistemas.</p>'}</div>`;
   h += `<div class="panel"><div class="ph">${h2i('layers', 'Mandar a OBSOLETO (sin dudas)')}<span class="small muted" id="limp-cnt-acc"></span>${puede && n('acciones') ? `<span class="right"></span><button class="btn sm" data-act="limp-todo" data-g="acc">Marcar todo</button><button class="btn sm" data-act="limp-nada" data-g="acc">Desmarcar todo</button>` : ''}</div>${n('acciones') ? `<div class="pick" style="max-height:420px"><table><tbody>${s.acciones.map((a) => `<tr><td style="width:34px">${puede ? `<input type="checkbox" data-lacc="${esc(a.id)}" checked aria-label="Ejecutar este cambio">` : ''}</td><td><span class="mono small">${esc(a.file)}</span><div class="small muted">${esc(a.motivo)}</div></td><td class="small"><span class="pill ${a.tipo === 'revision' ? 'p-run' : 'p-gray'}">${a.tipo === 'revision' ? 'revisión anterior' : 'copia'}</span><div class="muted">queda <b>${esc(a.keep)}</b></div></td><td class="small muted" style="white-space:nowrap">${esc(limpFecha(a.modificado))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Todo en orden: una sola revisión vigente por versión y ninguna copia repetida.</p>'}</div>`;
@@ -1593,7 +1614,7 @@ document.addEventListener('click', (e) => {
     if (a === 'limp-reanalizar') { LIMP.forzar = true; return render(); }
     if (a === 'limp-todo' || a === 'limp-nada') { const g = t.dataset.g, on = a === 'limp-todo', set = g === 'acc' ? LIMP.acc : g === 'exc' ? LIMP.exc : LIMP.ven, lista = g === 'acc' ? LIMP.d.acciones : g === 'exc' ? LIMP.d.excedentes : LIMP.d.vencidos; lista.forEach((x) => (on ? set.add(x.id) : set.delete(x.id))); document.querySelectorAll(g === 'acc' ? '[data-lacc]' : g === 'exc' ? '[data-lexc]' : '[data-lven]').forEach((c) => { c.checked = on; }); return limpRefrescar(); }
     if (a === 'limp-copy') { try { await navigator.clipboard.writeText(t.dataset.ruta); toast('Ruta copiada'); } catch (err) { toast('No se pudo copiar. Seleccionala a mano.', true); } return; }
-    if (a === 'limp-open') { const r = await api('GET', '/api/cleanup/archivo?rel=' + encodeURIComponent(t.dataset.rel)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+    if (a === 'limp-open') { const r = await api('GET', '/api/cleanup/archivo?rel=' + encodeURIComponent(t.dataset.rel)); if (r.url) { window.open(r.url, '_blank', 'noopener'); return; } const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
     if (a === 'limp-diff') {
       const r = await api('GET', '/api/cleanup/comparar?id=' + encodeURIComponent(t.dataset.id));
       const vista = (f) => `<div style="overflow:auto;max-width:100%"><b>${esc(f.nombre)}</b> <span class="small muted">hoja «${esc(f.hoja_vista || '')}»</span><table class="small"><tbody>${(f.vista || []).map((fila) => `<tr>${fila.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -2416,7 +2437,7 @@ V['cr-equipo'] = async () => {
   let h = head('cr-equipo', 'Equipo y valores hora', `Todas las personas que pueden registrar tiempos.${r.valores ? ' El valor hora se usa para calcular la remuneración y, si el proyecto no tiene tarifa propia, la facturación. Se guarda la historia: un aumento rige desde la fecha que elijas y no cambia lo ya trabajado.' : ''} Desde acá también das o sacás el permiso para que alguien corrija sus propios tiempos, y tildás «Supervisor» a quien de Ingeniería tenga que ver y modificar todos los pedidos y grupos del área, aunque no sea miembro (como Gerencia y Sistemas, pero sin corregir tiempos ni cargar valores hora).`);
   h += `<div class="panel" style="overflow:auto"><table><thead><tr><th>Persona</th><th>Grupos</th>${r.valores ? '<th>Valor hora</th>' : ''}<th>Corregir sus tiempos</th><th>Supervisor</th><th>Ahora</th><th></th></tr></thead><tbody>${r.personas.map((p) => `<tr><td><div class="tcell">${avatar(p.nombre, 'sm')}<div><b>${esc(p.nombre)}</b><div class="muted small">${esc(p.area)}</div></div></div></td><td class="small">${p.grupos.length ? esc(p.grupos.join(', ')) : '<span class="muted">Sin grupo</span>'}</td>${r.valores ? `<td class="small">${p.valor_hora != null ? `<b>${fmoney(p.valor_hora)}</b>` : '<span class="muted">Sin cargar</span>'}${p.proximo_valor ? `<div class="muted">${fmoney(p.proximo_valor.valor)} desde ${fday(p.proximo_valor.desde)}</div>` : ''}</td>` : ''}<td class="small">${p.permiso ? `<span class="pill p-ok">Sí${p.permiso.hasta ? ' hasta ' + fday(p.permiso.hasta) : ''}</span>` : '<span class="muted">No</span>'}</td><td class="small">${p.puede_ser_supervisor ? `<label class="small" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-act="crsup" data-email="${esc(p.email)}" aria-label="Supervisor: ${esc(p.nombre)}" ${p.supervisor ? 'checked' : ''}> ${p.supervisor ? 'Ve y modifica todo' : ''}</label>` : '<span class="muted" title="Gerencia y Sistemas ya ven todo; Administración tiene sus propios grupos">—</span>'}</td><td class="small">${p.corriendo ? `<span style="color:var(--green)"><span class="dot" style="display:inline-block;margin-right:5px"></span>${esc(p.corriendo.tarea)}</span> ${live(p.corriendo.segundos)}` : '<span class="muted">—</span>'}</td>
   <td class="tbtn">${r.valores ? `<button class="btn sm" data-act="crvalue" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}">${ic('dollar', 'sm')} Valor hora</button> ` : ''}<button class="btn sm" data-act="crperm" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}" data-has="${p.permiso ? 1 : 0}">${ic('key', 'sm')} Permiso</button>${p.corriendo && p.email !== S.user.email ? ` <button class="btn sm" data-act="crstop" data-email="${esc(p.email)}" data-name="${esc(p.nombre)}">${ic('pause', 'sm')} Pausar</button>` : ''}</td></tr>`).join('')}</tbody></table>${r.personas.length ? '' : '<p class="empty">No hay personas.</p>'}</div>
-  <p class="muted small">Para sumar personas, Sistemas las da de alta en <a href="#/usuarios">Usuarios</a> (las áreas «Administración» y «Colaborador» entran solo a Cronos) y después se las suma a un grupo.</p>`;
+  <p class="muted small">Para sumar personas, Sistemas las da de alta en <a href="#/usuarios">Usuarios</a> (las áreas «Administración» y «Colaborador» no ven la documentación) y después se las suma a un grupo.</p>`;
   return h;
 };
 
@@ -2600,6 +2621,274 @@ document.addEventListener('submit', (e) => {
 });
 
 lxArrancar();
+/* ====================== Facturación: facturas de proveedores contra Magnus ====================== */
+const FT = { est: '', q: '', max: 60, carp: null, chat: [], bus: null };
+const FT_EST = { falta_cargar: ['Falta cargar', 'p-bad'], mal_cargada: ['Mal cargada', 'p-bad'], revisar: ['Para revisar', 'p-pend'], sin_archivo: ['Sin archivo', 'p-run'], ilegible: ['No se pudo leer', 'p-pend'], ok: ['Bien cargada', 'p-ok'], no_factura: ['No es factura', 'p-gray'], sin_control: ['Sin controlar', 'p-gray'] };
+const FT_ORDEN = ['falta_cargar', 'mal_cargada', 'revisar', 'sin_archivo', 'ilegible', 'ok', 'no_factura'];
+const FT_MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const ftPill = (e) => `<span class="pill st ${(FT_EST[e] || ['', 'p-gray'])[1]}">${esc((FT_EST[e] || [e])[0])}</span>`;
+const ftPlata = (v) => (v === null || v === undefined ? '—' : (v < 0 ? '-' : '') + '$ ' + Math.abs(v).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const ftDia = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
+const ftCuit = (c) => (c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '');
+const ftLeer = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: file.name, base64: String(r.result).split(',')[1] || '' }); r.onerror = () => no(new Error('No se pudo leer el archivo elegido.')); r.readAsDataURL(file); });
+const ftRuta = () => (location.hash.slice(2).split('?')[0]);
+const ftLink = (rel, txt) => `<button type="button" class="btn sm" data-act="ftabrir" data-rel="${esc(rel)}" title="${esc(rel)}">${ic('eye', 'sm')} ${esc(txt || 'Ver la factura')}</button>`;
+
+/* lo que falta configurar o instalar, dicho una sola vez y con quién lo resuelve */
+function ftAvisos(p) {
+  let h = '';
+  if (!p.raiz) h += '<div class="notice"><b>Falta configurar la carpeta de facturas.</b> Sistemas tiene que poner su ruta en <span class="mono">FACTURAS_ROOT</span> (archivo .env de la PC servidor) y reiniciar el portal.</div>';
+  else if (!p.raiz_ok) h += `<div class="notice bad"><b>No se encuentra la carpeta de facturas</b> (<span class="mono">${esc(p.raiz)}</span>). ¿Está conectada la unidad de red en la PC del portal?</div>`;
+  if (!p.lectores.pdf) h += '<div class="notice bad"><b>Falta el lector de PDF.</b> Sistemas tiene que correr <span class="mono">pip install -r requirements.txt</span>.</div>';
+  else if (!p.lectores.ocr) h += '<div class="notice"><b>Los escaneos todavía no se pueden leer.</b> Falta instalar Tesseract en la PC del portal (Sistemas: ver docs/FACTURACION.md). Los PDF comunes y los que tienen el código QR de ARCA legible se leen igual.</div>';
+  if (p.raiz && !p.cuit) h += '<div class="notice info"><b>Falta cargar el CUIT de la empresa</b> en <a href="#/fact-ajustes">Ajustes</a>: con él se sabe con seguridad si una factura está a nombre de la empresa (código 32) o de otro (36).</div>';
+  return h;
+}
+const ftFila = (c) => { const e = c.resumen.estados || {}; return `<tr class="click" data-go="fact-${c.tipo}/${c.id}"><td><div class="tcell">${chip(c.tipo === 'punteo' ? 'clipboard' : 'check-circle', c.tipo === 'punteo' ? 't-tl' : 't-or', 'xs')}<div><b>${c.tipo === 'punteo' ? 'Punteo' : 'Control'} · ${esc(c.mes)}</b><div class="muted small">${esc(c.listado)}</div></div></div></td><td class="small">${c.estado === 'listo' ? `${e.falta_cargar && c.tipo === 'control' ? `<b class="late">${e.falta_cargar}</b> sin cargar · ` : ''}<b class="${e.mal_cargada ? 'late' : ''}">${e.mal_cargada || 0}</b> mal cargadas · ${e.revisar || 0} para revisar · ${e.ok || 0} bien` : c.estado === 'leyendo' ? '<span class="spin"></span> Leyendo…' : ({ cancelado: 'Cancelado', interrumpido: 'Quedó a medias', error: 'No se pudo terminar' }[c.estado] || esc(c.estado))}</td><td class="small muted">${esc(nameOf(c.creado_por))}<br>${fdate(c.creado)}</td></tr>`; };
+const ftTabla = (cs) => (cs.length ? `<div style="overflow:auto"><table><thead><tr><th>Período</th><th>Resultado</th><th>Quién y cuándo</th></tr></thead><tbody>${cs.map(ftFila).join('')}</tbody></table></div>` : '<p class="empty">Todavía no hay ninguno.</p>');
+
+V['fact-panel'] = async () => {
+  const p = await api('GET', '/api/facturacion/panel'), u = p.ultimo, e = u ? u.resumen.estados : {};
+  let h = head('fact-panel', 'Facturación', 'Control de las facturas de proveedores: lo que está en la carpeta contra lo que se cargó en Magnus.') + ftAvisos(p);
+  h += `<div class="hero fthero"><div class="hmain"><h1>${u ? esc(u.mes) : 'Empecemos por un mes'}</h1><p>${u ? (p.pendientes ? `Quedan ${pl(p.pendientes, 'comprobante')} por resolver del último control.` : 'Todo lo del último control quedó resuelto.') : 'Subí el export de Magnus, elegí la carpeta del mes y el portal compara factura por factura.'}</p></div><div class="stats">${u ? [['falta_cargar', 'faltan cargar'], ['mal_cargada', 'mal cargadas'], ['sin_archivo', 'sin archivo'], ['ok', 'bien cargadas']].map(([k, t]) => `<div class="stat"><b>${e[k] || 0}</b><span>${t}</span></div>`).join('') : `<a class="btn primary" href="#/fact-control">${ic('plus', 'sm')} Hacer el primer control</a>`}</div></div>`;
+  const cards = [['fact-control', 'check-circle', 't-or', 'Control del mes', 'Qué falta cargar, qué está mal y qué no tiene archivo.'], ['fact-punteo', 'clipboard', 't-tl', 'Punteo de IVA e IIBB', 'Una lista del período contra las facturas reales.'], ['fact-buscar', 'search', 't-in', 'Buscar una factura', 'Por proveedor, número, CUIT o importe.'], ['fact-nombres', 'edit', 't-am', 'Nombres de archivos', 'Pasarlos a «Razón social - fecha».'], ['fact-lexa', 'sparkles', 't-or', 'Preguntarle a Lexa', '«¿Qué facturas faltan cargar?»']];
+  h += `<div class="cards" style="margin-bottom:22px">${cards.map((c) => `<a class="card" href="#/${c[0]}">${chip(c[1], c[2])}<span><b>${c[3]}</b><span class="d">${c[4]}</span></span></a>`).join('')}</div>`;
+  return h + `<div class="panel">${h2i('clock', 'Últimos controles y punteos')}${ftTabla(p.controles)}</div>`;
+};
+
+/* ---------- control del mes y punteo: el formulario ---------- */
+function ftMeses(sel) {
+  const hoy = new Date(), out = [];
+  for (let i = -1; i < 24; i++) { const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1), v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; out.push(`<option value="${v}"${v === sel ? ' selected' : ''}>${FT_MES[d.getMonth()]} ${d.getFullYear()}</option>`); }
+  return out.join('');
+}
+const ftMesPasado = () => { const h = new Date(), d = new Date(h.getFullYear(), h.getMonth() - 1, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+/* lista de carpetas con casillas: la del período elegido queda arriba y marcada */
+function ftCarpetas(periodo) {
+  const cs = (FT.carp || { carpetas: [] }).carpetas, sug = cs.filter((c) => c.periodo === periodo), top = sug.length ? [sug.reduce((a, b) => (b.nivel < a.nivel ? b : a))] : [];
+  const fila = (c, on) => `<div class="pickrow" data-f="${esc(c.rel)}"><input type="checkbox" name="carpetas" value="${esc(c.rel)}" id="ftc-${esc(c.rel)}"${on ? ' checked' : ''}>${ic('folder', 'fo')}<label for="ftc-${esc(c.rel)}">${c.rel ? esc(c.rel.split('/').join(' › ')) : 'Toda la carpeta de facturas'}${on ? ' <span class="pill p-run">parece ser la de ese mes</span>' : ''}</label></div>`;
+  return top.map((c) => fila(c, true)).join('') + cs.filter((c) => !top.includes(c)).map((c) => fila(c, false)).join('') + fila({ rel: '' }, false);
+}
+async function ftForm(tipo) {
+  const aj = await api('GET', '/api/facturacion/ajustes'), per = ftMesPasado();
+  let err = '';
+  try { FT.carp = await api('GET', '/api/facturacion/carpetas'); } catch (e) { FT.carp = null; err = e.message; }
+  if (err) return `<div class="notice">${esc(err)}</div>`;
+  const cols = tipo === 'control' ? aj.ajustes.columnas : {}, p = tipo === 'punteo';
+  return `<form data-form="ftcontrol" class="panel"><input type="hidden" name="tipo" value="${tipo}">${h2i('plus', p ? 'Nuevo punteo' : 'Nuevo control')}
+    <div class="f" style="max-width:280px"><label for="ftper">${p ? 'Período de IVA' : 'Mes a controlar'}</label><select id="ftper" name="periodo" data-change="ftper">${ftMeses(per)}</select></div>
+    <div class="${p ? 'two' : ''}"><div class="f ftfile"><label for="ftlis">${p ? 'Lista de facturas a puntear' : 'Export de Magnus con las facturas del mes'}</label><input id="ftlis" type="file" name="listado" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.htm,.html" required><div class="hint">${p ? 'El archivo con las facturas del período (Excel o CSV). Sirve también «Mis Comprobantes» de ARCA.' : 'Excel o CSV, con una fila por comprobante. El portal reconoce las columnas por su título.'}</div></div>
+    ${p ? '<div class="f ftfile"><label for="ftexp">Export de Magnus (opcional)</label><input id="ftexp" type="file" name="export" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.htm,.html"><div class="hint">Si la lista no salió de Magnus, subí también el export: los datos cargados se toman de ahí.</div></div>' : ''}</div>
+    <div class="f"><label>Carpeta con las facturas</label><div class="sbox" style="max-width:320px;margin-bottom:8px">${ic('search')}<input id="ftcf" placeholder="Filtrar carpetas" aria-label="Filtrar carpetas" autocomplete="off"></div><div class="pick" id="ftcarp" style="max-height:230px">${ftCarpetas(per)}</div><label style="margin-top:10px;font-weight:500"><input type="checkbox" name="subcarpetas" checked> <span>Mirar también dentro de las subcarpetas</span></label>${FT.carp.cortado ? '<p class="muted small">Hay demasiadas carpetas: se muestran las primeras.</p>' : ''}</div>
+    <details><summary>¿No reconoció una columna? Indicala a mano</summary><p class="muted small">Escribí la letra de la columna (por ejemplo F) o su título tal como está en el archivo. Dejá vacío lo que ya reconoce solo.</p><div class="fgrid">${aj.campos.map((c) => `<div><label for="ftk-${c.id}" class="small">${esc(c.nombre)}</label><input id="ftk-${c.id}" name="col_${c.id}" maxlength="60" value="${esc(cols[c.id] || '')}"></div>`).join('')}</div>${p ? '' : '<label style="margin-top:12px;font-weight:500"><input type="checkbox" name="recordar"> <span>Recordar estas columnas para los próximos controles</span></label>'}</details>
+    <div class="acts"><button class="btn primary" type="submit">${ic('play', 'sm')} ${p ? 'Puntear' : 'Controlar'}</button></div></form>`;
+}
+V['fact-control'] = async (id) => (id ? ftVer(id) : head('fact-control', 'Control del mes', 'Subí el export de Magnus y el portal lo compara con las facturas de la carpeta: qué falta cargar, qué está mal cargado y qué está en Magnus sin su archivo.') + (can('fact_control') ? await ftForm('control') : '') + `<div class="panel">${h2i('clock', 'Controles hechos')}${ftTabla((await api('GET', '/api/facturacion/controles?tipo=control')).controles)}</div>`);
+V['fact-punteo'] = async (id) => (id ? ftVer(id) : head('fact-punteo', 'Punteo de IVA e IIBB', 'Una vez al mes: subí la lista de facturas del período y se controla cada una contra la factura real, sobre todo el IVA y la jurisdicción de IIBB.') + (can('fact_control') ? await ftForm('punteo') : '') + `<div class="panel">${h2i('clock', 'Punteos hechos')}${ftTabla((await api('GET', '/api/facturacion/controles?tipo=punteo')).controles)}</div>`);
+
+/* ---------- el resultado ---------- */
+function ftEsperar(id) {                 // mientras se leen las facturas: se pregunta solo por ese control y, cuando termina, se muestra
+  const ruta = ftRuta();
+  clearTimeout(FT.esp);
+  FT.esp = setTimeout(async () => {
+    if (ftRuta() !== ruta) return;
+    let c = null; try { c = await api('GET', '/api/facturacion/controles/' + id); } catch (e) { /* se reintenta */ }
+    if (ftRuta() !== ruta) return;
+    if (c && c.estado !== 'leyendo' && !document.querySelector('.overlay')) render(); else ftEsperar(id);
+  }, 2500);
+}
+async function ftVer(id) {
+  const c = await api('GET', '/api/facturacion/controles/' + encodeURIComponent(id)), p = c.tipo === 'punteo', r = c.resumen, e = r.estados || {}, otro = FT.id !== c.id;
+  FT.c = c; FT.id = c.id; if (otro) { FT.q = ''; FT.est = ''; } FT.max = 60;
+  const listo = Object.keys(e).length && c.estado !== 'leyendo';
+  let h = `<a class="back" href="#/fact-${c.tipo}">${ic('arrow-left')} ${p ? 'Punteos' : 'Controles'}</a>` + head(p ? 'fact-punteo' : 'fact-control', `${p ? 'Punteo' : 'Control'} · ${esc(c.mes)}`, `Listado: ${esc(c.listado)} · Carpeta: ${c.carpetas.map((x) => esc(x || 'toda la carpeta de facturas')).join(', ')}`,
+    c.estado === 'leyendo' ? '' : `${listo ? `<button class="btn" data-act="ftexcel" data-id="${c.id}">${ic('download')} Excel</button> ` : ''}${can('fact_control') ? `<button class="btn primary" data-act="ftrepetir" data-id="${c.id}">${ic('refresh')} Volver a controlar</button>` : ''}`);
+  if (c.estado === 'leyendo') { ftEsperar(c.id); return h + '<div class="notice info"><span class="spin"></span> <b>Se están leyendo las facturas.</b> Podés salir de esta pantalla: sigue por detrás y el avance se ve abajo a la derecha. El resultado aparece acá solo.</div>'; }
+  if (c.estado === 'error') h += `<div class="notice bad"><b>No se pudo terminar.</b> ${esc(c.mensaje)}</div>`;
+  if (c.estado === 'cancelado') h += `<div class="notice"><b>Cancelado.</b> ${esc(c.mensaje)}</div>`;
+  if (c.estado === 'interrumpido') h += '<div class="notice"><b>Quedó a medias</b> porque se reinició el portal. Lo que se llegó a leer está guardado: tocá «Volver a controlar» y sigue desde ahí.</div>';
+  if (!listo) return h;
+  if (c.estado !== 'listo') h += '<p class="muted">Abajo está el resultado anterior.</p>';
+  const ant = (c.anterior || {}).estados, vs = (k) => (ant && ant[k] !== e[k] ? ` <span class="muted small">(antes ${ant[k] || 0})</span>` : '');
+  h += `<div class="tiles fttiles">${p ? '' : tile(e.falta_cargar, 'faltan cargar en Magnus' + vs('falta_cargar'), 'plus', 't-or')}${tile(e.mal_cargada, (p ? 'con diferencias' : 'mal cargadas') + vs('mal_cargada'), 'alert', 't-rd')}${tile(e.revisar + e.ilegible, 'para revisar a mano', 'eye', 't-am')}${tile(e.sin_archivo, 'en Magnus sin archivo' + vs('sin_archivo'), 'file', 't-tl')}${tile(e.ok, 'bien cargadas' + vs('ok'), 'check-circle', 't-gr')}</div>`;
+  if (r.importe_falta && !p) h += `<p class="muted" style="margin-top:-6px">Las que faltan cargar suman <b>${ftPlata(r.importe_falta)}</b>.</p>`;
+  if (c.avisos.length) h += `<div class="notice"><b>Para tener en cuenta:</b><ul>${c.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>`;
+  if ((r.jurisdicciones || []).length) h += `<details class="panel"${p ? ' open' : ''}><summary><b>Percepciones de IIBB por jurisdicción</b></summary><div style="overflow:auto"><table><thead><tr><th>Jurisdicción</th><th style="text-align:right">En Magnus</th><th style="text-align:right">En las facturas</th><th style="text-align:right">Diferencia</th></tr></thead><tbody>${r.jurisdicciones.map((j) => `<tr><td>${esc(j.nombre)}</td><td style="text-align:right">${ftPlata(j.magnus)}</td><td style="text-align:right">${ftPlata(j.factura)}</td><td style="text-align:right"${Math.abs(j.diferencia) > 1 ? ' class="late"' : ''}>${ftPlata(j.diferencia)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Solo de los comprobantes que están en los dos lados; las notas de crédito restan.</p></details>`;
+  if (!FT.est || !e[FT.est]) FT.est = FT_ORDEN.find((k) => e[k]) || 'ok';
+  h += `<div class="fttabs" role="tablist" id="fttabs">${ftTabs()}</div><div class="acts" style="margin-top:0"><div class="sbox">${ic('search')}<input id="ftq" value="${esc(FT.q)}" placeholder="Filtrar por proveedor, número o CUIT" aria-label="Filtrar" autocomplete="off"></div></div><div id="ftlista">${ftLista()}</div>`;
+  const col = c.columnas || [];
+  h += `<details class="panel"><summary><b>Cómo se leyó el listado de Magnus</b></summary><p class="muted small">Si alguna columna quedó mal asignada, hacé otro control indicándola a mano.</p><table class="rows"><thead><tr><th>Columna</th><th>Título en el archivo</th><th>Se tomó como</th></tr></thead><tbody>${col.map((x) => `<tr><td class="mono">${esc(x.col)}</td><td>${esc(x.titulo)}</td><td>${esc(x.que)}</td></tr>`).join('')}</tbody></table>${(c.sin_usar || []).length ? `<p class="muted small">Columnas que no se usaron: ${c.sin_usar.map((x) => esc(typeof x === 'string' ? x : x.titulo || x.col)).join(', ')}.</p>` : ''}</details>`;
+  return h;
+}
+function ftTabs() {
+  const e = FT.c.resumen.estados;
+  return FT_ORDEN.filter((k) => e[k]).map((k) => { const ab = FT.c.items.filter((x) => x.estado === k && !x.revisado_por).length; return `<button type="button" role="tab" aria-selected="${FT.est === k}" class="fttab ${FT.est === k ? 'on' : ''}" data-act="fttab" data-e="${k}">${esc(FT_EST[k][0])} <b title="${ab} sin resolver de ${e[k]}">${ab === e[k] || k === 'ok' || k === 'no_factura' ? e[k] : `${ab} de ${e[k]}`}</b></button>`; }).join('');
+}
+const ftSin = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function ftLista() {
+  const q = ftSin(FT.q).trim(), num = q.replace(/\D/g, '');
+  const xs = FT.c.items.filter((x) => x.estado === FT.est && (!q || ftSin(`${x.proveedor} ${x.comprobante} ${x.archivo}`).includes(q) || (num.length > 3 && !/[a-z]/.test(q) && String(x.cuit || '').includes(num))));
+  if (!xs.length) return '<p class="empty">No hay ninguno con ese filtro.</p>';
+  xs.sort((a, b) => !!a.revisado_por - !!b.revisado_por);
+  return xs.slice(0, FT.max).map(ftItem).join('') + (xs.length > FT.max ? `<p style="text-align:center"><button type="button" class="btn" data-act="ftmas">Mostrar ${Math.min(60, xs.length - FT.max)} más de ${xs.length}</button></p>` : '');
+}
+function ftItem(x) {
+  const cs = x.campos.filter((k) => k.estado !== 'ok' && !(k.estado === 'info' && k.magnus === '—')), f = x.en_factura || {}, marca = can('fact_control') && !['ok', 'no_factura'].includes(x.estado);
+  let h = `<div class="ftit ${x.estado} ${x.revisado_por ? 'hecho' : ''}"><div class="fc"><b>${esc(x.proveedor)}</b><span>${esc(x.comprobante)}</span><span class="muted small">${x.cuit ? 'CUIT ' + ftCuit(x.cuit) : ''}${x.fecha ? ' · ' + ftDia(x.fecha) : ''}${f.ocr ? ' · leída de un escaneo' : ''}</span>${x.total !== null && x.total !== undefined ? `<span class="tt">${ftPlata(x.total)}</span>` : ''}</div>`;
+  if (cs.length) h += `<div style="overflow:auto"><table><thead><tr><th>Dato</th><th>En Magnus</th><th>En la factura</th><th></th></tr></thead><tbody>${cs.map((k) => `<tr><td>${esc(k.que)}</td><td class="${k.estado === 'mal' ? 'mal' : ''}">${esc(k.magnus)}</td><td class="${k.estado === 'mal' ? 'bien' : ''}">${esc(k.factura)}</td><td class="small">${esc(k.detalle)}</td></tr>`).join('')}</tbody></table></div>`;
+  if (x.estado === 'falta_cargar') h += `<p class="small" style="margin:6px 0 0">Para cargarla: ${x.codigo_sugerido ? `código <b>${x.codigo_sugerido}</b> · ` : ''}neto ${ftPlata(f.neto)} · IVA ${ftPlata(f.iva_total)}${(f.iibb || []).map((i) => ` · IIBB ${i.jur ? 'jurisdicción ' + i.jur : 'sin jurisdicción a la vista'} ${ftPlata(i.importe)}`).join('')}${f.perc_iva ? ` · percepción de IVA ${ftPlata(f.perc_iva)}` : ''}${f.vto ? ` · vence ${ftDia(f.vto)}` : ''}</p>`;
+  if (x.nota) h += `<p class="small" style="margin:6px 0 0">${esc(x.nota)}</p>`;
+  if (x.revisado_por) h += `<p class="small" style="margin:6px 0 0">${ic('check-circle', 'sm')} Resuelta por ${esc(nameOf(x.revisado_por))} el ${fdate(x.revisado)}${x.nota_persona ? ': ' + esc(x.nota_persona) : ''}</p>`;
+  h += `<div class="fp">${x.archivo ? ftLink(x.archivo) + `<span class="mono small muted">${esc(x.archivo)}${x.paginas.length > 1 || (x.paginas[0] || 1) > 1 ? ` (pág. ${x.paginas.join(', ')})` : ''}</span>` : ''}${x.otras_copias.map((o) => ftLink(o, 'Otra copia')).join('')}${x.filas_magnus.length ? `<span class="muted small">fila ${x.filas_magnus.join(', ')} del listado</span>` : ''}${marca ? `<span class="right">${x.revisado_por ? `<button type="button" class="btn sm" data-act="ftreabrir" data-id="${x.id}">${ic('undo', 'sm')} Reabrir</button>` : `<button type="button" class="btn sm" data-act="ftmarcar" data-id="${x.id}">${ic('check', 'sm')} Ya está resuelta</button>`}</span>` : ''}</div>`;
+  return h + '</div>';
+}
+function ftPintar() { const l = $('#ftlista'), t = $('#fttabs'); if (l) l.innerHTML = ftLista(); if (t) t.innerHTML = ftTabs(); }
+
+/* ---------- buscar ---------- */
+V['fact-buscar'] = async (_, q) => {
+  const t = (q.get('t') || '').trim();
+  let h = head('fact-buscar', 'Buscar facturas', 'Por proveedor, número, CUIT o importe, entre todas las facturas que el portal ya leyó.') + `<form data-form="ftbuscar" class="acts" style="margin-top:0">${sbox('t', t, 'Por ejemplo: 0003-00015201 · Cables · $ 48.400')}<button class="btn primary" type="submit">Buscar</button>${can('fact_control') ? `<button class="btn" type="button" data-act="ftleer" data-para="buscar">${ic('folder', 'sm')} Leer otra carpeta</button>` : ''}</form>`;
+  if (!t) return h + '<div class="panel empty">Escribí qué buscás. Las carpetas se leen al hacer un control o con «Leer otra carpeta».</div>';
+  const r = await api('GET', '/api/facturacion/buscar?texto=' + encodeURIComponent(t));
+  if (!r.total) return h + `<div class="panel empty">No hay ninguna que coincida entre las ${r.leidas} facturas leídas.</div>`;
+  h += `<p class="muted">${pl(r.total, 'factura')}${r.total > r.facturas.length ? `: se muestran las ${r.facturas.length} más nuevas` : ''}.</p>`;
+  return h + r.facturas.map((x) => `<div class="ftit ${x.estado}"><div class="fc"><b>${esc(x.proveedor)}</b><span>${esc(x.comprobante)}</span><span class="muted small">${x.cuit ? 'CUIT ' + ftCuit(x.cuit) : ''} · ${ftDia(x.fecha)}</span>${ftPill(x.estado)}${x.resuelto ? '<span class="pill p-gray">resuelta</span>' : ''}<span class="tt">${ftPlata(x.total)}</span></div>${x.detalle.map((d) => `<p class="small" style="margin:6px 0 0">${esc(d)}</p>`).join('')}${x.nota ? `<p class="small" style="margin:6px 0 0">${esc(x.nota)}</p>` : ''}<div class="fp">${x.archivo ? ftLink(x.archivo) + `<span class="mono small muted">${esc(x.archivo)}</span>` : '<span class="muted small">No está el archivo en las carpetas leídas.</span>'}${x.control ? `<a class="btn sm right" href="#/fact-control/${x.control}">Ver el control</a>` : ''}</div></div>`).join('');
+};
+
+/* ---------- nombres de archivos ---------- */
+V['fact-nombres'] = async (_, q) => {
+  const hist = await api('GET', '/api/facturacion/nombres/historial');
+  let h = head('fact-nombres', 'Nombres de archivos', 'El portal propone «Razón social - fecha» según lo que leyó en cada factura. Vos elegís cuáles cambiar.');
+  try { FT.carp = await api('GET', '/api/facturacion/carpetas'); } catch (e) { return h + `<div class="notice">${esc(e.message)}</div>`; }
+  const sel = q.has('carpeta') ? q.get('carpeta') : null;
+  h += `<div class="panel"><div class="f" style="margin:0;max-width:520px"><label for="ftnc">Carpeta</label><select id="ftnc" data-change="ftnc"><option value="">Elegí una carpeta…</option><option value="."${sel === '' ? ' selected' : ''}>(los archivos sueltos de la carpeta principal)</option>${FT.carp.carpetas.map((c) => `<option value="${esc(c.rel)}"${c.rel === sel ? ' selected' : ''}>${esc(c.rel.split('/').join(' › '))}</option>`).join('')}</select></div></div>`;
+  if (sel !== null) {
+    const r = await api('GET', '/api/facturacion/nombres?carpeta=' + encodeURIComponent(sel)), puede = r.puede && !r.solo_lectura;
+    FT.nom = r;
+    if (r.leyendo) h += '<div class="notice info"><span class="spin"></span> Se están leyendo facturas: esta pantalla se actualiza sola al terminar.</div>';
+    else if (r.sin_leer) h += `<div class="notice info"><b>Hay ${pl(r.sin_leer, 'archivo')} sin leer en esta carpeta.</b> ${can('fact_control') ? `<button type="button" class="btn sm" data-act="ftleerya" data-rel="${esc(sel)}">${ic('eye', 'sm')} Leerlos ahora</button>` : ''}</div>`;
+    if (r.solo_lectura) h += '<div class="notice info"><b>Modo solo lectura.</b> Se puede ver la propuesta, pero no cambiar nombres hasta que se saque <span class="mono">READ_ONLY</span> del archivo .env.</div>';
+    else if (!r.puede) h += '<div class="notice info">Tu área puede ver la propuesta; los nombres los cambian Administración, Gerencia o Sistemas.</div>';
+    h += `<div class="panel"><div class="ph">${h2i('edit', r.propuestas.length ? pl(r.propuestas.length, 'archivo') + ' para cambiar' : 'Nada para cambiar')}<span class="right muted small">${r.bien ? `${r.bien} ya ${r.bien === 1 ? 'tiene' : 'tienen'} el nombre correcto` : ''}</span></div>`;
+    if (r.propuestas.length) h += `<p class="muted small">Las que se leyeron de un escaneo vienen sin marcar: mirá la factura antes de tildarlas. El nombre propuesto se puede corregir.</p><div style="overflow:auto"><table class="ftnom"><thead><tr><th><input type="checkbox" data-change="ftntodo" aria-label="Marcar todas"></th><th>Ahora se llama</th><th>Nombre nuevo</th><th></th></tr></thead><tbody>${r.propuestas.map((x, i) => `<tr><td><input type="checkbox" data-ftn="${i}"${x.seguro ? ' checked' : ''}${puede ? '' : ' disabled'} aria-label="Cambiar ${esc(x.nombre)}"></td><td class="small" style="overflow-wrap:anywhere">${esc(x.nombre)}<div class="muted small">${esc(x.comprobante)} · ${ftPlata(x.total)}</div></td><td><input type="text" id="ftn-${i}" value="${esc(x.nuevo)}" aria-label="Nombre nuevo"${puede ? '' : ' disabled'}>${x.seguro ? '' : '<div class="muted small">leída de un escaneo: confirmala</div>'}</td><td>${ftLink(x.rel, 'Ver')}</td></tr>`).join('')}</tbody></table></div>${puede ? `<div class="acts"><button type="button" class="btn primary" data-act="ftrenom">${ic('check')} Cambiar los nombres marcados</button></div>` : ''}`;
+    if (r.no_se_puede.length) h += `<details><summary>${pl(r.no_se_puede.length, 'archivo')} sin propuesta</summary><ul class="small">${r.no_se_puede.map((x) => `<li>${esc(x.nombre)}: ${esc(x.motivo)}</li>`).join('')}</ul></details>`;
+    h += '</div>';
+  }
+  if (hist.lotes.length) h += `<div class="panel">${h2i('clock', 'Cambios hechos')}<table class="rows"><tbody>${hist.lotes.map((l) => `<tr><td><b>${pl(l.archivos, 'archivo')}</b> <span class="muted small">${esc(l.carpeta)}</span><div class="muted small">${esc(nameOf(l.por))} · ${fdate(l.en)}${l.deshechos ? ` · ${l.deshechos === l.archivos ? 'deshecho' : `${l.deshechos} deshechos`}` : ''}</div></td><td style="text-align:right">${hist.puede && !hist.solo_lectura && l.deshechos < l.archivos ? `<button type="button" class="btn sm" data-act="ftdeshacer" data-id="${esc(l.lote)}">${ic('undo', 'sm')} Volver a los nombres anteriores</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  return h;
+};
+
+/* ---------- Lexa de facturas: contesta el portal, sin inteligencia artificial externa ---------- */
+const ftChat = () => FT.chat.map((m, i) => {
+  if (m.yo) return `<div class="msg me">${esc(m.yo)}</div>`;
+  const r = m.r, ult = i === FT.chat.length - 1;
+  return `<div class="mrow">${lexaFace(r.error ? 'no_se' : m.espera ? 'pensando' : 'neutral', 'sm', ult)}<div class="msg bot${r.error ? ' err' : ''}">${m.espera ? '<span class="tdots" aria-label="Buscando"><i></i><i></i><i></i></span>' : `<div class="lxt">${esc(r.text)}</div>${r.bullets ? `<ul>${r.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${r.facturas ? `<div class="macts">${r.facturas.slice(0, 6).map((f) => ftLink(f.archivo, f.nombre)).join('')}</div>` : ''}${r.links ? `<div class="macts">${r.links.map((l) => `<a class="btn sm" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>` : ''}${r.suggest && ult ? `<div class="chatsug">${r.suggest.map((x) => `<button type="button" class="btn sm" data-act="ftpreg" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}`}</div></div>`;
+}).join('');
+async function ftPreguntar(t) {
+  if (!t || FT.ocup) return;
+  FT.ocup = true; FT.chat.push({ yo: t }, { espera: true, r: {} });
+  const pinta = () => { const el = $('#ftchat'); if (el) { el.innerHTML = ftChat(); window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }); } };
+  pinta();
+  let r; try { r = await api('POST', '/api/facturacion/lexa', { message: t }); } catch (e) { r = { text: e.message, error: true }; }
+  FT.chat[FT.chat.length - 1] = { r }; FT.ocup = false; pinta();
+}
+V['fact-lexa'] = async () => {
+  if (!FT.chat.length) FT.chat = [{ r: await api('POST', '/api/facturacion/lexa', { message: 'ayuda' }) }];
+  return `<div class="lxmain" style="max-width:860px;margin:0 auto">${head('fact-lexa', 'Lexa en Facturación', 'Preguntale por una factura o por el control del mes. Contesta el propio portal con lo que ya se leyó: ningún dato de las facturas sale a un servicio externo.')}<div class="chatflow" id="ftchat" aria-live="polite">${ftChat()}</div><div class="chatdock"><form data-form="ftlexa" class="chatform"><input name="message" placeholder="¿Está bien cargada la 0003-00015201?" autocomplete="off" maxlength="500" aria-label="Tu pregunta"><button class="btn primary" type="submit">${ic('send')} Preguntar</button></form></div></div>`;
+};
+
+/* ---------- ajustes ---------- */
+V['fact-ajustes'] = async () => {
+  const d = await api('GET', '/api/facturacion/ajustes'), a = d.ajustes, no = d.puede_editar ? '' : ' disabled', L = d.lectores, si = (x, t) => `<dt>${t}</dt><dd>${x ? '<span class="pill st p-ok">Listo</span>' : '<span class="pill st p-pend">Falta instalar</span>'}</dd>`;
+  return head('fact-ajustes', 'Ajustes de Facturación', 'Con qué reglas se compara.') + `<form data-form="ftajustes" class="panel">${h2i('wrench', 'Reglas del control')}
+    <div class="two"><div class="f"><label for="ftac">CUIT de la empresa</label><input id="ftac" name="cuit_propio" value="${esc(ftCuit(a.cuit_propio))}" placeholder="30-00000000-0" maxlength="15"${no}><div class="hint">${d.cuit_sugerido ? `En ${pl(d.cuit_sugerido_n, 'factura')} a nombre de la empresa figura <b>${ftCuit(d.cuit_sugerido)}</b>. ${d.puede_editar ? `<button type="button" class="btn sm" data-act="ftcuit" data-c="${esc(ftCuit(d.cuit_sugerido))}">Usar ese</button>` : ''}` : 'Es la forma más segura de saber si la factura está a nombre de la empresa.'}</div></div>
+    <div class="f"><label for="ftan">Nombre de la empresa en las facturas</label><input id="ftan" name="nombres_propios" value="${esc(a.nombres_propios)}" maxlength="200"${no}><div class="hint">Si se escribe de varias formas, separalas con punto y coma.</div></div></div>
+    <div class="fgrid"><div class="f"><label for="ftap">Código a nombre de la empresa</label><input id="ftap" name="codigo_propio" value="${a.codigo_propio}" inputmode="numeric"${no}></div><div class="f"><label for="ftao">Código a consumidor final u otro</label><input id="ftao" name="codigo_otros" value="${a.codigo_otros}" inputmode="numeric"${no}></div><div class="f"><label for="ftat">Diferencia que se tolera por redondeo ($)</label><input id="ftat" name="tolerancia" value="${esc(String(a.tolerancia).replace('.', ','))}" inputmode="decimal"${no}></div>
+    <div class="f"><label for="ftaf">Fecha en el nombre del archivo</label><select id="ftaf" name="formato_fecha"${no}>${['DD-MM-AAAA', 'AAAA-MM-DD'].map((x) => `<option${x === a.formato_fecha ? ' selected' : ''}>${x}</option>`).join('')}</select></div></div>
+    ${Object.keys(a.columnas).length ? `<p class="small">Columnas del export recordadas: ${Object.entries(a.columnas).map(([k, v]) => `${esc((d.campos.find((c) => c.id === k) || { nombre: k }).nombre)} = <b>${esc(v)}</b>`).join(', ')}. ${d.puede_editar ? '<button type="button" class="btn sm" data-act="ftolvcol">Olvidarlas</button>' : ''}</p>` : ''}
+    ${d.puede_editar ? `<div class="acts"><button class="btn primary" type="submit">${ic('check')} Guardar</button></div><p class="muted small">Los cambios valen para los controles que se hagan de acá en adelante.</p>` : '<p class="muted small">Los cambian Administración, Gerencia o Sistemas.</p>'}</form>
+    <div class="panel">${h2i('server', 'Lectura de facturas en la PC del portal')}<dl class="kv"><dt>Carpeta de facturas</dt><dd class="mono" style="overflow-wrap:anywhere">${esc(d.raiz || 'sin configurar')}</dd>${si(L.pdf, 'Lector de PDF')}${si(L.qr, 'Lector del código QR de ARCA')}${si(L.ocr, 'Lector de escaneos (OCR)')}${L.ocr ? `<dt>Idioma del OCR</dt><dd>${/spa/.test(L.ocr_idioma || '') ? 'Español' : 'Sin el español instalado: lee peor los acentos'}</dd>` : ''}</dl></div>`;
+};
+
+/* ---------- acciones de Facturación ---------- */
+async function ftAbrir(rel) {
+  const w = window.open('', '_blank');             // se abre ya, con el clic: si se esperara la respuesta el navegador lo bloquearía
+  try {
+    const r = await api('GET', '/api/facturacion/archivo?rel=' + encodeURIComponent(rel));
+    const bin = atob(r.base64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+    if (w && /pdf|png|jpe?g/.test(r.mime)) w.location.replace(url);
+    else { if (w) w.close(); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { if (w) w.close(); throw e; }
+}
+const ftFallos = (r, t) => { if (r.fallos.length) modal(`${h2i('alert', t)}<ul>${r.fallos.map((x) => `<li class="small"><span class="mono">${esc(x.archivo)}</span>: ${esc(x.motivo)}</li>`).join('')}</ul><div class="acts"><button class="btn primary" data-act="mclose">${ic('check')} Entendido</button></div>`); };
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act^="ft"]'); if (!t || t.disabled) return;
+  const a = t.dataset.act, id = t.dataset.id;
+  guard(async () => {
+    if (a === 'fttab') { FT.est = t.dataset.e; FT.max = 60; return ftPintar(); }
+    if (a === 'ftmas') { FT.max += 60; return ftPintar(); }
+    if (a === 'ftabrir') return ftAbrir(t.dataset.rel);
+    if (a === 'ftpreg') return ftPreguntar(t.dataset.t);
+    if (a === 'ftcuit') { $('#ftac').value = t.dataset.c; return; }
+    if (a === 'ftolvcol') { await api('POST', '/api/facturacion/ajustes', { columnas: {} }); toast('Listo: el próximo control reconoce las columnas solo'); return render(); }
+    if (a === 'ftmarcar') return modal(`${h2i('check-circle', 'Marcar como resuelta')}<p class="small">Queda anotado quién y cuándo. No cambia nada en Magnus.</p><form data-form="ftmarca"><input type="hidden" name="id" value="${esc(id)}"><div class="f"><label for="ftm">Nota (opcional)</label><input id="ftm" name="nota" maxlength="300" placeholder="Por ejemplo: corregida en Magnus"></div><div class="acts"><button class="btn primary" type="submit">${ic('check')} Listo</button><button class="btn" type="button" data-act="mclose">${ic('arrow-left')} Volver</button></div></form>`);
+    if (a === 'ftrepetir') return modal(`${h2i('refresh', 'Volver a controlar')}<p>Se vuelve a mirar la carpeta (solo se leen los archivos nuevos o cambiados). Lo que ya marcaste como resuelto se conserva.</p><form data-form="ftrepetir"><input type="hidden" name="id" value="${esc(id)}"><div class="f ftfile"><label for="ftr">Export de Magnus actualizado (opcional)</label><input id="ftr" type="file" name="listado" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.htm,.html"><div class="hint">Si corregiste algo en Magnus, volvé a exportar y subilo acá. Si no, se usa el mismo listado.</div></div><div class="acts"><button class="btn primary" type="submit">${ic('play', 'sm')} Controlar</button><button class="btn" type="button" data-act="mclose">${ic('arrow-left')} Volver</button></div></form>`);
+    if (a === 'ftleer') { FT.carp = await api('GET', '/api/facturacion/carpetas'); return modal(`${h2i('folder', 'Leer otra carpeta')}<p class="small">Deja sus facturas listas para buscarlas. No controla nada contra Magnus.</p><form data-form="ftleer"><div class="sbox" style="max-width:none;margin-bottom:8px">${ic('search')}<input id="ftcf" placeholder="Filtrar carpetas" aria-label="Filtrar carpetas" autocomplete="off"></div><div class="pick" id="ftcarp" style="max-height:260px">${ftCarpetas('')}</div><div class="acts"><button class="btn primary" type="submit">${ic('eye', 'sm')} Leer</button><button class="btn" type="button" data-act="mclose">${ic('arrow-left')} Volver</button></div></form>`); }
+    if (a === 'ftrenom') {
+      const el = [...document.querySelectorAll('[data-ftn]:checked')].map((c) => ({ rel: FT.nom.propuestas[+c.dataset.ftn].rel, nuevo: $('#ftn-' + c.dataset.ftn).value.trim() }));
+      if (!el.length) return toast('Marcá al menos un archivo.', true);
+      FT.pend = el;
+      return modal(`${h2i('edit', 'Cambiar los nombres')}<p>Se van a cambiar <b>${pl(el.length, 'nombre')}</b> en la carpeta de red. Antes se guarda una copia de cada archivo y después se puede volver atrás desde esta misma pantalla.</p><div class="acts"><button class="btn primary" data-act="ftrenomya">${ic('check')} Cambiar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    }
+    const html = t.innerHTML; t.disabled = true;
+    try {
+      if (a === 'ftexcel') { dlB64(await api('GET', `/api/facturacion/controles/${id}/excel`)); return toast('Excel descargado'); }
+      if (a === 'ftreabrir') { await api('POST', '/api/facturacion/items/' + id, { hecho: false }); const x = FT.c.items.find((y) => String(y.id) === id); if (x) x.revisado_por = null; return ftPintar(); }
+      if (a === 'ftleerya') { await api('POST', '/api/facturacion/leer', { carpetas: [t.dataset.rel], subcarpetas: false, para: 'nombres' }); pgKick(); return render(); }
+      if (a === 'ftrenomya') { t.innerHTML = '<span class="spin"></span> Cambiando…'; const r = await api('POST', '/api/facturacion/nombres', { items: FT.pend }); closeModal(); toast(`Listo: ${pl(r.cambiados, 'archivo')} con nombre nuevo`, !r.cambiados); await render(); return ftFallos(r, 'Lo que no se pudo cambiar'); }
+      if (a === 'ftdeshacer') { if (!confirm('¿Volver a poner los nombres anteriores?')) return; const r = await api('POST', '/api/facturacion/nombres/deshacer', { lote: id }); toast(`Listo: ${pl(r.deshechos, 'archivo')} con su nombre anterior`, !r.deshechos); await render(); return ftFallos(r, 'Lo que no se pudo deshacer'); }
+    } finally { t.disabled = false; t.innerHTML = html; }
+  });
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'ftq') { FT.q = e.target.value; FT.max = 60; const l = $('#ftlista'); if (l) l.innerHTML = ftLista(); }
+  if (e.target.id === 'ftcf') { const v = ftSin(e.target.value); document.querySelectorAll('#ftcarp .pickrow').forEach((r) => { r.hidden = !ftSin(r.textContent).includes(v); }); }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target, k = t.dataset.change;
+  if (k === 'ftper') $('#ftcarp').innerHTML = ftCarpetas(t.value);
+  if (k === 'ftnc' && t.value) location.hash = '#/fact-nombres?carpeta=' + encodeURIComponent(t.value === '.' ? '' : t.value);
+  if (k === 'ftntodo') document.querySelectorAll('[data-ftn]:not([disabled])').forEach((c) => { c.checked = t.checked; });
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-form^="ft"]'); if (!f) return; e.preventDefault();
+  const d = Object.fromEntries(new FormData(f).entries()), btn = f.querySelector('button[type=submit]'), html = btn.innerHTML;
+  guard(async () => {
+    if (f.dataset.form === 'ftlexa') { f.reset(); return ftPreguntar(d.message.trim()); }
+    if (f.dataset.form === 'ftbuscar') { const h = '#/fact-buscar?t=' + encodeURIComponent(d.t.trim()); if (location.hash === h) return render(); location.hash = h; return; }
+    btn.disabled = true;
+    try {
+      const file = async (n) => { const x = f.querySelector(`[name=${n}]`), a = x && x.files[0]; if (!a) return undefined; if (a.size > 20 * 1048576) throw new Error('El archivo puede pesar hasta 20 MB.'); return ftLeer(a); };
+      const carp = [...f.querySelectorAll('[name=carpetas]:checked')].map((x) => x.value);
+      switch (f.dataset.form) {
+        case 'ftcontrol': {
+          if (!carp.length) return toast('Elegí la carpeta donde están las facturas.', true);
+          btn.innerHTML = '<span class="spin"></span> Leyendo el listado…';
+          const columnas = {}; Object.keys(d).filter((k) => k.startsWith('col_') && d[k].trim()).forEach((k) => { columnas[k.slice(4)] = d[k].trim(); });
+          const r = await api('POST', '/api/facturacion/controles', { tipo: d.tipo, periodo: d.periodo, carpetas: carp, subcarpetas: !!d.subcarpetas, columnas, recordar: !!d.recordar, listado: await file('listado'), export: await file('export') });
+          pgKick(); location.hash = `#/fact-${d.tipo}/${r.id}`; return;
+        }
+        case 'ftrepetir': await api('POST', `/api/facturacion/controles/${d.id}/repetir`, { listado: await file('listado') }); closeModal(); pgKick(); return render();
+        case 'ftmarca': { await api('POST', '/api/facturacion/items/' + d.id, { hecho: true, nota: d.nota }); closeModal(); const x = FT.c.items.find((y) => String(y.id) === d.id); if (x) Object.assign(x, { revisado_por: S.user.email, revisado: new Date().toISOString(), nota_persona: d.nota.trim() }); return ftPintar(); }
+        case 'ftleer': if (!carp.length) return toast('Elegí una carpeta.', true); await api('POST', '/api/facturacion/leer', { carpetas: carp, para: 'buscar' }); closeModal(); toast('Leyendo la carpeta: el avance se ve abajo a la derecha'); return pgKick();
+        case 'ftajustes': await api('POST', '/api/facturacion/ajustes', d); toast('Ajustes guardados'); return render();
+      }
+    } finally { btn.disabled = false; btn.innerHTML = html; }
+  });
+});
+
 /* ====================== tareas en curso: barra de progreso ====================== */
 const PG = { prev: {}, timer: null, min: (() => { try { return localStorage.getItem('sv_pg_min') === '1'; } catch (e) { return false; } })(), ult: [], maxp: {}, tabHtml: '' };
 const pgDur = (s) => s == null ? '' : s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;

@@ -27,7 +27,8 @@ from .config import settings
 
 XLSX_EXTS = {".xlsx", ".xlsm"}
 EXTS = XLSX_EXTS | {".ods", ".xls"}
-SKIP_DIRS = {"_registros"}          # las carpetas obsoletas ya no se listan acá: las cubre es_carpeta_obsoleta (cualquier nombre con «obsolet»)
+PAPELERA_DRIVE = "Papelera SERVPORT"   # carpeta de la unidad de Google Drive donde la limpieza deja lo que saca (se puede deshacer)
+SKIP_DIRS = {"_registros", PAPELERA_DRIVE.lower()}          # las carpetas obsoletas ya no se listan acá: las cubre es_carpeta_obsoleta (cualquier nombre con «obsolet»)
 OBS = "OBSOLETO"
 
 
@@ -569,8 +570,36 @@ def roots_list(root):
     return [("", Path(root))] + [(n, Path(p)) for n, p in settings.extra_roots]
 
 
+DRIVE_LABEL = "Drive"
+
+
+def drive_base():
+    """Carpeta VIRTUAL donde se ubican las planillas de la unidad de Google Drive que no tienen acceso directo en Z: («@Drive/…» en pantalla).
+    No existe en el disco y ningún recorrido de carpetas la abre: solo sirve para darles una ruta estable a esas planillas."""
+    return Path(settings.data_dir) / "drive_virtual" / settings.google_unidad
+
+
+_NO_VALE_EN_RUTA = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def parte_virtual(nombre):
+    """Nombre de Drive como parte de una ruta virtual: Drive admite «/», «:» o «?» en un nombre y Windows no (se cambian por «_»)."""
+    return _NO_VALE_EN_RUTA.sub("_", str(nombre)).strip() or "_"
+
+
+def ruta_virtual(nombres):
+    """Ruta virtual (@Drive/…) de un archivo o carpeta de la unidad a partir de los nombres de sus carpetas desde la raíz (y el suyo)."""
+    return drive_base().joinpath(*[parte_virtual(n) for n in nombres])
+
+
+def es_de_drive(p):
+    return _nk(p).startswith(_nk(drive_base()) + "/")
+
+
 def to_rel(root, path):
     path = Path(path)
+    if es_de_drive(path):
+        return f"@{DRIVE_LABEL}/" + str(path.relative_to(drive_base())).replace("\\", "/")
     for label, base in roots_list(root):
         try:
             r = str(path.relative_to(base)).replace("\\", "/")
@@ -585,6 +614,8 @@ def to_rel(root, path):
 def from_rel(root, rel):
     if rel.startswith("@"):
         label, _, r = rel[1:].partition("/")
+        if label == DRIVE_LABEL and not any(n == label for n, _ in roots_list(root)[1:]):
+            return drive_base() / r
         for n, base in roots_list(root)[1:]:
             if n == label:
                 return base / r
@@ -1093,7 +1124,8 @@ def _drive_twin(root, d, p):
 
 
 # Tramos del 0 a 100 % del índice de planillas: así la barra es una sola, sube de corrido y no vuelve a cero al pasar de una etapa a la otra.
-_TRAMO_CARPETAS, _TRAMO_ACCESOS, _TRAMO_LEER = (0, 35), (35, 50), (50, 95)   # 95-100: planillas de Google Sheets
+_TRAMO_CARPETAS, _TRAMO_ACCESOS, _TRAMO_LEER = (0, 35), (35, 50), (50, 90)
+_TRAMO_GOOGLE_ACCESOS, _TRAMO_GOOGLE_UNIDAD = (90, 93), (93, 100)               # planillas de Google Drive: con acceso directo en Z: y el resto de la unidad
 
 
 def _avance_indice(etapa, hecho=None, total=None, tramo=None):
@@ -1142,7 +1174,8 @@ GOOGLE_EXT = ".gsheet"
 
 
 def es_google(p):
-    return Path(str(p)).suffix.lower() == GOOGLE_EXT
+    """True si la ruta es una planilla de Google Drive (ruta virtual): una Google Sheets (.gsheet) o una planilla de la carpeta virtual @Drive."""
+    return Path(str(p)).suffix.lower() == GOOGLE_EXT or es_de_drive(p)
 
 
 def google_de(d, p):
@@ -1175,7 +1208,6 @@ def _google_en_carpetas(root, d, scope):
     """Para aprobar un pedido: vuelve a mirar en Drive las planillas de Google de las carpetas del pedido (si cambiaron, se releen).
     -> ({ruta virtual: celdas}, omitidos)"""
     from . import google_drive as G
-    global _DIRTY
     data, omitidos = {}, []
     if not d.get("google") or not settings.google_indice or not G.configurado():
         return data, omitidos
@@ -1187,12 +1219,8 @@ def _google_en_carpetas(root, d, scope):
         try:
             m = G.metadatos(g["id"])
             sg = ("google", g["id"], m["modified"])
-            hit = _CACHE.get(str(vp))
-            if hit and tuple(hit[0]) == sg:
-                data[vp] = hit[1]
-            else:
-                data[vp] = G.celdas(g["id"])
-                _CACHE[str(vp)] = (sg, data[vp]); _DIRTY = True
+            _leer_google(G, vp, g["id"], sg, g.get("subida") or None, data,
+                         lambda lugar, why: omitidos.append({"file": to_rel(root, lugar), "why": "Google Sheets: " + why}))
         except Exception as e:
             omitidos.append({"file": to_rel(root, vp), "why": f"Google Sheets: no se pudo volver a leer ({str(e)[:140]})"})
     return data, omitidos
@@ -1202,12 +1230,12 @@ def indexar_google(root, d, avance=True):
     """-> ({ruta virtual: celdas}, omitidos, {clave: datos}). Sin credenciales de Google (o con GOOGLE_INDICE=0) no hace nada.
     Lee solo las planillas que cambiaron en Drive desde la última vez (firma = fecha de modificación de Drive). SOLO LECTURA."""
     from . import google_drive as G
-    global _DIRTY
     enlaces = sorted((l for l in d.get("links", []) if l.get("status") == "drive"), key=lambda l: _nk(l["lnk"]))
-    if not enlaces or not settings.google_indice or not G.configurado():
+    if not settings.google_indice or not G.configurado() or not (enlaces or settings.google_drive_completo):
         return {}, [], {}
     _load_cache()
     root = Path(root)
+    _GOOGLE_LEIDAS[0] = 0
     omitidos, info, por_id, res = [], {}, {}, {}
     try:
         ar = G.arbol()
@@ -1222,8 +1250,8 @@ def indexar_google(root, d, avance=True):
             pass
     n = len(enlaces)
     for k, l in enumerate(enlaces):
-        if avance and k % 10 == 0:
-            _avance_indice("Leyendo las planillas de Google Sheets", k, n, (95, 100))
+        if avance:
+            _avance_indice(_etapa_google("Google Sheets con acceso directo en Z:", k, n), k, n, _TRAMO_GOOGLE_ACCESOS)
         lnk = Path(l["lnk"])
         dato = l.get("drive_id") or l.get("raw") or ""
         if str(dato).lower().endswith((".gdoc", ".gslides")):
@@ -1257,25 +1285,89 @@ def indexar_google(root, d, avance=True):
         por_id[fid] = dato_g
         info[_nk(vp)] = dato_g
         sg = ("google", fid, meta["modified"])
-        hit = _CACHE.get(str(vp))
-        if hit and hit[0] == sg:
-            res[vp] = hit[1]
-            continue
-        bad = _FAILED.get(str(vp))
-        if bad and bad[0] == sg:
-            _omitir(vp, bad[1])
-            continue
-        try:
-            cells = G.celdas(fid)
-            _CACHE[str(vp)] = (sg, cells); res[vp] = cells; _DIRTY = True
-            _FAILED.pop(str(vp), None)
-        except Exception as e:
-            why = f"no se pudo leer ({type(e).__name__}: {str(e)[:120]})"
-            _FAILED[str(vp)] = (sg, why)
-            _omitir(vp, why)
+        _leer_google(G, vp, fid, sg, None, res, _omitir)
+        _avance_google(k + 1, n, "accesos directos a Google Sheets")
+    if ar and settings.google_drive_completo:      # el resto de la unidad: planillas sin acceso directo en Z:, en la carpeta virtual @Drive
+        sub = [(i, it) for i, it in ar["items"].items() if i not in por_id and (it["mime"] == G.MIME_HOJA or it["mime"] in G.SUBIDAS)]
+        for k, (fid, it) in enumerate(sorted(sub, key=lambda x: (G.ruta_en_drive(x[0], ar).lower(), x[0]))):
+            if avance:
+                _avance_indice(_etapa_google("planillas solo en Google Drive", k, len(sub)), k, len(sub), _TRAMO_GOOGLE_UNIDAD)
+            partes = G.partes_en_drive(fid, ar)
+            ruta_d = "/".join(partes)
+            if not partes or any(_skip_dir(x) for x in partes[:-1]):
+                continue                         # carpetas obsoletas: igual que en Z:, no entran al índice
+            subida = G.SUBIDAS.get(it["mime"])
+            nombre = partes[-1]
+            if subida:
+                nombre = nombre if nombre.lower().endswith(subida) else nombre + subida
+            else:
+                nombre = re.sub(r"\.gsheet$", "", nombre, flags=re.I) + GOOGLE_EXT
+            vp, n_igual = ruta_virtual(partes[:-1] + [nombre]), 2
+            while _nk(vp) in info:               # Drive admite dos planillas con el mismo nombre en una carpeta: la segunda entra como «… (2)» (igual que en la limpieza)
+                vp = ruta_virtual(partes[:-1] + [f"{Path(nombre).stem} ({n_igual}){Path(nombre).suffix}"])
+                n_igual += 1
+            dato_g = {"ruta": str(vp), "id": fid, "url": G.url_de(fid) if not subida else f"https://drive.google.com/file/d/{fid}/view",
+                      "nombre": it["name"], "lnks": [], "drive": ruta_d, "subida": subida or ""}
+            por_id[fid] = dato_g
+            info[_nk(vp)] = dato_g
+            _leer_google(G, vp, fid, ("google", fid, it["modified"]), subida, res, _omitir)
+            _avance_google(k + 1, len(sub), "planillas de la unidad de Drive")
     with _IDX_LOCK:
         save_cache()
     return res, omitidos, info
+
+
+_GOOGLE_LEIDAS = [0]
+
+
+def _etapa_google(que, hecho, total):
+    """Texto de la tarea «Índice» mientras se revisa Google Drive: cuántas se leyeron de nuevo (las demás salen de lo ya guardado)."""
+    leidas = _GOOGLE_LEIDAS[0]
+    return f"Revisando {que}" + (f" · {leidas} leídas de nuevo desde Drive (unas 55 por minuto, por el límite de Google)" if leidas else "")
+
+
+def _avance_google(hecho, total, que):
+    """Cada 20 planillas: guarda en disco lo leído (un corte no pierde lo hecho) y deja el avance en la consola del portal."""
+    if hecho % 20 == 0 or hecho == total:
+        with _IDX_LOCK:
+            save_cache()
+        if _GOOGLE_LEIDAS[0]:
+            print(f"[portal] Google: {hecho} de {total} {que} revisadas ({_GOOGLE_LEIDAS[0]} leídas de nuevo desde Drive)", flush=True)
+
+
+def _leer_google(G, vp, fid, sg, subida, res, _omitir):
+    """Celdas de una planilla de Google (Sheets por la API; subida = .xlsx/.ods/.xls: se baja a una carpeta temporal y se lee como un archivo local),
+    con caché por fecha de modificación en Drive."""
+    global _DIRTY
+    hit = _CACHE.get(str(vp))
+    if hit and tuple(hit[0]) == sg:
+        res[vp] = hit[1]
+        return
+    bad = _FAILED.get(str(vp))
+    if bad and tuple(bad[0]) == sg:
+        _omitir(vp, bad[1])
+        return
+    try:
+        if subida:
+            tmp = Path(tempfile.mkdtemp(prefix="drive_"))
+            try:
+                local = Path(G.bajar(fid, tmp / ("planilla" + subida)))
+                if subida == ".xls":
+                    local = convert_to_xlsx([local], tmp / "conv")[local]
+                cells = _read_xlsx_cells(local) if local.suffix.lower() in XLSX_EXTS else odsmod.OdsDoc(local).cells()
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            cells = G.celdas(fid)
+        _CACHE[str(vp)] = (sg, cells); res[vp] = cells; _DIRTY = True
+        _FAILED.pop(str(vp), None)
+        _GOOGLE_LEIDAS[0] += 1
+    except Exception as e:
+        why = f"no se pudo leer ({type(e).__name__}: {str(e)[:120]})"
+        transitorio = "429" in str(e) or (isinstance(e, RuntimeError) and subida == ".xls")   # cupo de Google o falta LibreOffice: se reintenta la próxima vez
+        if not transitorio:
+            _FAILED[str(vp)] = (sg, why)
+        _omitir(vp, why)
 
 
 def _snap_archivo():
@@ -1461,7 +1553,7 @@ def _build_sim(root, code, data, skipped, d):
                 e["via"] = v
             gs = google_de(d, p)
             if gs:
-                e["google"] = {"id": gs["id"], "url": gs["url"], "nombre": gs["nombre"], "drive": gs.get("drive", "")}
+                e["google"] = {"id": gs["id"], "url": gs["url"], "nombre": gs["nombre"], "drive": gs.get("drive", ""), "subida": gs.get("subida", "")}
                 gv = [dict(v, lnk=to_rel(root, v["lnk"])) for v in _via_google(gs)]
                 if gv:
                     e["via"] = gv                 # accesos directos a reapuntar si la planilla cambia de nombre (revisión)

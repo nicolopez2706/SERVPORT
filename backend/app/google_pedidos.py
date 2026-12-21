@@ -227,6 +227,8 @@ def trabajar(root, f, params, modo, bdir, factor, entrada):
     («done»|«unchanged», archivo, info, cantidad de cambios). entrada = {"by", "auth", "date", "order", "why"}."""
     G._exigir_escritura()
     g = f["google"]
+    if g.get("subida"):
+        raise ValueError(f"es una planilla {g['subida']} subida a Google Drive como archivo: el portal la lee pero todavía no la modifica. Cambiala a mano")
     fid = g["id"]
     vp = engine.from_rel(root, f["file"])
     bk = G.exportar_xlsx(fid, Path(bdir) / (f["file"].replace("@", "_extra_", 1) + ".xlsx"))

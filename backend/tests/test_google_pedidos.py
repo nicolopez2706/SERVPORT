@@ -63,6 +63,8 @@ class Drive:
         body = json.loads(cuerpo) if cuerpo else {}
         if path.endswith("/export"):
             return 200, b"PK-xlsx"
+        if q.get("alt") == ["media"]:
+            return 200, self.archivos[path.rsplit("/", 1)[1]]["bytes"]
         m = re.fullmatch(r"/drive/v3/files/([^/]+)/copy", path)
         if m:
             src = self.archivos[m.group(1)]
@@ -420,3 +422,61 @@ def test_inventario_de_drive_solo_lee(drv, tmp_path, monkeypatch, capsys):
     assert "Carpetas obsoletas (nombre con «obsolet» u «obs»): 1" in out and "más de una revisión fuera de OBSOLETO: 1" in out
     assert "dentro de carpetas obsoletas: 1" in out and drv.escrituras == 0
     assert (tmp_path / "data" / "informes_ldm" / "inventario_drive.csv").exists()
+
+
+# ------------------------------------------------------------------ toda la unidad de Drive en el índice (carpeta virtual @Drive)
+def _xlsx(filas):
+    import io
+    from openpyxl import Workbook
+    wb = Workbook(); ws = wb.active; ws.title = "Items"
+    for f in filas:
+        ws.append(f)
+    b = io.BytesIO(); wb.save(b)
+    return b.getvalue()
+
+
+def _unidad_con_sueltas(drv):
+    drv.archivos["SUELTA_ID_xxxxxxxxxxxxxxxxxxxxxx"] = {"name": "MDA200_L1V1R0_01-01-26", "mime": G.MIME_HOJA, "parents": [CARPETA], "trashed": False,
+                                                        "hojas": [{"id": 0, "titulo": "Items", "celdas": {(1, 1): "Código", (2, 1): "DIS206AA", (2, 2): "Disipador"}}]}
+    drv.archivos["SUBIDA_ID_xxxxxxxxxxxxxxxxxxxxxx"] = {"name": "MDA300_L1V1R0_01-01-26.xlsx", "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                        "parents": [CARPETA], "trashed": False, "bytes": _xlsx([["Codigo", "Descripcion"], ["DIS206AA", "Disipador"], ["SOLOSUB1", "x"]])}
+    drv.archivos["OBS_C"] = {"name": "OBSOLETO", "mime": G.MIME_CARPETA, "parents": [CARPETA], "trashed": False}
+    drv.archivos["VIEJA_ID_xxxxxxxxxxxxxxxxxxxxxxx"] = {"name": "MDA200_L1V0R9_01-01-20", "mime": G.MIME_HOJA, "parents": ["OBS_C"], "trashed": False,
+                                                        "hojas": [{"id": 0, "titulo": "Items", "celdas": {(1, 1): "DIS206AA"}}]}
+
+
+def test_toda_la_unidad_entra_al_indice(portal, drv, monkeypatch):
+    services, engine, links, docs = portal
+    _unidad_con_sueltas(drv)
+    data, skipped = engine.scan(docs)
+    rels = sorted(engine.to_rel(docs, p) for p in data if engine.es_google(p))
+    assert rels == ["@Drive/MDA100/MDA200_L1V1R0_01-01-26.gsheet", "@Drive/MDA100/MDA300_L1V1R0_01-01-26.xlsx",
+                    "MODULOS/MDA100/MDA100_L1V1R2_10-10-24.gsheet"]                     # la del acceso directo no se repite; OBSOLETO no entra
+    assert [i["file"] for i in engine.search_full(docs, "SOLOSUB1")["items"]] == ["@Drive/MDA100/MDA300_L1V1R0_01-01-26.xlsx"]
+    assert engine.from_rel(docs, "@Drive/MDA100/x.gsheet") == engine.drive_base() / "MDA100" / "x.gsheet"
+    monkeypatch.setenv("GOOGLE_DRIVE_COMPLETO", "0")
+    data, _ = engine.scan(docs)
+    assert sorted(engine.to_rel(docs, p) for p in data if engine.es_google(p)) == ["MODULOS/MDA100/MDA100_L1V1R2_10-10-24.gsheet"]
+
+
+def test_sin_z_igual_se_indexa_drive(drv, tmp_path, monkeypatch):
+    from app import engine
+    monkeypatch.setenv("DOCS_ROOT", str(tmp_path / "no_existe")); monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    engine.reset_cache(); G._arbol.update(momento=0.0, datos=None)
+    data, _ = engine.scan(tmp_path / "no_existe")
+    assert [engine.to_rel(tmp_path / "no_existe", p) for p in data] == ["@Drive/MDA100/MDA100_L1V1R2_10-10-24.gsheet"]
+    engine.reset_cache()
+
+
+def test_pedido_en_drive_sin_acceso_directo(portal, drv):
+    services, engine, links, docs = portal
+    _unidad_con_sueltas(drv)
+    ing, ger = services.get_user("ing@x"), services.get_user("ger@x")
+    o = services.create_order(ing, "codigo", {"from": "DIS206AA", "to": "DIS206BA", "rev_mode": "rev", "reason": "prueba"})
+    assert "@Drive/MDA100" in o["sim"]["folders"]
+    r = services.approve(ger, o["id"])
+    res = services.get_order(ger, o["id"])["result"]
+    assert r["status"] == "parcial"                                                       # la .xlsx subida a Drive todavía no se modifica
+    assert {Path(d["file"]).name for d in res["done"]} == {"MDA100_L1V1R2_10-10-24.gsheet", "MDA200_L1V1R0_01-01-26.gsheet"}
+    assert [Path(x["file"]).name for x in res["failed"]] == ["MDA300_L1V1R0_01-01-26.xlsx"] and "subida" in json.dumps(res["failed"], ensure_ascii=False)
+    assert drv.celdas("SUELTA_ID_xxxxxxxxxxxxxxxxxxxxxx")[(2, 1)] == "DIS206BA" and drv.archivos["SUELTA_ID_xxxxxxxxxxxxxxxxxxxxxx"]["name"].startswith("MDA200_L1V1R1_")

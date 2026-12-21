@@ -73,9 +73,9 @@ def _es_basura(nombre):
     return n.startswith(("~$", ".tmp_", ".~lock")) or n in _BASURA_NOMBRES
 
 
-def _familia_formato(ext):
-    """Las planillas son intercambiables entre sí (un .xls puede ser el mismo archivo que un .xlsx); el resto, solo con la misma extensión."""
-    return "planilla" if ext in PLANILLAS else ext
+def _familia_formato(ext, ruta=None):
+    """Las planillas son intercambiables entre sí (un .xls puede ser el mismo archivo que un .xlsx, o que un Google Sheets en Drive); el resto, solo con la misma extensión."""
+    return "planilla" if ext in PLANILLAS or (ext == GSHEET and ruta is not None and engine.es_de_drive(ruta)) else ext
 
 
 def _iso(ns):
@@ -181,7 +181,144 @@ def _rel(root, p):
     try:
         return engine.to_rel(root, p)
     except ValueError:
-        return str(p)
+        return "@" + engine.DRIVE_LABEL if engine._nk(p) == engine._nk(engine.drive_base()) else str(p)
+
+
+# ---------------------------------------------------------------- Google Drive: la unidad compartida con las MISMAS reglas que Z:
+# Con GOOGLE_DRIVE_COMPLETO=1 (y la cuenta de servicio configurada) el análisis también recorre la unidad de Drive (rutas «@Drive/…»): revisiones,
+# copias, carpetas de obsoletos, más de 10 años y más de 5 revisiones. Analizar es SOLO LECTURA. Ejecutar en Drive exige además GOOGLE_ESCRIBIR=1:
+# se mueve el archivo (mismo id, así los accesos directos con la dirección web siguen andando) a la carpeta OBSOLETO de su carpeta, o a la carpeta
+# «Papelera SERVPORT» de la unidad (nunca a la papelera de Google ni se borra). Todo queda en el registro de la limpieza y se puede deshacer.
+_DRV = {"archivos": {}, "carpetas": {}}           # del último recorrido de Drive: ruta virtual -> datos del archivo / id de la carpeta
+GSHEET = ".gsheet"
+
+
+def _drive_activo():
+    from . import google_drive as G
+    return bool(settings.google_indice and settings.google_drive_completo and G.configurado())
+
+
+def _ns_de(iso):
+    """'2026-12-20T10:00:00.000Z' -> nanosegundos (0 si no se entiende)."""
+    try:
+        return int(dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() * 1_000_000_000)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _es_pl(a):
+    """Planilla: .xlsx/.xlsm/.ods/.xls (en Z: o subida a Drive) o un Google Sheets de la unidad."""
+    return a.ext in PLANILLAS or (a.ext == GSHEET and engine.es_de_drive(a.ruta))
+
+
+def _es_de_drive(p):
+    return engine.es_de_drive(p) or engine._nk(p) == engine._nk(engine.drive_base())
+
+
+def _recorrer_drive(root):
+    """Mismo resultado que _recorrer(), para la unidad de Google Drive, con rutas virtuales (@Drive/…). Una o dos consultas a Drive (el mapa de la unidad)."""
+    from . import google_drive as G
+    if not _drive_activo():
+        _DRV.update(archivos={}, carpetas={})
+        return {}, []
+    try:
+        ar = G.arbol(forzar=True)                   # siempre lo último: de esto depende qué se mueve
+    except Exception as e:
+        _DRV.update(archivos={}, carpetas={})
+        return {}, [{"file": "@" + engine.DRIVE_LABEL, "sin_abrir": True, "motivo": f"no se pudo abrir la unidad de Google Drive ({str(e)[:160]}): no se analizó nada de Drive"}]
+    base, items = engine.drive_base(), ar["items"]
+    rutas = {ar["unidad"]: (base, False)}
+
+    def ruta_de(cid, vistos=()):
+        if cid in rutas:
+            return rutas[cid]
+        it = items.get(cid)
+        if not it or it["mime"] != G.MIME_CARPETA or cid in vistos or not it.get("parents"):
+            return None
+        padre = ruta_de(it["parents"][0], vistos + (cid,))
+        if padre is None or engine._skip_sistema(it["name"]):
+            rutas[cid] = None
+            return None
+        rutas[cid] = (padre[0] / engine.parte_virtual(it["name"]), padre[1] or engine.es_carpeta_obsoleta(it["name"]))
+        return rutas[cid]
+
+    carpetas = {base: {"archivos": [], "marcas": set(), "obs": False}}
+    ids_carpetas, archivos = {str(base): ar["unidad"]}, {}
+    for cid, it in items.items():
+        if it["mime"] == G.MIME_CARPETA:
+            r = ruta_de(cid)
+            if r and r[0] not in carpetas:
+                carpetas[r[0]] = {"archivos": [], "marcas": set(), "obs": r[1]}
+                ids_carpetas[str(r[0])] = cid
+    for fid, it in sorted(items.items(), key=lambda x: (x[1]["name"].lower(), x[0])):
+        if it["mime"] != G.MIME_HOJA and it["mime"] not in G.SUBIDAS:
+            continue
+        padre = (it.get("parents") or [""])[0]
+        r = ruta_de(padre) if padre else None
+        if not r:
+            continue
+        nombre = engine.parte_virtual(it["name"])
+        if it["mime"] == G.MIME_HOJA:
+            ext = GSHEET
+            nombre = nombre + GSHEET
+        else:
+            ext = Path(nombre).suffix.lower() if Path(nombre).suffix.lower() in PLANILLAS else G.SUBIDAS[it["mime"]]
+            nombre = nombre if nombre.lower().endswith(ext) else nombre + ext
+        ruta = r[0] / nombre
+        k = 2
+        while str(ruta) in archivos:              # Drive admite dos archivos con el mismo nombre en una carpeta: el segundo se muestra con «(2)»
+            ruta = r[0] / f"{Path(nombre).stem} ({k}){ext}"
+            k += 1
+        ns = _ns_de(it.get("modified"))
+        archivos[str(ruta)] = {"id": fid, "padre": padre, "mime": it["mime"], "nombre": it["name"], "ns": ns}
+        carpetas[r[0]]["archivos"].append(Archivo(ruta, ruta.name, ext, ns, 0, r[1]))
+    _DRV.update(archivos=archivos, carpetas=ids_carpetas)       # de una vez: quien esté ejecutando ve el recorrido anterior o este, nunca uno a medias
+    return carpetas, []
+
+
+def _drive_de(ruta):
+    m = _DRV["archivos"].get(str(ruta))
+    if m is None:
+        raise FileNotFoundError("ya no está")
+    return m
+
+
+def _celdas_drive(a):
+    """(celdas como las del índice, textos de «Control de cambios») de una planilla de Drive. SOLO LECTURA."""
+    from . import google_drive as G
+    m = _drive_de(a.ruta)
+    if m["mime"] == G.MIME_HOJA:
+        cells, ctl = [], ()
+        for h in G.grilla(m["id"]):
+            if h["titulo"] == engine.CTL_SHEET:
+                ctl = tuple(str(v).strip() for _k, v in sorted(h["celdas"].items()))
+                continue
+            cells.extend((h["titulo"], f"{G._col_letra(c - 1)}{f}", str(v).strip()) for (f, c), v in sorted(h["celdas"].items()))
+        return cells, ctl
+    tmp = Path(tempfile.mkdtemp(prefix="drivefirma_"))
+    try:
+        local = Path(G.bajar(m["id"], tmp / ("planilla" + a.ext)))
+        if a.ext == ".xls":
+            local = engine.convert_to_xlsx([local], tmp / "conv")[local]
+        cells = engine._read_xlsx_cells(local) if local.suffix.lower() in engine.XLSX_EXTS else ods.OdsDoc(local).cells()
+        return cells, _hoja_control(local)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _firma_drive(a):
+    clave = (str(a.ruta), a.mtime_ns, a.tam)
+    with _HASH_LOCK:
+        if clave in _FIRMAS:
+            return _FIRMAS[clave]
+    try:
+        cells, ctl = _celdas_drive(a)
+        firma = ("planilla", tuple(sorted((s, c, _norm_texto(t)) for s, c, t in cells)), ctl)
+    except Exception:
+        return None
+    with _HASH_LOCK:
+        _FIRMAS[clave] = firma
+    return firma
 
 
 def _abierto_estado(info, a):
@@ -281,6 +418,9 @@ def _firma_planillas(archivos):
     out = {a: None for a in archivos}
     por_bytes = {}
     for a in archivos:
+        if engine.es_de_drive(a.ruta):
+            out[a] = _firma_drive(a)
+            continue
         clave = (str(a.ruta), a.mtime_ns, a.tam)
         with _HASH_LOCK:
             vista = _FIRMAS.get(clave)
@@ -346,7 +486,7 @@ def _destino_enlace(a):
 def _firmas(grupo):
     """{Archivo: firma o None}: dos archivos con la misma firma tienen exactamente el mismo contenido."""
     out = {}
-    if grupo[0].ext in PLANILLAS:
+    if _es_pl(grupo[0]):
         return _firma_planillas(grupo)
     for a in grupo:
         if a.ext in ENLACES:
@@ -363,17 +503,31 @@ def _id(tipo, *partes):
     return hashlib.sha1("|".join([tipo, *map(str, partes)]).encode("utf-8")).hexdigest()[:16]
 
 
+def _url_drive(ruta):
+    from . import google_drive as G
+    m = _DRV["archivos"].get(str(ruta))
+    if not m:
+        return ""
+    return G.url_de(m["id"]) if m["mime"] == G.MIME_HOJA else f"https://drive.google.com/file/d/{m['id']}/view"
+
+
 def _ficha(root, a):
-    return {"rel": _rel(root, a.ruta), "ruta": str(a.ruta), "nombre": a.nombre, "ext": a.ext, "tam": a.tam,
-            "modificado": _iso(a.mtime_ns), "ts": a.mtime_ns // 1_000_000_000, "ns": a.mtime_ns}
+    d = {"rel": _rel(root, a.ruta), "ruta": str(a.ruta), "nombre": a.nombre, "ext": a.ext, "tam": a.tam,
+         "modificado": _iso(a.mtime_ns), "ts": a.mtime_ns // 1_000_000_000, "ns": a.mtime_ns}
+    if engine.es_de_drive(a.ruta):
+        d["url"] = _url_drive(a.ruta)
+    return d
 
 
 def _destino_obsoleto(carpeta):
     """Carpeta de obsoletos donde va un archivo de 'carpeta': la que ya existe (OBSOLETO, o Obsoletos…) o OBSOLETO si hay que crearla."""
-    try:
-        hijos = [c for c in carpeta.iterdir() if c.is_dir()]
-    except OSError:
-        hijos = []
+    if _es_de_drive(carpeta):
+        hijos = [Path(k) for k in _DRV["carpetas"] if Path(k).parent == Path(carpeta)]
+    else:
+        try:
+            hijos = [c for c in carpeta.iterdir() if c.is_dir()]
+        except OSError:
+            hijos = []
     for ok in (lambda n: n.lower() == "obsoleto", lambda n: n.lower() in ("obsoletos", "obsoleta", "obsoletas")):
         for c in hijos:
             if ok(c.name):
@@ -389,6 +543,8 @@ def _accion(root, a, tipo, keep, motivo, extra=None):
          "ruta": str(a.ruta), "keep": keep_txt, "motivo": motivo, "destino": str(destino), "modificado": _iso(a.mtime_ns),
          "tam": a.tam, "ns": a.mtime_ns, "overwrote": False,
          "keep_ruta": str(keep.ruta), "keep_ns": keep.mtime_ns, "keep_tam": keep.tam}
+    if engine.es_de_drive(a.ruta):
+        d["url"] = _url_drive(a.ruta)
     if extra:
         d.update(extra)
     return d
@@ -408,7 +564,7 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
     por_rev = set()
     familias = {}
     for a in archivos:
-        if a.ext in PLANILLAS:
+        if _es_pl(a):
             fi = engine.file_info(a.nombre)
             if fi:
                 familias.setdefault(fi["family"], []).append((fi, a))
@@ -428,9 +584,9 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
     # ---- 1b. duplicados
     grupos = {}
     for a in archivos:
-        if a in por_rev or a.ext not in COMPARABLES:           # la regla es solo para planillas (y sus accesos directos): fotos, PDF, planos, copias de seguridad de Altium… no se comparan
+        if a in por_rev or not (_es_pl(a) or a.ext in COMPARABLES):    # la regla es solo para planillas (y sus accesos directos): fotos, PDF, planos, copias de seguridad de Altium… no se comparan
             continue
-        grupos.setdefault((_familia_formato(a.ext), nombre_base(a.nombre)), []).append(a)
+        grupos.setdefault((_familia_formato(a.ext, a.ruta), nombre_base(a.nombre)), []).append(a)
     unidades = []                                       # cada unidad: archivos que quedan vigentes de un grupo de nombres parecidos
     for grupo in grupos.values():
         if len(grupo) < 2:
@@ -444,6 +600,8 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
         if any(f is None for f in firmas.values()):
             malos = ", ".join(a.nombre for a in grupo if firmas[a] is None)
             falta_lo = " (falta LibreOffice en esta PC para leer los .xls)" if any(a.ext == ".xls" and firmas[a] is None for a in grupo) and not engine.find_soffice() else ""
+            if not falta_lo and any(engine.es_de_drive(a.ruta) for a in grupo):
+                falta_lo = " (Google Drive no respondió: puede ser el límite de lecturas por minuto; volvé a analizar en un rato)"
             omitidos.append({"file": _rel(root, grupo[0].ruta), "motivo": f"parece haber copias, pero no se pudo leer el contenido de {malos}{falta_lo}: no se movió nada"})
             unidades.append((grupo, "omitido"))
             continue
@@ -489,7 +647,7 @@ def _analizar_carpeta(root, d, info, acciones, conflictos, omitidos):
         orden = sorted(archs, key=lambda a: (-a.mtime_ns, a.nombre.lower()))
         conflictos.append({"id": _id("conflicto", *[(_rel(root, a.ruta), a.mtime_ns, a.tam) for a in orden]),
                            "carpeta": _rel(root, d), "motivos": sorted(motivos), "archivos": [_ficha(root, a) for a in orden],
-                           "destino": str(_destino_obsoleto(d)[0]), "comparable": orden[0].ext in PLANILLAS and all(a.ext in PLANILLAS for a in orden)})
+                           "destino": str(_destino_obsoleto(d)[0]), "comparable": all(_es_pl(a) for a in orden)})
 
 
 def _analizar_obsoleta(root, info, vencidos, dudosos, omitidos, ahora):
@@ -544,7 +702,7 @@ def _analizar_excedentes(root, carpetas, vencidos, excedentes, omitidos):
     for padre, obs_dirs in hijos.items():
         vigentes = {}
         for a in carpetas[padre]["archivos"]:
-            if a.ext in PLANILLAS:
+            if _es_pl(a):
                 fi = engine.file_info(a.nombre)
                 if fi:
                     v = vigentes.get(fi["family"])
@@ -555,7 +713,7 @@ def _analizar_excedentes(root, carpetas, vencidos, excedentes, omitidos):
         fams = {}                                       # familia -> revisión -> [(Archivo, info de su carpeta)]
         for od in obs_dirs:
             for a in carpetas[od]["archivos"]:
-                if a.ext not in PLANILLAS:
+                if not _es_pl(a):
                     continue
                 fi = engine.file_info(a.nombre)
                 if fi and fi["family"] in vigentes:
@@ -589,6 +747,11 @@ def _analizar_ahora(root, ahora=None):
     t0 = time.monotonic()
     ahora = ahora or dt.datetime.now()
     carpetas, omitidos = _recorrer(root)
+    if _drive_activo():
+        progreso.avanzar("revisiones", etapa="Recorriendo la unidad de Google Drive")
+    c_drive, o_drive = _recorrer_drive(root)
+    carpetas.update(c_drive)
+    omitidos.extend(o_drive)
     progreso.fase("revisiones", 90, 100)
     progreso.avanzar("revisiones", 0, 0, "Comparando copias y revisiones")
     acciones, conflictos, vencidos, dudosos = [], [], [], []
@@ -599,7 +762,7 @@ def _analizar_ahora(root, ahora=None):
             _analizar_obsoleta(root, info, vencidos, dudosos, omitidos, ahora)
             continue
         for a in info["archivos"]:
-            if a.ext in PLANILLAS:
+            if _es_pl(a):
                 vigentes += 1
                 fi = engine.file_info(a.nombre)
                 if fi:
@@ -623,7 +786,17 @@ def _analizar_ahora(root, ahora=None):
             "vigentes": vigentes, "con_varias_versiones": sum(1 for v in familias_v.values() if len(v) > 1),
             "acciones": acciones, "conflictos": visibles, "vencidos": vencidos, "excedentes": excedentes, "espacio": _espacio(vencidos, excedentes),
             "max_revisiones_obsoletas": MAX_REVISIONES_OBSOLETAS, "fechas_dudosas": dudosos,
-            "omitidos": omitidos, "ignorados": n_ign, "papelera": str(settings.papelera_dir)}
+            "omitidos": omitidos, "ignorados": n_ign, "papelera": str(settings.papelera_dir),
+            "drive": _resumen_drive(c_drive, o_drive)}
+
+
+def _resumen_drive(c_drive, o_drive):
+    """Para la pantalla: si se revisó Google Drive, cuántas planillas, y si se puede ejecutar ahí (GOOGLE_ESCRIBIR)."""
+    from . import google_drive as G
+    if not _drive_activo():
+        return {"activo": False}
+    return {"activo": True, "unidad": settings.google_unidad, "error": (o_drive[0]["motivo"] if o_drive else ""), "carpetas": len(c_drive),
+            "planillas": sum(1 for i in c_drive.values() for a in i["archivos"]), "escritura": G.escritura_habilitada(), "papelera": engine.PAPELERA_DRIVE}
 
 
 _CACHE = {}
@@ -926,7 +1099,15 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
             if rel not in mantener:
                 tareas.append(("decision", {"id": c["id"], "file": rel, "ruta": f["ruta"], "ns": f["ns"], "tam": f["tam"], "keep": quedan,
                                             "motivo": "lo elegiste vos", "tipo": "decision"}))
+    drive_escribe = _drive_escribe()
     if dry_run:
+        if not drive_escribe:
+            for k, a in [t for t in tareas if engine.es_de_drive(t[1]["ruta"])]:
+                salida["omitidos"].append({"id": a.get("id", ""), "file": a["file"], "motivo": _MOTIVO_SIN_ESCRITURA})
+            for v in [v for v in a_papelera if engine.es_de_drive(v["ruta"])]:
+                salida["omitidos"].append({"id": v["id"], "file": v["file"], "motivo": _MOTIVO_SIN_ESCRITURA})
+            tareas = [t for t in tareas if not engine.es_de_drive(t[1]["ruta"])]
+            a_papelera = [v for v in a_papelera if not engine.es_de_drive(v["ruta"])]
         for k, a in tareas:
             salida["decididos" if k == "decision" else "moved"].append({"file": a["file"], "keep": a["keep"], "overwrote": False, "motivo": a["motivo"], "tipo": a["tipo"]})
         salida["vencidos"] = [{"file": v["file"], "modificado": v["modificado"], "anios": v.get("anios"), "tipo": v["tipo"], "tam": v["tam"]} for v in a_papelera]
@@ -938,6 +1119,18 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
     try:
         for k, a in tareas:
             src = Path(a["ruta"])
+            if engine.es_de_drive(src):
+                if not drive_escribe:
+                    salida["omitidos"].append({"id": a.get("id", ""), "file": a["file"], "motivo": _MOTIVO_SIN_ESCRITURA})
+                    continue
+                try:
+                    op = _obsoleto_drive(a)
+                    reg["operaciones"].append(op)
+                    salida["decididos" if k == "decision" else "moved"].append({"file": a["file"], "keep": a["keep"], "overwrote": False, "motivo": a["motivo"],
+                                                                              "tipo": a["tipo"], "destino": op["dst"]})
+                except Exception as e:
+                    salida["errores"].append({"file": a["file"], "motivo": _porque(e)})
+                continue
             try:
                 if not src.exists():
                     raise FileNotFoundError("ya no está")
@@ -959,6 +1152,21 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
         limite = _fecha_limite(ahora or dt.datetime.now())
         for v in a_papelera:
             src = Path(v["ruta"])
+            if engine.es_de_drive(src):
+                if not drive_escribe:
+                    salida["omitidos"].append({"id": v["id"], "file": v["file"], "motivo": _MOTIVO_SIN_ESCRITURA})
+                    continue
+                try:
+                    if v["tipo"] == "vencido":
+                        fecha = dt.datetime.fromtimestamp(v["ns"] / 1e9)
+                        if not (FECHA_MINIMA_CONFIABLE <= fecha < limite):
+                            raise ValueError(f"no tiene más de {ANIOS_VENCIMIENTO} años")
+                    op = _papelera_drive(v, sello)
+                    reg["operaciones"].append(op)
+                    salida["vencidos"].append({"file": v["file"], "modificado": v["modificado"], "anios": v.get("anios"), "tipo": v["tipo"], "tam": v["tam"], "papelera": op["dst"]})
+                except Exception as e:
+                    salida["errores"].append({"file": v["file"], "motivo": _porque(e)})
+                continue
             try:
                 if not src.exists():
                     raise FileNotFoundError("ya no está")
@@ -997,12 +1205,110 @@ def ejecutar(root, usuario, acciones=None, decisiones=None, dry_run=True, ahora=
     return salida
 
 
+_MOTIVO_SIN_ESCRITURA = "está en Google Drive y la edición de Google está apagada (GOOGLE_ESCRIBIR=1 en el .env para hacerlo desde el portal): no se movió"
+
+
+def _drive_escribe():
+    from . import google_drive as G
+    return _drive_activo() and G.escritura_habilitada()
+
+
+def _nombre_libre_drive(G, carpeta_id, nombre):
+    """El nombre tal cual si en esa carpeta de Drive no hay otro igual; si no, «nombre (2)», «nombre (3)»…"""
+    if not G.buscar_en_carpeta(carpeta_id, nombre):
+        return nombre
+    p = Path(nombre)
+    base, ext = (p.stem, p.suffix) if p.suffix.lower() in PLANILLAS else (nombre, "")
+    k = 2
+    while G.buscar_en_carpeta(carpeta_id, f"{base} ({k}){ext}"):
+        k += 1
+    return f"{base} ({k}){ext}"
+
+
+def _comprobar_drive(G, m, ns):
+    """Justo antes de mover: sigue en la misma carpeta y sin cambios desde el análisis (se vuelve a preguntar a Drive, sin usar lo recordado)."""
+    info = G.info_archivo(m["id"])
+    if info["trashed"] or m["padre"] not in info["parents"]:
+        raise FileNotFoundError("ya no está")
+    if _ns_de(G.metadatos(m["id"])["modified"]) != ns:
+        raise ValueError("cambió desde que lo viste")
+
+
+def _obsoleto_drive(a):
+    """Pasa una planilla de Drive a la carpeta de obsoletos de su carpeta (la crea si no hay). -> operación para el registro."""
+    from . import google_drive as G
+    src = Path(a["ruta"])
+    m = _drive_de(src)
+    if m["ns"] != a["ns"]:
+        raise ValueError("cambió desde que lo viste")
+    _comprobar_drive(G, m, a["ns"])
+    if a.get("keep_ruta"):
+        try:
+            k = _drive_de(a["keep_ruta"]) if engine.es_de_drive(a["keep_ruta"]) else None
+        except FileNotFoundError:
+            k = None
+        if engine.es_de_drive(a["keep_ruta"]) and (k is None or k["ns"] != a["keep_ns"]):
+            raise ValueError(f"el que tenía que quedar ({a['keep']}) cambió o ya no está: no se movió nada")
+    destino, _ = _destino_obsoleto(src.parent)
+    dest_id = _DRV["carpetas"].get(str(destino)) or G.carpeta(m["padre"], destino.name)
+    creada = None
+    if not dest_id:
+        dest_id = creada = G.carpeta(m["padre"], destino.name, crear=True)
+        _DRV["carpetas"][str(destino)] = dest_id
+    nombre = _nombre_libre_drive(G, dest_id, m["nombre"])
+    G.mover(m["id"], m["padre"], dest_id, nombre if nombre != m["nombre"] else None)
+    vista = nombre + (GSHEET if src.suffix.lower() == GSHEET else "")
+    return {"op": "obsoleto", "src": str(src), "dst": str(destino / vista), "carpeta_creada": str(destino) if creada else None,
+            "drive": {"id": m["id"], "de": m["padre"], "a": dest_id, "nombre": m["nombre"], "nombre_nuevo": nombre if nombre != m["nombre"] else None,
+                      "carpeta_creada_id": creada}}
+
+
+def _papelera_drive(v, sello):
+    """Lleva una planilla de una carpeta de obsoletos de Drive a «Papelera SERVPORT/<limpieza>» en la misma unidad (no a la papelera de Google)."""
+    from . import google_drive as G
+    src = Path(v["ruta"])
+    m = _drive_de(src)
+    if m["ns"] != v["ns"]:
+        raise ValueError("cambió desde que lo viste")
+    rel = Path(v["file"]).parts
+    if not any(engine.es_carpeta_obsoleta(x) for x in rel[:-1]):
+        raise ValueError("ya no está en una carpeta obsoleta")
+    _comprobar_drive(G, m, v["ns"])
+    unidad = _DRV["carpetas"].get(str(engine.drive_base()))
+    pap = G.carpeta(unidad, engine.PAPELERA_DRIVE, crear=True)
+    dest_id = G.carpeta(pap, sello, crear=True)
+    nombre = _nombre_libre_drive(G, dest_id, m["nombre"])
+    G.mover(m["id"], m["padre"], dest_id, nombre if nombre != m["nombre"] else None)
+    return {"op": "papelera", "src": str(src), "dst": f"Google Drive: {settings.google_unidad}/{engine.PAPELERA_DRIVE}/{sello}/{nombre}", "carpeta_creada": None,
+            "drive": {"id": m["id"], "de": m["padre"], "a": dest_id, "nombre": m["nombre"], "nombre_nuevo": nombre if nombre != m["nombre"] else None,
+                      "carpeta_creada_id": None}}
+
+
+def _deshacer_drive(o):
+    """Devuelve a su carpeta un archivo que la limpieza movió en Drive (y le devuelve el nombre si se lo cambió)."""
+    from . import google_drive as G
+    d = o["drive"]
+    info = G.info_archivo(d["id"])
+    if info["trashed"] or d["a"] not in info["parents"]:
+        raise FileNotFoundError("ya no está donde se había movido")
+    if G.buscar_en_carpeta(d["de"], d["nombre"]):
+        raise FileExistsError("ya hay otro archivo con ese nombre en su carpeta original")
+    G.mover(d["id"], d["a"], d["de"], d["nombre"] if d.get("nombre_nuevo") else None)
+    if d.get("carpeta_creada_id") and not G.tiene_contenido(d["carpeta_creada_id"]):
+        G.a_la_papelera(d["carpeta_creada_id"])
+
+
 def _destino_papelera(sello, rel):
     partes = [x for x in re.split(r"[\\/]+", rel.replace("@", "extra_", 1)) if x not in ("", ".", "..")]
     return settings.papelera_dir / sello / Path(*partes)
 
 
 def _porque(e):
+    from . import google_drive as G
+    if isinstance(e, G.NoConfigurado):
+        return "la edición de Google Drive está apagada o sin credenciales: " + str(e)
+    if isinstance(e, G.ConflictoEdicion) or (isinstance(e, (LookupError, RuntimeError)) and "Google" in str(e)):
+        return str(e)[:200]
     if isinstance(e, FileNotFoundError):
         return "ya no está"
     if isinstance(e, PermissionError):
@@ -1054,6 +1360,13 @@ def deshacer(sello, usuario):
     vueltos, errores = 0, []
     for o in reversed(reg["operaciones"]):
         src, dst = Path(o["src"]), Path(o["dst"])
+        if o.get("drive"):
+            try:
+                _deshacer_drive(o)
+                vueltos += 1
+            except Exception as e:
+                errores.append({"file": _rel(settings.docs_root, src), "motivo": _porque(e)})
+            continue
         try:
             if not dst.exists():
                 raise FileNotFoundError("ya no está donde se había movido")
@@ -1076,7 +1389,15 @@ def deshacer(sello, usuario):
 
 # ---------------------------------------------------------------- ver un caso: diferencias y descarga
 def _celdas(rutas):
-    data, _err = engine.index_files(list(rutas))
+    rutas = list(rutas)
+    locales = [r for r in rutas if not engine.es_de_drive(r)]
+    data, _err = engine.index_files(locales) if locales else ({}, {})
+    for r in rutas:
+        if engine.es_de_drive(r):
+            try:
+                data[r] = _celdas_drive(Archivo(r, r.name, r.suffix.lower(), 0, 0, False))[0]
+            except Exception:
+                pass
     return data
 
 
@@ -1142,6 +1463,11 @@ def archivo(root, rel):
     if not rel or "\x00" in rel:
         raise ValueError("Falta elegir el archivo.")
     p = engine.from_rel(root, rel)
+    if engine.es_de_drive(p):                           # en Google Drive: se abre en el navegador
+        url = _url_drive(p)
+        if not url:
+            raise LookupError("Ese archivo de Google Drive ya no está en el último análisis: volvé a analizar.")
+        return {"name": p.name, "url": url, "ruta": rel}
     real = Path(os.path.realpath(p))
     bases = [Path(os.path.realpath(b)) for _l, b in engine.roots_list(root)]
     if not any(real == b or b in real.parents for b in bases):

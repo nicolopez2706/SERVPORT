@@ -410,5 +410,7 @@ def init_db():
     # un solo «mes» por grupo, y una sola copia de cada tarea fija por proyecto (aunque dos pedidos lleguen a la vez)
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_mes ON cr_proyectos(grupo_id, mes) WHERE mes IS NOT NULL")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cr_plant_tarea ON cr_tareas(proyecto_id, plantilla_id) WHERE plantilla_id IS NOT NULL")
+    from .facturacion import SCHEMA as facturacion
+    con.executescript(facturacion)
     con.commit()
     con.close()

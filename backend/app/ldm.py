@@ -7,6 +7,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -130,17 +131,151 @@ def _productos(raiz, filtro_familia="", parar=None):
             nivel_actual = siguiente
         res.sort(key=lambda x: tuple(c.lower() for c in x[2].relative_to(raiz).parts))      # el orden de siempre (carpeta por carpeta)
         if res:
-            return res, True
+            return _sumar_drive(res, filtro_familia), True
         for fam in _hijos_dir(raiz):                                # sin carpetas de catálogo: familia/producto
             if filtro_familia and filtro_familia.lower() not in fam.name.lower():
                 continue
             for prod in _hijos_dir(fam):
                 res.append((fam.name, prod.name, prod))
-    return res, False
+    return _sumar_drive(res, filtro_familia), False
 
 
 def _codigo_de_carpeta(nombre):
     return nombre.split()[0] if nombre.strip() else nombre
+
+
+# ------------------------------------------------------------------ listas que viven en la unidad de Google Drive
+# Con GOOGLE_DRIVE_COMPLETO=1 el portal ve TODA la unidad (no solo lo que tiene acceso directo en Z:). Una lista de materiales que está en Drive
+# cuenta igual que una local: entra como candidata del producto (misma regla de versión y revisión) y, si el producto no tiene carpeta en Z:,
+# aparece como producto «solo en Drive». SOLO LECTURA.
+_DP = {"ar": None, "datos": None, "fallo": 0.0}
+ESPERA_TRAS_FALLO = 120                                  # segundos sin volver a preguntarle a Drive si no respondió (sin red no se frena cada carpeta)
+_DP_LOCK = threading.Lock()
+
+
+def _drive_activo():
+    return bool(settings.google_indice and settings.google_drive_completo and google_drive.configurado())
+
+
+def _parece_codigo(nombre):
+    """«RIT4H2MA 110 50 CD L» sí; «04 - SISTEMAS_CC» o «02 - Lista de materiales» no (el código de producto tiene letras y números)."""
+    c = _codigo_de_carpeta(nombre)
+    return len(c) >= 4 and any(ch.isdigit() for ch in c) and any(ch.isalpha() for ch in c) and not CARPETA_LISTA.search(nombre)
+
+
+def _es_lista(nombre, en_carpeta_de_lista):
+    if nombre.upper().startswith("HC-"):
+        return False
+    info = engine.file_info(nombre)
+    return nombre.upper().startswith("LDM") or bool(info and info["kind"] == "L") or en_carpeta_de_lista
+
+
+def _drive_productos():
+    """Carpetas de producto de la unidad de Drive que tienen listas de materiales (Google Sheets), fuera de las carpetas obsoletas.
+    -> {"carpetas": [...], "por_ruta", "por_nombre", "por_codigo"} o None (Drive apagado o sin acceso). Se arma una vez por mapa de la unidad."""
+    if not _drive_activo():
+        return None
+    if time.monotonic() - _DP["fallo"] < ESPERA_TRAS_FALLO:
+        return None
+    try:
+        ar = google_drive.arbol()
+    except Exception as e:
+        _DP["fallo"] = time.monotonic()
+        print(f"[portal] listas de materiales: no se pudo leer la unidad de Google Drive ({str(e)[:160]}); se sigue solo con Z:", flush=True)
+        return None
+    with _DP_LOCK:
+        if _DP["ar"] is ar:
+            return _DP["datos"]
+    items = ar["items"]
+
+    def cadena(fid):                                    # [(id, nombre)] de las carpetas, desde la raíz de la unidad hasta la del archivo
+        out, actual, vistos = [], (items[fid].get("parents") or [""])[0], set()
+        while actual in items and actual not in vistos:
+            vistos.add(actual)
+            out.append((actual, items[actual]["name"]))
+            actual = (items[actual].get("parents") or [""])[0]
+        return list(reversed(out)) if actual == ar["unidad"] else None
+
+    carpetas = {}
+    for fid, it in items.items():
+        if it["mime"] != google_drive.MIME_HOJA:
+            continue
+        ch = cadena(fid)
+        if not ch or any(_es_obsoleto(nm) or nm.lower() in SALTEAR_CARPETAS or engine._skip_sistema(nm) for _i, nm in ch):
+            continue
+        if not _es_lista(it["name"], any(CARPETA_LISTA.search(nm) for _i, nm in ch)):
+            continue
+        k = next((k for k in range(len(ch) - 1, -1, -1) if _parece_codigo(ch[k][1])), None)
+        if k is None:
+            continue                                    # sin carpeta de producto reconocible: no se adivina a qué producto pertenece
+        pid = ch[k][0]
+        c = carpetas.setdefault(pid, {"id": pid, "nombre": ch[k][1], "ruta": "/".join(nm for _i, nm in ch[:k + 1]), "partes": [nm for _i, nm in ch[:k + 1]],
+                                      "fam": "/".join(nm for _i, nm in ch[:k]), "listas": []})
+        info = engine.file_info(it["name"])
+        c["listas"].append({"id": fid, "nombre": it["name"], "modified": it.get("modified", ""), "clave": (info["v"], info["r"]) if info else (0, 0),
+                            "tag": info["tag"] if info else "", "ruta": c["ruta"] + "/" + "/".join(nm for _i, nm in ch[k + 1:] + [(fid, it["name"])]),
+                            "partes": [nm for _i, nm in ch] + [it["name"]]})
+    por_nombre, por_codigo = {}, {}
+    for c in carpetas.values():
+        c["listas"].sort(key=lambda x: (x["clave"], x["modified"]), reverse=True)
+        por_nombre.setdefault(google_drive._norm_nombre(c["nombre"]), []).append(c)
+        por_codigo.setdefault(_clave(_codigo_de_carpeta(c["nombre"])), []).append(c)
+    datos = {"carpetas": sorted(carpetas.values(), key=lambda c: c["ruta"].lower()),
+             "por_ruta": {"/".join(engine.parte_virtual(x) for x in c["partes"]).lower(): c for c in carpetas.values()},
+             "por_nombre": por_nombre, "por_codigo": por_codigo}
+    with _DP_LOCK:
+        _DP.update(ar=ar, datos=datos)
+    return datos
+
+
+def _ruta_drive(carpeta):
+    """Carpeta virtual de Drive (…\\drive_virtual\\<unidad>\\04 - X\\RIT…) -> '04 - X/RIT…'; '' si es una carpeta de Z:."""
+    try:
+        return Path(carpeta).relative_to(engine.drive_base()).as_posix() if engine.es_de_drive(carpeta) else ""
+    except ValueError:
+        return ""
+
+
+def _coincidencias_drive(dp, nombre, carpeta):
+    """Carpetas de Drive del mismo producto: por ruta (producto solo en Drive), por nombre completo, o por código si el nombre no coincide."""
+    rd = _ruta_drive(carpeta)
+    if rd:
+        c = dp["por_ruta"].get(rd.lower())
+        return [c] if c else []
+    exactas = dp["por_nombre"].get(google_drive._norm_nombre(nombre))
+    if exactas:
+        return exactas
+    cod = _codigo_de_carpeta(nombre).lower()             # por código solo si una de las dos carpetas se llama exactamente como el código («RIT4H2MA»)
+    return [c for c in dp["por_codigo"].get(_clave(cod), []) if google_drive._norm_nombre(c["nombre"]) == cod or google_drive._norm_nombre(nombre) == cod]
+
+
+def drive_de_producto(nombre, carpeta):
+    """(carpeta de Drive del producto o None, aviso). Si hay más de una posible no se elige ninguna (aviso)."""
+    dp = _drive_productos()
+    if not dp:
+        return None, ""
+    c = _coincidencias_drive(dp, nombre, carpeta)
+    if len(c) > 1:
+        return None, "en Google Drive hay más de una carpeta posible para este producto (" + ", ".join(x["ruta"] for x in c[:3]) + "): no se usó ninguna"
+    return (c[0] if c else None), ""
+
+
+def _sumar_drive(res, filtro_familia=""):
+    """Agrega los productos que tienen listas en Drive y ninguna carpeta en Z: (familia «Drive/…», carpeta virtual de Drive)."""
+    dp = _drive_productos()
+    if not dp:
+        return res
+    usadas = set()
+    for _fam, nom, carpeta in res:
+        usadas.update(c["id"] for c in _coincidencias_drive(dp, nom, carpeta))
+    for c in dp["carpetas"]:
+        if c["id"] in usadas:
+            continue
+        fam = "Drive/" + c["fam"] if c["fam"] else "Drive"
+        if filtro_familia and filtro_familia.lower() not in fam.lower():
+            continue
+        res.append((fam, c["nombre"], engine.ruta_virtual(c["partes"])))
+    return res
 
 
 def _candidatas(archivos):
@@ -315,6 +450,9 @@ def escanear_producto(fam, nombre, carpeta):
             google.append((clave[:2], clave[2], a, dato))
         elif not roto:
             roto = f"{a.name}: {dato}"
+    en_drive, aviso_drive = drive_de_producto(nombre, carpeta)
+    for li in (en_drive or {}).get("listas", []):          # después de los accesos directos: a igual versión gana el acceso directo de Z:
+        google.append((li["clave"], li["tag"], engine.ruta_virtual(li["partes"]), google_drive.url_de(li["id"]), li))
     mejor_local = max(cands, key=lambda c: (c[0], c[1]), default=None)
     mejor_google = max(google, key=lambda g: g[0], default=None)
     objetivo, via = (mejor_local[2], mejor_local[3]) if mejor_local else (None, "")
@@ -329,7 +467,7 @@ def escanear_producto(fam, nombre, carpeta):
         return fila
     if objetivo is None:
         fila["estado"] = "acceso_roto" if roto else "sin_lista"
-        fila["detalle"] = roto or "no se encontró ninguna lista de materiales fuera de OBSOLETO"
+        fila["detalle"] = (roto or "no se encontró ninguna lista de materiales fuera de OBSOLETO") + (f" · {aviso_drive}" if aviso_drive else "")
         return fila
     fila["otras_listas"] = max(0, len(cands) - 1)
     fila["archivo"], fila["via_acceso"] = str(objetivo), via
@@ -347,8 +485,12 @@ def escanear_producto(fam, nombre, carpeta):
     clave, texto = decision(r)
     fila["estado"] = "leida" if clave != "sin_filas" else "sin_filas"
     fila["pase"], fila["detalle"] = clave, texto + (f" · {r['aviso']}" if r.get("aviso") else "")
-    if google:
+    if any(len(g) < 5 for g in google):
         fila["detalle"] += " · además hay acceso a Google Sheets en la carpeta"
+    if any(len(g) == 5 for g in google):
+        fila["detalle"] += " · en Google Drive hay una versión anterior o igual de la lista"
+    if aviso_drive:
+        fila["detalle"] += f" · {aviso_drive}"
     return fila
 
 
@@ -376,6 +518,12 @@ def versiones_producto(carpeta):
     for a in accesos:
         tipo, dato = _resolver_acceso(a)
         items.append({"archivo": a.name, "via": {"google": "Google Sheets (acceso directo)", "archivo": "archivo local (acceso directo)", "roto": "acceso directo roto"}[tipo], "pth": a})
+    en_drive, _aviso = drive_de_producto(Path(carpeta).name, carpeta)
+    if en_drive:
+        con_acceso = {re.sub(r"\.gsheet.*$", "", it["archivo"], flags=re.I).strip().lower() for it in items if it["via"].startswith("Google Sheets")}
+        for li in en_drive["listas"]:
+            if li["nombre"].strip().lower() not in con_acceso:
+                items.append({"archivo": li["nombre"], "via": "Google Drive (sin acceso directo en Z:)", "pth": None})
     for it in items:
         i = engine.file_info(it["archivo"])
         it["tag"] = i["tag"] if i else ""
@@ -404,17 +552,18 @@ def versiones_producto(carpeta):
 
 def _desde_google(fila, mejor, local):
     """Lee la versión vigente desde Google Sheets (cuenta de servicio, solo lectura) y completa la fila como si fuera local."""
-    nombre = mejor[1] or mejor[2].name
-    fila["via_acceso"] = str(mejor[2])
+    de_drive = mejor[4] if len(mejor) > 4 else None       # lista de la unidad de Drive sin acceso directo en Z:
+    nombre = (de_drive or {}).get("nombre") or mejor[1] or mejor[2].name
+    fila["via_acceso"] = ("Google Drive: " + de_drive["ruta"]) if de_drive else str(mejor[2])
     try:
         try:
             ar = google_drive.arbol()                # mapa de la unidad (se reusa 5 minutos): evita una consulta por carpeta
         except Exception:
             ar = None
-        fid = google_drive.resolver_rapido(mejor[3], ar)
+        fid = de_drive["id"] if de_drive else google_drive.resolver_rapido(mejor[3], ar)
         if not fid:
             raise LookupError("no se pudo saber a qué archivo de Google apunta el acceso directo")
-        r = google_drive.analizar(fid)
+        r = _analizar_google(fid, (de_drive or {}).get("modified") or ((ar or {}).get("items", {}).get(fid) or {}).get("modified", ""))
     except Exception as e:
         fila["estado"] = "google_sin_acceso"
         fila["archivo"] = str(local or "")
@@ -429,8 +578,29 @@ def _desde_google(fila, mejor, local):
             fila["pct_" + k] = round(100 * r[k] / r["filas"], 1)
     clave, texto = decision(r)
     fila["estado"] = "leida" if clave != "sin_filas" else "sin_filas"
-    fila["pase"], fila["detalle"] = clave, texto + f" · leída desde Google Sheets ({nombre})" + (f" · {r['aviso']}" if r.get("aviso") else "")
+    origen = "Google Drive, sin acceso directo en Z:" if de_drive else "Google Sheets"
+    fila["pase"], fila["detalle"] = clave, texto + f" · leída desde {origen} ({nombre})" + (f" · {r['aviso']}" if r.get("aviso") else "")
     return fila
+
+
+def _analizar_google(fid, modificado):
+    """Colores de una lista de Google Sheets. Reusa la lectura anterior si en Drive no cambió (misma fecha de modificación): el segundo
+    recorrido solo vuelve a leer las listas que alguien tocó (Google limita las lecturas por minuto)."""
+    if not _cache_activa() or not modificado:
+        return google_drive.analizar(fid)
+    listas = _cache_listas()
+    clave = "google:" + fid
+    hit = listas.get(clave)
+    if hit and hit.get("m") == [modificado]:
+        with _CL:
+            _C["reusadas"] += 1
+        return copy.deepcopy(hit["r"])
+    r = google_drive.analizar(fid)
+    with _CL:
+        _C["leidas"] += 1
+        listas[clave] = {"m": [modificado], "r": r}
+        _C["sucio"] = True
+    return r
 
 
 def leer_filas_de(fila, maximo=400):

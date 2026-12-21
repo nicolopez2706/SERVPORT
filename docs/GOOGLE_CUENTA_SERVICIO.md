@@ -79,6 +79,14 @@ Aun así el portal **no edita solo**: un agente deja una *propuesta de correcci�
 - Una planilla que no se pudo leer aparece en «omitidos» con el motivo, empezando por «Google Sheets:».
 - En un pedido, las planillas de Google que tienen el código se muestran con la etiqueta «Google Sheets» (enlace para abrirla).
 
+### Toda la unidad de Drive (carpeta virtual «@Drive»)
+- Además de las planillas con acceso directo en `Z:`, el índice suma **todas** las planillas de la unidad: las Google Sheets y las planillas subidas como
+  archivo (`.xlsx`, `.xlsm`, `.ods`, `.xls`; se bajan a una carpeta temporal para leerlas, y los `.xls` necesitan LibreOffice). Aparecen bajo `@Drive/…`
+  con la misma estructura de carpetas que en Drive. Las que ya tienen acceso directo en `Z:` no se repiten. Las carpetas obsoletas no entran (igual que en `Z:`).
+- Funciona aunque la PC no tenga `Z:`.
+- `GOOGLE_DRIVE_COMPLETO=0` vuelve a dejar solo las planillas con acceso directo.
+- **Limitación:** las planillas **subidas** a Drive se leen, pero un pedido todavía no las modifica (quedan como pendientes con el motivo). Las Google Sheets sí.
+
 ## Pedidos sobre Google Sheets (fase 2)
 Con `GOOGLE_ESCRIBIR=1`, un pedido aprobado modifica las planillas de Google con la **misma regla** que los archivos locales (`backend/app/google_pedidos.py`):
 - **Respaldo:** antes de tocar nada se baja una copia `.xlsx` a la carpeta de respaldos del pedido.

@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
 import re
 import traceback
 
-from . import agentes, assistant, borrado, cronos, cruce_amarillos, cruce_ejecutar, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, informe_pedido, lexa, magnus, pase_azul, produccion, progreso, services, zstats
+from . import agentes, assistant, borrado, cronos, cruce_amarillos, cruce_ejecutar, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, facturacion, facturacion_lexa, informe_pedido, lexa, magnus, pase_azul, produccion, progreso, services, zstats
 from .config import settings
 from .permissions import PERMS, ROLES, PermissionDenied, require
 from .security import make_token, read_token
@@ -208,6 +208,25 @@ ROUTES = [
     ("GET", r"/api/crono/informe", lambda u, m, q, b: cronos.informe(u, q)),
     ("GET", r"/api/crono/exportar", lambda u, m, q, b: cronos.exportar(u, q)),
     ("GET", r"/api/crono/auditoria", lambda u, m, q, b: cronos.auditoria(u, q)),
+    # ------------------------- Facturación (facturas de proveedores contra Magnus) -------------------------
+    ("GET", r"/api/facturacion/panel", lambda u, m, q, b: facturacion.panel(u)),
+    ("GET", r"/api/facturacion/carpetas", lambda u, m, q, b: facturacion.carpetas(u, q.get("periodo", ""))),
+    ("GET", r"/api/facturacion/ajustes", lambda u, m, q, b: facturacion.ver_ajustes(u)),
+    ("POST", r"/api/facturacion/ajustes", lambda u, m, q, b: facturacion.guardar_ajustes(u, b)),
+    ("GET", r"/api/facturacion/controles", lambda u, m, q, b: facturacion.listar(u, q.get("tipo", ""))),
+    ("POST", r"/api/facturacion/controles", lambda u, m, q, b: facturacion.crear_control(u, b)),
+    ("GET", r"/api/facturacion/controles/(\d+)", lambda u, m, q, b: facturacion.ver(u, int(m[0]))),
+    ("POST", r"/api/facturacion/controles/(\d+)/repetir", lambda u, m, q, b: facturacion.repetir(u, int(m[0]), b)),
+    ("GET", r"/api/facturacion/controles/(\d+)/excel", lambda u, m, q, b: facturacion.exportar(u, int(m[0]))),
+    ("POST", r"/api/facturacion/items/(\d+)", lambda u, m, q, b: facturacion.marcar(u, int(m[0]), b)),
+    ("GET", r"/api/facturacion/archivo", lambda u, m, q, b: facturacion.archivo(u, q.get("rel", ""))),
+    ("GET", r"/api/facturacion/buscar", lambda u, m, q, b: facturacion.buscar(u, q.get("texto", ""))),
+    ("POST", r"/api/facturacion/leer", lambda u, m, q, b: facturacion.leer_carpeta(u, b)),
+    ("GET", r"/api/facturacion/nombres", lambda u, m, q, b: facturacion.proponer(u, q.get("carpeta", ""))),
+    ("POST", r"/api/facturacion/nombres", lambda u, m, q, b: facturacion.renombrar(u, b)),
+    ("GET", r"/api/facturacion/nombres/historial", lambda u, m, q, b: facturacion.historial_nombres(u)),
+    ("POST", r"/api/facturacion/nombres/deshacer", lambda u, m, q, b: facturacion.deshacer(u, b.get("lote"))),
+    ("POST", r"/api/facturacion/lexa", lambda u, m, q, b: facturacion_lexa.consultar(u, b)),
 ]
 _COMPILED = [(meth, re.compile("^" + pat + "$"), fn) for meth, pat, fn in ROUTES]
 

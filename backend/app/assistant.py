@@ -14,7 +14,7 @@ Cómo está pensado (importante para quien lo mantenga):
 import re
 import unicodedata
 
-from . import ayuda as ayuda_mod, derivaciones, pase_azul, services, zstats
+from . import ayuda as ayuda_mod, derivaciones, facturacion_lexa, pase_azul, services, zstats
 from .permissions import can, require
 
 MAX_TEXTO = 600
@@ -450,6 +450,9 @@ def responder(user, texto):
     texto = (texto or "").strip()[:MAX_TEXTO]
     if not texto:
         raise ValueError("Escribí tu consulta.")
+    de_facturas = facturacion_lexa.desde_asistente(user, texto)
+    if de_facturas:
+        return de_facturas
     intencion, d = interpretar(texto)
     if intencion == "saludo" or intencion == "nada":
         return _ayuda(user)

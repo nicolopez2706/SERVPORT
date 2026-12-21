@@ -346,6 +346,11 @@ class Settings:
         return os.getenv("GOOGLE_UNIDAD", "").strip() or "Doc_Productos"
 
     @property
+    def google_drive_completo(self):
+        """GOOGLE_DRIVE_COMPLETO=0: del Drive solo entran al índice las planillas con acceso directo en Z:. Por defecto entra toda la unidad (carpeta @Drive)."""
+        return os.getenv("GOOGLE_DRIVE_COMPLETO", "").strip() != "0"
+
+    @property
     def google_indice(self):
         """GOOGLE_INDICE=0 deja las planillas de Google Sheets fuera del índice de búsqueda (por defecto entran si hay credenciales)."""
         return os.getenv("GOOGLE_INDICE", "").strip() != "0"
@@ -396,6 +401,25 @@ class Settings:
             return max(1, int(os.getenv("PASE_AZUL_PLAZO_DIAS", "7")))
         except ValueError:
             return 7
+
+    # ---------------- Facturación (ver facturacion.py)
+    @property
+    def facturas_root(self):
+        """FACTURAS_ROOT: carpeta con las facturas de proveedores (una subcarpeta por mes). Vacío = la sección Facturación avisa que falta configurarla."""
+        return os.getenv("FACTURAS_ROOT", "").strip().strip('"')
+
+    @property
+    def fact_hilos(self):
+        """FACT_HILOS=n (por defecto 3, de 1 a 6)  Facturas que se leen a la vez."""
+        try:
+            return max(1, min(6, int(os.getenv("FACT_HILOS", "3"))))
+        except ValueError:
+            return 3
+
+    @property
+    def fact_segundo_plano(self):
+        """FACT_SEGUNDO_PLANO=1 (por defecto)  La lectura de facturas corre por detrás, con barra de progreso. 0 = esperar hasta el final (solo para pruebas)."""
+        return os.getenv("FACT_SEGUNDO_PLANO", "1").strip().lower() not in ("0", "false", "no", "off")
 
     @property
     def db_path(self):

@@ -108,6 +108,20 @@ def _dormir(seg):                              # los tests lo reemplazan para no
     time.sleep(seg)
 
 
+CONSULTAS_SHEETS_POR_MINUTO = 55               # Google Sheets admite unas 60 consultas por minuto por cuenta: se va un poco más despacio para no llegar al límite
+_ritmo = {"ultimo": 0.0}
+_ritmo_lock = threading.Lock()
+
+
+def _esperar_turno():
+    """Espacia las consultas a Google Sheets (todas: lecturas y escrituras, de todos los módulos y hilos a la vez)."""
+    with _ritmo_lock:
+        falta = _ritmo["ultimo"] + 60.0 / CONSULTAS_SHEETS_POR_MINUTO - time.monotonic()
+        if falta > 0:
+            _dormir(falta)
+        _ritmo["ultimo"] = time.monotonic()
+
+
 def _api(metodo, url, params=None, cuerpo=None):
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params, doseq=True)
@@ -115,6 +129,8 @@ def _api(metodo, url, params=None, cuerpo=None):
     if cuerpo is not None:
         datos = json.dumps(cuerpo).encode("utf-8")
     for espera in ESPERAS_REINTENTO + (None,):
+        if url.startswith(SHEETS):
+            _esperar_turno()
         cab = {"Authorization": "Bearer " + _token()}
         if datos is not None:
             cab["Content-Type"] = "application/json"
@@ -207,6 +223,8 @@ def resolver(dato):
 # ------------------------------------------------------------------ mapa de la unidad compartida (para resolver accesos directos sin una consulta por carpeta)
 MIME_HOJA = "application/vnd.google-apps.spreadsheet"
 MIME_CARPETA = "application/vnd.google-apps.folder"
+SUBIDAS = {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx", "application/vnd.ms-excel.sheet.macroEnabled.12": ".xlsm",
+           "application/vnd.ms-excel": ".xls", "application/vnd.oasis.opendocument.spreadsheet": ".ods"}     # planillas subidas a Drive como archivo
 ARBOL_TTL = 300
 _arbol = {"momento": 0.0, "datos": None}
 
@@ -231,7 +249,7 @@ def arbol(forzar=False):
     items, token = {}, ""
     while True:
         params = {"corpora": "drive", "driveId": unidad, "includeItemsFromAllDrives": "true", "supportsAllDrives": "true", "pageSize": 1000,
-                  "q": f"trashed = false and (mimeType = '{MIME_CARPETA}' or mimeType = '{MIME_HOJA}')",
+                  "q": "trashed = false and (" + " or ".join(f"mimeType = '{m}'" for m in (MIME_CARPETA, MIME_HOJA, *SUBIDAS)) + ")",
                   "fields": "nextPageToken,files(id,name,mimeType,parents,modifiedTime)"}
         if token:
             params["pageToken"] = token
@@ -251,15 +269,20 @@ def arbol(forzar=False):
     return datos
 
 
-def ruta_en_drive(file_id, ar):
-    """'04 - SISTEMAS_CC/RIT4H2MA/RIT4H2MA_L2V2R1' (carpetas desde la raíz de la unidad) o '' si el archivo no está en el mapa."""
+def partes_en_drive(file_id, ar):
+    """['04 - SISTEMAS_CC', 'RIT4H2MA', 'RIT4H2MA_L2V2R1'] (nombres de las carpetas desde la raíz de la unidad y el del archivo) o [] si no está en el mapa."""
     partes, actual, vistos = [], file_id, set()
     while actual in ar["items"] and actual not in vistos:
         vistos.add(actual)
         it = ar["items"][actual]
         partes.append(it["name"])
         actual = it["parents"][0] if it["parents"] else ""
-    return "/".join(reversed(partes)) if actual == ar["unidad"] else ""
+    return list(reversed(partes)) if actual == ar["unidad"] else []
+
+
+def ruta_en_drive(file_id, ar):
+    """'04 - SISTEMAS_CC/RIT4H2MA/RIT4H2MA_L2V2R1' (carpetas desde la raíz de la unidad) o '' si el archivo no está en el mapa."""
+    return "/".join(partes_en_drive(file_id, ar))
 
 
 def _id_en_arbol(dato, ar):
@@ -463,6 +486,21 @@ def rango(hoja, celda):
     return "'" + str(hoja).replace("'", "''") + "'!" + celda
 
 
+def bajar(file_id, destino):
+    """Baja una planilla SUBIDA a Drive como archivo (.xlsx/.ods/.xls) para leerla en el portal. SOLO LECTURA (no cambia nada en Google)."""
+    url = f"{DRIVE}/files/{file_id}?" + urllib.parse.urlencode({"alt": "media", "supportsAllDrives": "true"})
+    for espera in ESPERAS_REINTENTO + (None,):
+        cod, raw = _pedir_http("GET", url, None, {"Authorization": "Bearer " + _token()})
+        if cod not in (429, 500, 502, 503, 504) or espera is None:
+            break
+        _dormir(espera)
+    if cod != 200:
+        raise RuntimeError(f"Google no dejó bajar el archivo (código {cod}): " + _msg_error(raw))
+    from pathlib import Path
+    Path(destino).write_bytes(raw)
+    return str(destino)
+
+
 def exportar_xlsx(file_id, destino):
     """Copia de respaldo de la planilla como .xlsx en el disco del portal (no cambia nada en Google)."""
     url = f"{DRIVE}/files/{file_id}/export?" + urllib.parse.urlencode(
@@ -547,3 +585,19 @@ def cambios_de_hojas(file_id, pedidos):
     """spreadsheets.batchUpdate (agregar/borrar hojas o filas). Devuelve las respuestas."""
     _exigir_escritura()
     return _api("POST", f"{SHEETS}/{file_id}:batchUpdate", cuerpo={"requests": pedidos}).get("replies", [])
+
+
+# ------------------------------------------------------------------ revisiones y obsoletos en la unidad (limpieza). Mover exige GOOGLE_ESCRIBIR=1
+def mover(file_id, de, a, nombre=None):
+    """Pasa el archivo de la carpeta «de» a la carpeta «a» (mismo id: los accesos directos que guardan la dirección web siguen andando).
+    «nombre»: si en el destino ya hay uno que se llama igual, se lo renombra al moverlo."""
+    _exigir_escritura()
+    _api("PATCH", f"{DRIVE}/files/{file_id}", {"supportsAllDrives": "true", "fields": "id", "addParents": a, "removeParents": de},
+         cuerpo={"name": nombre} if nombre else {})
+
+
+def tiene_contenido(padre):
+    """True si la carpeta tiene algo adentro (sin contar la papelera). SOLO LECTURA."""
+    r = _api("GET", DRIVE + "/files", {"q": f"'{padre}' in parents and trashed = false", "fields": "files(id)", "pageSize": 1, "corpora": "allDrives",
+                                       "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"})
+    return bool(r.get("files"))

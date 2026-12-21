@@ -8,7 +8,7 @@ enlace: #/inicio
 - **Comercial** es **dueño de la lista de precios (LP)**; cotiza y gestiona clientes (en Salesforce).
 - **Producción** fabrica **solo los pedidos en azul**, con las planillas y controles de calidad intermedios.
 - **Gerencia** aprueba, decide excepciones y prioridades, y ve la auditoría.
-- **Administración** trabaja facturación, compras, retenciones y demás tareas del mes; en SERVPORT usa solo Cronos. Lexa **no ve datos de Administración**.
+- **Administración** trabaja facturación, compras, retenciones y demás tareas del mes; en SERVPORT usa Cronos y Facturación. El agente externo **no ve datos de Administración**: las preguntas sobre facturas las contesta el propio portal.
 - **Sistemas** mantiene el portal, los accesos, Magnus/Google/Slack/n8n y los usuarios (Nico).
 - **Calidad** mantiene el sistema de gestión: fichas de proceso (FP 01 a FP 12), procedimientos generales e instructivos numerados (por ejemplo I.FP02.01 es el instructivo de codificación de cargadores RC).
 
