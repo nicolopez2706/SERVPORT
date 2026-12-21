@@ -45,6 +45,10 @@ class GoogleDoc:
         self.escritos = {}                       # (hoja, fila, col) -> [antes, después]
         self.control = None
         self.control_info = None
+        self.formatos = []                       # [(hoja, fila, col, '#RRGGBB' anterior)]: celdas a las que se les saca el relleno
+
+    def hoja(self, titulo):
+        return next((h for h in self.hojas if h["titulo"] == titulo), None)
 
     def _de_datos(self):
         return [h for h in self.hojas if h["titulo"] != CTL]
@@ -126,6 +130,8 @@ class GoogleDoc:
                 raise G.ConflictoEdicion(f"la celda {_coord(f, c)} de «{t}» ahora dice «{actual}» y no «{antes if antes is not None else ''}»: "
                                          "alguien cambió la planilla. No se modificó nada.")
         G.escribir_valores(self.id, [(rg, self.escritos[k][1]) for rg, k in zip(rangos, claves)])
+        if self.formatos:
+            G.cambios_de_hojas(self.id, [_pedido_relleno(self.hoja(t)["id"], f, c, None) for t, f, c, _h in self.formatos])
         if self.control:
             ctl = next((h for h in self.hojas if h["titulo"] == CTL), None)
             if ctl is None:
@@ -138,6 +144,77 @@ class GoogleDoc:
                 G.escribir_valores(self.id, [(G.rango(CTL, f"A{fila}:G{fila}"), self.control)])
                 self.control_info = {"hoja_creada": False, "sheet_id": ctl["id"], "fila": fila}
         return [{"rango": rg, "antes": self.escritos[k][0], "despues": self.escritos[k][1]} for rg, k in zip(rangos, claves)]
+
+
+def _rgb(h):
+    h = h.lstrip("#")
+    return {"red": int(h[0:2], 16) / 255, "green": int(h[2:4], 16) / 255, "blue": int(h[4:6], 16) / 255}
+
+
+def _pedido_relleno(sheet_id, f, c, hex_color):
+    """repeatCell sobre una celda: hex_color=None saca el relleno; '#RRGGBB' lo pone (para revertir)."""
+    formato = {"backgroundColor": _rgb(hex_color)} if hex_color else {}
+    return {"repeatCell": {"range": {"sheetId": sheet_id, "startRowIndex": f - 1, "endRowIndex": f, "startColumnIndex": c - 1, "endColumnIndex": c},
+                           "cell": {"userEnteredFormat": formato},
+                           "fields": "userEnteredFormat.backgroundColor" + ("" if hex_color else ",userEnteredFormat.backgroundColorStyle")}}
+
+
+class _EdGoogle:
+    """Editor del cruce para Google Sheets (misma interfaz que cruce_ejecutar._EdXlsx): trabaja sobre GoogleDoc y los colores leídos."""
+
+    def __init__(self, doc, titulo, filas):
+        self.doc, self.titulo, self.filas = doc, titulo, filas
+        self.h = doc.hoja(titulo)
+        if self.h is None:
+            raise ValueError(f"no se encontró la hoja «{titulo}» en la planilla de Google")
+
+    def cambiar_codigo(self, n, col, viejo, nuevo):
+        from . import magnus_articulos as ma
+        v = self.h["celdas"].get((n, col))
+        if isinstance(v, str) and v.startswith("="):
+            return "el código es una fórmula: cambialo a mano"
+        if ma.solo_alfanum(str(v if v is not None else "")) != ma.solo_alfanum(viejo):
+            return f"la celda {_coord(n, col)} no tiene el código esperado"
+        self.doc._poner(self.h, n, col, nuevo)
+        return {"sheet": self.titulo, "cell": _coord(n, col), "before": "" if v is None else str(v), "after": nuevo}
+
+    def quitar_amarillo(self, n, _ancho):
+        from . import bom_colores as bc
+        out = []
+        for j, (_t, h) in enumerate(self.filas[n - 1] if 1 <= n <= len(self.filas) else []):
+            if h and bc.hex_a_clase(h) == "amarillo":
+                self.doc.formatos.append((self.titulo, n, j + 1, h))
+                out.append({"sheet": self.titulo, "cell": _coord(n, j + 1), "before": f"relleno {h}", "after": "sin relleno"})
+        return out
+
+
+def trabajar_cruce(root, f, items, bdir, entrada):
+    """Pedido del «Cruce con Magnus» sobre una lista de Google Sheets: misma lógica que cruce_ejecutar.aplicar (mismas comprobaciones por fila),
+    guardado en el lugar (sin cambiar el nombre) con respaldo y «Control de cambios». Devuelve la tupla de services._execute."""
+    from . import cruce_ejecutar
+    G._exigir_escritura()
+    rutas = {str(i.get("ruta") or "") for i in items}
+    if len(rutas) != 1 or not next(iter(rutas)).lower().startswith("google:"):
+        raise ValueError("las filas de esta planilla de Google vinieron mal: volvé a correr el cruce")
+    fid = next(iter(rutas))[7:]
+    bk = G.exportar_xlsx(fid, Path(bdir) / (f["file"].replace("@", "_extra_", 1) + ".xlsx"))
+    titulo, filas, _ = G.leer_filas_crudas(fid, maximo=None)
+    doc = GoogleDoc(fid)
+    changes, what, omitidas = cruce_ejecutar._aplicar_en(titulo, filas, _EdGoogle(doc, titulo, filas), items)
+    info = {"bk": bk}
+    if omitidas:
+        info["filas_omitidas"] = omitidas
+    if not changes:
+        return ("unchanged", f["file"], None, 0)
+    nombre = G.info_archivo(fid)["name"]
+    doc.write_control(dict(entrada, what=what, rev=(engine.file_info(nombre) or {}).get("tag", "—")))
+    gi = {"id": fid, "modo": "inplace", "nombre_antes": nombre, "nombre_despues": nombre, "copia": "", "obs_previos": []}
+    gi["escritos"] = doc.guardar()
+    gi["formatos"] = [{"sheet_id": doc.hoja(t)["id"], "fila": fl, "col": c, "antes": h} for t, fl, c, h in doc.formatos]
+    gi["control"] = doc.control_info
+    vp = str(engine.from_rel(root, f["file"]))
+    info.update(google=gi, obs_prev=None, orig=vp, new=vp, obsoleto=None, obs_overwrote=False, cells=len(changes), file=f["file"])
+    return ("done", f["file"], info, len(changes))
 
 
 def via_de(g):
@@ -246,6 +323,8 @@ def restaurar(item):
         G.a_la_papelera(gi["copia"])
         return
     _volver_celdas(gi["id"], gi.get("escritos", []), gi.get("control"))
+    if gi.get("formatos"):                       # el cruce había sacado rellenos amarillos: vuelven
+        G.cambios_de_hojas(gi["id"], [_pedido_relleno(x["sheet_id"], x["fila"], x["col"], x["antes"]) for x in gi["formatos"]])
     if gi["modo"] == "rev":
         if gi["nombre_despues"] != gi["nombre_antes"]:
             G.renombrar(gi["id"], gi["nombre_antes"])

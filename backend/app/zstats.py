@@ -83,7 +83,7 @@ def _registro(fam, nom, carpeta):
             "n": f["naranja"], "o": f["otro"], "det": str(f.get("detalle", ""))[:160], "otras": f.get("otras_listas", 0), "av": [str(x)[:200] for x in av[:4]],
             "arch": arch[:160], "hoja": str(f.get("hoja") or "")[:60],
             "obs": [str(x)[:300] for x in (f.get("obsoletas") or [])[:12]],                   # carpetas obsoletas salteadas dentro del producto
-            "carp": str(carpeta)[:400], "ruta": "" if es_google else arch_ruta[:400],        # rutas completas: para pegarlas en el Explorador y abrir rápido
+            "carp": str(carpeta)[:400], "ruta": arch_ruta[:400],        # rutas completas: para pegarlas en el Explorador y abrir rápido («google:<id>» si la lista vive en Google Sheets)
             "lin": [[x["fila"], x["color"][0], x["codigo"], x["detalle"], x["cantidad"], x["texto"]] for x in f.get("lineas", [])],      # n = naranja, a = amarillo
             "cod": cod, "clave": ldm._clave(cod), "cod_ok": bool(chk["valido"]), "cod_fam": chk["familia"] or "", "cod_err": "; ".join(chk["errores"][:2])[:160]}
 

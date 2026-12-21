@@ -94,6 +94,16 @@ Con `GOOGLE_ESCRIBIR=1`, un pedido aprobado modifica las planillas de Google con
 - Con `GOOGLE_ESCRIBIR=0`, las planillas de Google del pedido quedan como pendientes (estado «parcial») con el motivo, y se pueden aplicar después con «Reintentar».
 - **Diferencia conocida con los locales:** la columna «Sugerencias» nueva no copia el formato del encabezado vecino.
 
+## Cruce con Magnus y accesos directos (fase 3a)
+- **Cruce con Magnus:** las filas de listas que viven en Google Sheets ahora se comprueban (se relee el color real en Google) y, con `GOOGLE_ESCRIBIR=1`,
+  se puede **quitar el amarillo** y **corregir el código** igual que en las locales: mismas comprobaciones por fila (si la fila cambió o es naranja no se toca),
+  mismo nombre, respaldo `.xlsx`, fila en «Control de cambios» y revertir (vuelven el código y el relleno amarillo). En el Excel de las listas, la ruta de una lista de
+  Google se muestra como su dirección web.
+- **Accesos directos:** con la cuenta conectada, los que apuntan a Google Sheets dejan de figurar «sin revisar»: dicen **Funciona**, **Roto** (la planilla ya no está)
+  o **Apunta a una revisión vieja** (hay una revisión más nueva de la misma versión en la misma carpeta de Drive). «Reparar» los reapunta igual que a los locales
+  (solo los que guardan la ruta `G:\…\X.gsheet`; los que guardan la dirección web se cambian a mano).
+- **Pendiente (fase 3b):** revisiones y obsoletos dentro de Drive. Se programa después de un inventario de solo lectura de la unidad con la clave.
+
 ## Seguridad
 - La clave es de **solo este robot**: si se filtra, en Google Cloud → la cuenta → *Claves* → eliminar la clave, y crear otra. O quitar al robot de los miembros de la unidad: pierde el acceso al instante.
 - El robot solo ve lo que se le compartió (la unidad `Doc_Productos`), no todo el Drive de la empresa.

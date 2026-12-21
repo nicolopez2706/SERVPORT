@@ -29,6 +29,12 @@ def habilitada():
     return os.getenv("EXPORTAR_LISTAS", "").strip().lower() in ("1", "true", "si", "sí", "on")
 
 
+def _ruta_visible(ruta):
+    """En el Excel, una lista de Google Sheets se muestra con su dirección web (se abre con un clic) en vez de «google:<id>»."""
+    ruta = str(ruta or "")
+    return "https://docs.google.com/spreadsheets/d/" + ruta[7:] if ruta.lower().startswith("google:") else ruta
+
+
 def _lineas(filas, color):
     """Filas (de los productos) con sus filas coloreadas del color pedido, ordenadas por familia, producto y fila."""
     out = []
@@ -76,7 +82,7 @@ def exportar(u, color="todos", familia=""):
         n = 0
         for r, x in _lineas(filas, col):
             # si la planilla no tiene encabezado reconocible, no hay columnas: se muestra el principio de la fila en «Detalle»
-            ws.append([r["fam"], r["prod"], x[0], x[2], x[3] or x[5], x[4], r.get("arch", ""), r.get("carp", ""), r.get("ruta", "")])
+            ws.append([r["fam"], r["prod"], x[0], x[2], x[3] or x[5], x[4], r.get("arch", ""), r.get("carp", ""), _ruta_visible(r.get("ruta", ""))])
             n += 1
         cuentas[col] = n
         _estilo(ws, [12, 34, 10, 22, 60, 10, 46, 70, 80], n)
@@ -90,7 +96,7 @@ def exportar(u, color="todos", familia=""):
     prods = [r for r in sorted(filas, key=lambda r: (r["fam"].lower(), r["prod"].lower()))
              if r["est"] == "leida" and any(r["n" if c == "naranja" else "a"] for c in PIDEN[color])]
     for r in prods:
-        ws.append([r["fam"], r["prod"], r["n"], r["a"], r["filas"], r.get("arch", ""), r.get("hoja", ""), r.get("carp", ""), r.get("ruta", "")])
+        ws.append([r["fam"], r["prod"], r["n"], r["a"], r["filas"], r.get("arch", ""), r.get("hoja", ""), r.get("carp", ""), _ruta_visible(r.get("ruta", ""))])
     _estilo(ws, [12, 34, 13, 15, 16, 46, 22, 70, 80], len(prods))
 
     sin_ruta = any(r["est"] == "leida" and not r.get("ruta") for r in prods)

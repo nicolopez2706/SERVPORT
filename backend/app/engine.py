@@ -1150,6 +1150,15 @@ def google_de(d, p):
     return (d or {}).get("google", {}).get(_nk(p))
 
 
+def ruta_google_de_id(root, file_id):
+    """Ruta virtual (…\\X.gsheet) de una planilla de Google en el último índice, o None. Sirve para pasar de «google:<id>» (escáner de listas) al índice."""
+    _, _, d = _scan_snap(Path(root), settings.scan_ttl or 300)
+    for g in (d or {}).get("google", {}).values():
+        if g.get("id") == file_id and g.get("ruta"):
+            return Path(g["ruta"])
+    return None
+
+
 def _google_escribe():
     from . import google_drive as G
     return G.escritura_habilitada()
@@ -1836,9 +1845,80 @@ def restore_links(root, done):
         shutil.copy2(d["bk"], lnk)
 
 
+def _revisar_drive(links):
+    """Con la cuenta de servicio de Google, los accesos directos a Google Sheets dejan de ser «pendientes»: se revisan como los locales.
+      ok              la planilla existe en Drive (y no hay una revisión más nueva al lado)
+      desactualizado  existe una revisión más nueva de la misma versión en la misma carpeta de Drive (se puede reparar si el acceso guarda la ruta G:\\…)
+      roto            la planilla ya no está (la renombraron, movieron o borraron) o no se pudo saber a cuál apunta
+    Sin credenciales no hace nada (quedan en «drive»). SOLO LECTURA: no cambia nada en Google."""
+    from . import google_drive as G
+    pend = [l for l in links if l.get("status") == "drive"]
+    if not pend or not G.configurado():
+        return
+    try:
+        ar = G.arbol()
+    except Exception as e:
+        for l in pend:
+            l["note"] = f"Google Sheets: no se pudo revisar ({str(e)[:120]})"
+        return
+    for l in pend:
+        raw = str(l.get("raw") or "")
+        if raw.lower().endswith((".gdoc", ".gslides")):
+            continue
+        dato = l.get("drive_id") or raw
+        try:
+            fid = G.resolver_rapido(dato, ar)
+        except Exception:
+            fid = ""
+        nombre = re.sub(r"\.gsheet$", "", (l.get("drive_name") or raw.replace("/", "\\").rsplit("\\", 1)[-1]), flags=re.I)
+        carpeta = ar["items"].get(fid, {}).get("parents", [""])[0] if fid else ""
+        if not carpeta and raw.lower().endswith(GOOGLE_EXT):              # la planilla no está: se mira la carpeta donde estaba
+            carpeta = _carpeta_en_arbol(G, raw.replace("/", "\\").rsplit("\\", 1)[0], ar)
+        mejor = None
+        fi = file_info(nombre)
+        if fi and carpeta:
+            for i, it in ar["items"].items():
+                if carpeta in it["parents"] and it["mime"] == G.MIME_HOJA:
+                    f2 = file_info(it["name"])
+                    if f2 and f2["family"] == fi["family"] and f2["r"] > fi["r"] and (mejor is None or f2["r"] > mejor[0]):
+                        mejor = (f2["r"], it["name"])
+        if mejor and raw.lower().endswith(GOOGLE_EXT):
+            l.update(status="desactualizado", target=Path(mejor[1] + GOOGLE_EXT),
+                     note=f"Google Sheets: apunta a «{nombre}» y la vigente es «{mejor[1]}»")
+        elif fid and (fid in ar["items"] or _existe_en_google(G, fid)):
+            l.update(status="ok", note="Google Sheets «" + (ar["items"].get(fid, {}).get("name") or nombre) + "»"
+                     + (f" · revisión nueva: «{mejor[1]}» (este acceso guarda la dirección web: se cambia a mano)" if mejor else ""))
+        else:
+            l.update(status="roto", note=f"Google Sheets: no se encontró «{nombre}» en Drive (¿la renombraron, la movieron o la borraron?)")
+
+
+def _carpeta_en_arbol(G, ruta_carpeta, ar):
+    partes = [x for x in re.split(r"[\\/]+", ruta_carpeta) if x]
+    if partes and re.fullmatch(r"[A-Za-z]:", partes[0]):
+        partes = partes[1:]
+    if len(partes) < 2 or partes[0].lower() not in ("unidades compartidas", "shared drives") or G._norm_nombre(partes[1]) != G._norm_nombre(ar["nombre"]):
+        return ""
+    padre = ar["unidad"]
+    for nombre in partes[2:]:
+        hall = ar["hijos"].get((padre, G._norm_nombre(nombre)), [])
+        if len(hall) != 1:
+            return ""
+        padre = hall[0]
+    return padre
+
+
+def _existe_en_google(G, fid):
+    try:
+        G.metadatos(fid)
+        return True
+    except Exception:
+        return False
+
+
 def links_report(root):
     """Estado de todos los accesos directos y que hacer con los que no sirven."""
     d = discover(root)
+    _revisar_drive(d["links"])
     maps = settings.link_map
     items, summary = [], {}
     groups = {}
@@ -1886,6 +1966,7 @@ def repair_links(root, bdir, dry_run=True):
     """Apunta a la revision vigente los accesos directos 'desactualizados' (los que quedaron en una
     revision vieja o en OBSOLETO). Guarda copia de cada uno en bdir."""
     d = discover(root)
+    _revisar_drive(d["links"])
     todo = [l for l in d["links"] if l["status"] == "desactualizado" and l["kind"] == "lnk" and not l["is_dir"]
             and l["target"] is not None]
     res = {"fixed": [], "failed": []}

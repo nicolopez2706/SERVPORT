@@ -12,8 +12,8 @@ Qué hace cada acción sobre UNA fila de UNA lista (nunca un reemplazo global en
 
 Antes de tocar cada fila se vuelve a leer la lista: si la fila ya no tiene el código que mostró el cruce, o está pintada de naranja, NO se toca
 (queda anotado por qué). El código nuevo tiene que existir tal cual en la última exportación de Magnus guardada.
-Por ahora: solo .xlsx, .xlsm y .ods. Los .xls no (para guardarlos con el mismo nombre habría que convertirlos y cambiaría el formato) y las listas que
-están solo en Google Sheets tampoco (eso se enchufa cuando el portal pueda escribir en Google)."""
+Formatos: .xlsx, .xlsm, .ods y Google Sheets (con GOOGLE_ESCRIBIR=1; lo hace google_pedidos.trabajar_cruce con la misma lógica de _aplicar_en).
+Los .xls no (para guardarlos con el mismo nombre habría que convertirlos y cambiaría el formato)."""
 import copy
 import json
 import zipfile
@@ -73,7 +73,10 @@ def motivo_no_ejecutable(ruta):
     """Por qué una lista no se puede cambiar desde el portal ('' si se puede). No toca el disco salvo para saber si está dentro de la carpeta de documentos."""
     r = str(ruta or "")
     if r.lower().startswith("google:"):
-        return "Está en Google Sheets: el portal todavía no escribe ahí. Cambiala a mano."
+        from . import google_drive
+        if not google_drive.escritura_habilitada():
+            return "Está en Google Sheets y la edición de Google está apagada (GOOGLE_ESCRIBIR=1 en el .env). Cambiala a mano."
+        return ""
     ext = Path(r).suffix.lower()
     if ext == ".xls":
         return "Es un .xls: para guardarla con el mismo nombre hay que pasarla a .xlsx a mano."
@@ -132,9 +135,14 @@ def armar(items):
                                      "(en «Confirmar» se elige UN solo código de Magnus por fila).")
         vistos[clave] = True
         why = motivo_no_ejecutable(it["ruta"])
-        if not why and not _dentro_de_docs(it["ruta"]):
+        es_google = it["ruta"].lower().startswith("google:")
+        if es_google and not why:
+            virtual = engine.ruta_google_de_id(root, it["ruta"][7:])
+            if not virtual:
+                why = "La planilla de Google no está en el índice del portal (¿falta su acceso directo en Doc_Productos?). Actualizá el índice y volvé a correr el cruce."
+        if not es_google and not why and not _dentro_de_docs(it["ruta"]):
             why = "La lista no está dentro de la carpeta de documentos del portal."
-        if not why and not Path(it["ruta"]).is_file():
+        if not es_google and not why and not Path(it["ruta"]).is_file():
             why = "La lista ya no está en esa ruta (¿la movieron o le subieron la revisión?). Volvé a correr el cruce."
         if not why and it["tipo"] == "cambiar":
             nuevo = it["codigo_nuevo"]
@@ -151,7 +159,7 @@ def armar(items):
         if why:
             rechazados.append({"file": it["ruta"], "why": f"Fila {it['fila']}: {why}"})
             continue
-        it["file"] = engine.to_rel(root, it["ruta"])
+        it["file"] = engine.to_rel(root, virtual if es_google else it["ruta"])
         validos.append(it)
     return validos, simulacion(validos, rechazados), rechazados
 
@@ -219,7 +227,7 @@ def alcance(root, params):
     for fol, fs in sim["folders"].items():
         for f in fs:
             path = engine.from_rel(root, f["file"])
-            est = engine.estado_bloqueo(path)
+            est = None if engine.es_google(path) else engine.estado_bloqueo(path)
             if est:
                 sim["skipped"].append({"file": f["file"], "why": engine.motivo_bloqueo(est)})
             else:
@@ -239,12 +247,17 @@ def aplicar(doc, path, items):
     if ext not in EXTS_OK or getattr(doc, "out_ext", ext).lower() != ext:
         raise ValueError(motivo_no_ejecutable(path) or "formato no soportado")
     hoja, filas = (bc._leer_ods(path) if ext == ".ods" else bc._leer_xlsx(path))
+    ed = _EdOds(doc, path, hoja) if ext == ".ods" else _EdXlsx(doc, hoja)
+    return _aplicar_en(hoja, filas, ed, items)
+
+
+def _aplicar_en(hoja, filas, ed, items):
+    """El corazón de aplicar(), igual para .xlsx, .ods y Google Sheets: «ed» sabe cambiar un código y sacar el amarillo en su formato."""
     est = bc.estructurar(hoja, filas, maximo=100000)
     if not est.get("encabezado"):
         raise ValueError("no se reconoció el encabezado de la lista: cambiala a mano")
     por_fila = {r["fila"]: r for r in est["filas"]}
     ccod = est.get("col_codigo")
-    ed = _EdOds(doc, path, hoja) if ext == ".ods" else _EdXlsx(doc, hoja)
     cambios, omitidas, ya_bien = [], [], []
     n_q = n_c = 0
     codigos = []

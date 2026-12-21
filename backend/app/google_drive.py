@@ -374,8 +374,8 @@ def _hoja_elegida(hojas):
     return hojas[0]
 
 
-def leer_filas_crudas(file_id):
-    """-> (titulo_hoja, filas de [(texto, '#RRGGBB'|None)] con las filas vacías incluidas, titulo_archivo). SOLO LECTURA."""
+def leer_filas_crudas(file_id, maximo=MAX_FILAS_HOJA):
+    """-> (titulo_hoja, filas de [(texto, '#RRGGBB'|None)] con las filas vacías incluidas, titulo_archivo). SOLO LECTURA. maximo=None: todas las filas."""
     r = _api("GET", f"{SHEETS}/{file_id}", {"includeGridData": "true", "fields": "properties.title,sheets(properties(title,hidden),data(startRow,rowData(values(formattedValue,effectiveFormat(backgroundColor)))))"})
     visibles = [h for h in r.get("sheets", []) if not h["properties"].get("hidden")] or r.get("sheets", [])
     if not visibles:
@@ -383,7 +383,7 @@ def leer_filas_crudas(file_id):
     h = _hoja_elegida(visibles)
     filas = []
     for bloque in h.get("data", []):
-        for rd in bloque.get("rowData", [])[:MAX_FILAS_HOJA]:
+        for rd in bloque.get("rowData", [])[:maximo]:
             filas.append([(c.get("formattedValue", "") or "", _hex(c.get("effectiveFormat", {}).get("backgroundColor"))) for c in rd.get("values", [])])
     return h["properties"]["title"], filas, r.get("properties", {}).get("title", "")
 

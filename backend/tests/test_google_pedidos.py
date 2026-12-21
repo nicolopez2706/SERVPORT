@@ -112,14 +112,18 @@ class Drive:
                     vals = []
                     for c in range(1, maxc + 1):
                         v = h["celdas"].get((f, c))
+                        color = h.get("colores", {}).get((f, c))
+                        extra = {"effectiveFormat": {"backgroundColor": color}} if color else {}
+                        if v is not None:
+                            extra["formattedValue"] = str(v)
                         if v is None:
-                            vals.append({})
+                            vals.append(extra)
                         elif isinstance(v, str) and v.startswith("="):
-                            vals.append({"userEnteredValue": {"formulaValue": v}})
+                            vals.append({"userEnteredValue": {"formulaValue": v}, **extra})
                         elif isinstance(v, (int, float)):
-                            vals.append({"userEnteredValue": {"numberValue": float(v)}})
+                            vals.append({"userEnteredValue": {"numberValue": float(v)}, **extra})
                         else:
-                            vals.append({"userEnteredValue": {"stringValue": v}})
+                            vals.append({"userEnteredValue": {"stringValue": v}, **extra})
                     filas.append({"values": vals})
                 hojas.append({"properties": {"sheetId": h["id"], "title": h["titulo"]}, "data": [{"rowData": filas}]})
             return 200, json.dumps({"sheets": hojas}).encode()
@@ -163,6 +167,16 @@ class Drive:
                 elif "deleteSheet" in rq:
                     a["hojas"] = [h for h in a["hojas"] if h["id"] != rq["deleteSheet"]["sheetId"]]
                     replies.append({})
+                elif "repeatCell" in rq:
+                    rg = rq["repeatCell"]["range"]
+                    h = next(x for x in a["hojas"] if x["id"] == rg["sheetId"])
+                    bg = rq["repeatCell"]["cell"]["userEnteredFormat"].get("backgroundColor")
+                    k = (rg["startRowIndex"] + 1, rg["startColumnIndex"] + 1)
+                    if bg:
+                        h.setdefault("colores", {})[k] = bg
+                    else:
+                        h.setdefault("colores", {}).pop(k, None)
+                    replies.append({})
                 elif "deleteDimension" in rq:
                     rg = rq["deleteDimension"]["range"]
                     h = next(x for x in a["hojas"] if x["id"] == rg["sheetId"])
@@ -192,6 +206,13 @@ def drv(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_pedir_http", d)
     monkeypatch.setattr(G, "_dormir", lambda s: None)
     return d
+
+
+def _destino(links, p):
+    """Adónde apunta un .lnk. En Windows, cuando el destino no existe (G: de prueba), Windows guarda el acceso de una forma que el lector propio no
+    entiende y el portal lo lee pidiéndoselo a Windows (es lo mismo que hace el recorrido de carpetas con los «ilegibles»)."""
+    raws = links.read_link(p)["raws"]
+    return raws[0] if raws else links.ps_read([p]).get(str(p), "")
 
 
 def _f(docs):
@@ -315,7 +336,7 @@ def test_pedido_de_punta_a_punta_en_google(portal, drv):
     hoy = __import__("datetime").date.today().strftime("%d-%m-%y")
     assert drv.celdas(HOJA_ID)[(2, 1)] == "DIS206BA" and drv.archivos[HOJA_ID]["name"] == f"MDA100_L1V1R3_{hoy}"
     nuevo_lnk = docs / f"MODULOS/MDA100/MDA100_L1V1R3_{hoy}.gsheet - Acceso directo.lnk"
-    assert nuevo_lnk.exists() and links.read_link(nuevo_lnk)["raws"][0].endswith(f"MDA100_L1V1R3_{hoy}.gsheet")     # el acceso directo se reapuntó
+    assert nuevo_lnk.exists() and _destino(links, nuevo_lnk).endswith(f"MDA100_L1V1R3_{hoy}.gsheet")     # el acceso directo se reapuntó
     res = services.get_order(ger, o["id"])["result"]
     assert res["links_updated"] == 1 and res["done"][0]["google"]["copia"]
 
@@ -323,3 +344,79 @@ def test_pedido_de_punta_a_punta_en_google(portal, drv):
     assert drv.celdas(HOJA_ID)[(2, 1)] == "DIS206AA" and drv.archivos[HOJA_ID]["name"] == "MDA100_L1V1R2_10-10-24"
     assert not nuevo_lnk.exists() and (docs / "MODULOS/MDA100/MDA100_L1V1R2_10-10-24.gsheet - Acceso directo.lnk").exists()
     assert drv.archivos[res["done"][0]["google"]["copia"]]["trashed"]
+
+
+# ------------------------------------------------------------------ cruce con Magnus sobre una lista de Google Sheets
+AMARILLO = {"red": 1, "green": 1, "blue": 0}
+NARANJA = {"red": 1, "green": 0.75, "blue": 0}
+
+
+def _items(*filas):
+    return [dict({"ruta": "google:" + HOJA_ID, "detalle": "", "producto": "MDA100", "codigo_nuevo": ""}, **x) for x in filas]
+
+
+def test_cruce_en_google_quita_amarillo_y_corrige_codigo(drv, tmp_path):
+    h = drv.archivos[HOJA_ID]["hojas"][0]
+    h["colores"] = {(2, 1): AMARILLO, (2, 2): AMARILLO, (3, 1): AMARILLO, (4, 3): NARANJA}
+    items = _items({"tipo": "quitar", "fila": 2, "codigo": "DIS206AA"},
+                   {"tipo": "cambiar", "fila": 3, "codigo": "OTRO01", "codigo_nuevo": "OTRO02"},
+                   {"tipo": "quitar", "fila": 4, "codigo": "=A2"})
+    tipo, rel, info, n = GP.trabajar_cruce(tmp_path, {"file": "MODULOS/MDA100/MDA100_L1V1R2_10-10-24.gsheet"}, items, tmp_path / "bk", ENTRADA)
+    assert tipo == "done" and drv.archivos[HOJA_ID]["name"] == "MDA100_L1V1R2_10-10-24"          # mismo nombre (como los locales)
+    assert h["celdas"][(3, 1)] == "OTRO02" and not h["colores"].get((2, 1)) and not h["colores"].get((3, 1))
+    assert h["colores"][(4, 3)] == NARANJA and any(o["fila"] == 4 for o in info["filas_omitidas"])     # la naranja no se toca
+    assert drv.celdas(HOJA_ID, "Control de cambios")[(2, 2)].startswith("Cruce con Magnus")
+    GP.restaurar(info)
+    assert h["celdas"][(3, 1)] == "OTRO01" and h["colores"][(2, 1)] == AMARILLO and h["colores"][(3, 1)] == AMARILLO
+
+
+def test_cruce_en_google_no_toca_una_fila_que_cambio(drv, tmp_path):
+    h = drv.archivos[HOJA_ID]["hojas"][0]
+    h["colores"] = {(2, 1): AMARILLO}
+    with pytest.raises(ValueError, match="no se tocó ninguna fila"):
+        GP.trabajar_cruce(tmp_path, {"file": "X/x.gsheet"}, _items({"tipo": "quitar", "fila": 2, "codigo": "OTRO99"}), tmp_path / "bk", ENTRADA)
+    assert drv.escrituras == 0 and h["colores"] == {(2, 1): AMARILLO}
+
+
+def test_cruce_ofrece_google_solo_con_la_edicion_prendida(drv, monkeypatch):
+    from app import cruce_ejecutar as CE
+    assert CE.motivo_no_ejecutable("google:" + HOJA_ID) == ""
+    monkeypatch.setenv("GOOGLE_ESCRIBIR", "0")
+    assert "GOOGLE_ESCRIBIR" in CE.motivo_no_ejecutable("google:" + HOJA_ID)
+
+
+# ------------------------------------------------------------------ accesos directos a Google Sheets revisados como los locales
+def test_accesos_directos_a_google_se_revisan_y_reparan(portal, drv, tmp_path):
+    services, engine, links, docs = portal
+    estado = lambda: {Path(i["lnk"]).name: i for i in engine.links_report(docs)["items"]}["MDA100_L1V1R2_10-10-24.gsheet - Acceso directo.lnk"]
+    assert estado()["status"] == "ok"
+    drv.archivos["NUEVA_R3xxxxxxxxxxxxxxxxxxxxxxxx"] = {"name": "MDA100_L1V1R3_01-01-27", "mime": G.MIME_HOJA, "parents": [CARPETA], "trashed": False, "hojas": []}
+    G._arbol.update(momento=0.0)
+    e = estado()
+    assert e["status"] == "desactualizado" and "MDA100_L1V1R3_01-01-27" in e["note"]
+    r = engine.repair_links(docs, tmp_path / "bk_accesos", dry_run=False)
+    assert r["fixed"] and _destino(links, docs / "MODULOS/MDA100/MDA100_L1V1R2_10-10-24.gsheet - Acceso directo.lnk").endswith("MDA100_L1V1R3_01-01-27.gsheet")
+    drv.archivos["NUEVA_R3xxxxxxxxxxxxxxxxxxxxxxxx"]["trashed"] = True
+    drv.archivos[HOJA_ID]["trashed"] = True
+    G._arbol.update(momento=0.0)
+    assert estado()["status"] == "roto"
+
+
+def test_sin_credenciales_los_accesos_a_google_quedan_sin_revisar(portal, drv, monkeypatch):
+    services, engine, links, docs = portal
+    monkeypatch.delenv("GOOGLE_CREDENCIALES")
+    items = {Path(i["lnk"]).name: i for i in engine.links_report(docs)["items"]}
+    assert items["MDA100_L1V1R2_10-10-24.gsheet - Acceso directo.lnk"]["status"] == "drive"
+
+
+def test_inventario_de_drive_solo_lee(drv, tmp_path, monkeypatch, capsys):
+    import inventario_drive
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    drv.archivos["OBSC"] = {"name": "OBSOLETO", "mime": G.MIME_CARPETA, "parents": [CARPETA], "trashed": False, "mod": "2010-01-01T00:00:00Z"}
+    drv.archivos["VIEJA"] = {"name": "MDA100_L1V1R0_01-01-10", "mime": G.MIME_HOJA, "parents": ["OBSC"], "trashed": False, "mod": "2010-01-01T00:00:00Z"}
+    drv.archivos["R1"] = {"name": "MDA100_L1V1R1_01-01-20", "mime": G.MIME_HOJA, "parents": [CARPETA], "trashed": False, "mod": "2020-01-01T00:00:00Z"}
+    inventario_drive.main()
+    out = capsys.readouterr().out
+    assert "Carpetas obsoletas (nombre con «obsolet» u «obs»): 1" in out and "más de una revisión fuera de OBSOLETO: 1" in out
+    assert "dentro de carpetas obsoletas: 1" in out and drv.escrituras == 0
+    assert (tmp_path / "data" / "informes_ldm" / "inventario_drive.csv").exists()

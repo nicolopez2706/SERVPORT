@@ -740,6 +740,9 @@ def _execute(con, oid, approver, reintento=False):
 
     def trabajar(f):
         """Todo lo que se hace con UN archivo (respaldo, abrirlo, cambiarlo, guardarlo). Corre en un hilo: varios archivos a la vez."""
+        if o["type"] == "cruce" and engine.es_google(f["file"]):      # fila del cruce en una lista de Google Sheets
+            return google_pedidos.trabajar_cruce(root, f, cruce_ejecutar.items_de(params, f["file"]), bdir,
+                                                 {"why": params.get("reason", ""), "by": creator["name"], "auth": approver["name"], "date": hoy, "order": f"#{oid}"})
         if f.get("google"):                         # planilla de Google Sheets: la misma regla, hecha en Drive (google_pedidos.py)
             return google_pedidos.trabajar(root, f, params, modo, bdir, factor, {"why": params.get("reason", ""), "by": creator["name"],
                                                                                  "auth": approver["name"], "date": hoy, "order": f"#{oid}"})

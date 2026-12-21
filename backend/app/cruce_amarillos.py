@@ -257,6 +257,12 @@ def _dentro_de_docs(ruta):
 def _leer_lista(ruta):
     """Filas de la lista original con el relleno de cada celda, o None si no se puede abrir. Solo lectura."""
     from . import bom_colores as bc
+    if str(ruta).lower().startswith("google:"):                 # lista que vive en Google Sheets (cuenta de servicio, solo lectura)
+        from . import google_drive
+        try:
+            return google_drive.leer_filas_crudas(str(ruta)[7:], maximo=None)[1]
+        except Exception:
+            return None
     p = Path(ruta)
     try:
         if not _dentro_de_docs(p) or not p.is_file():
@@ -321,7 +327,7 @@ def comprobar_colores(filas, presupuesto=120):
             continue
         if datos is None:
             try:
-                existe = Path(ruta).is_file()
+                existe = str(ruta).lower().startswith("google:") or Path(ruta).is_file()
             except OSError:
                 existe = False
             res["lista que ya no está en esa ruta" if not existe else "lista que no se pudo abrir"] += 1
