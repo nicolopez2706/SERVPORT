@@ -128,12 +128,18 @@ def test_revertir(env):
     assert despues == antes                                   # idéntico, sin OBSOLETO ni archivos nuevos
 
 
-def test_archivo_abierto_se_omite_y_queda_pendiente(env):
+def test_archivo_abierto_se_omite_y_queda_pendiente(env, monkeypatch):
     services, u, docs, _ = env
+    from app import engine
+    monkeypatch.setattr(engine, "_tomado_ahora", lambda p: True)          # Excel lo tiene abierto de verdad (en Windows una marca sola ya no alcanza)
     (docs / "MODULOS/MDA200/~$MDA200_L1V1R0_01-02-25.xlsx").write_text("lock")
     o = pedir(services, u)
-    assert o["summary"]["files"] == 2 and o["summary"]["skipped"] == 2
+    # abierta por alguien se LEE igual: entra en la simulación, marcada como abierta (antes quedaba como «no se pudo leer»)
+    assert o["summary"]["files"] == 3 and o["summary"]["skipped"] == 1 and o["sim"]["abiertos"] == 1
+    abierta = [f for fs in o["sim"]["folders"].values() for f in fs if f.get("abierto")]
+    assert [f["file"] for f in abierta] == ["MODULOS/MDA200/MDA200_L1V1R0_01-02-25.xlsx"] and abierta[0]["abierto"].startswith("abierto por otra persona")
     r = services.approve(u["ger@x"], o["id"])
+    assert r["status"] == "parcial" and any(x["file"].endswith("MDA200_L1V1R0_01-02-25.xlsx") for x in r["result"]["skipped"])
     assert (docs / "MODULOS/MDA200/MDA200_L1V1R0_01-02-25.xlsx").exists()     # sin tocar
 
 

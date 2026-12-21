@@ -188,7 +188,8 @@ def test_accesos_directos_iguales_o_distintos(docs):
     assert nombres(r["conflictos"][0]["archivos"], "nombre") == ["otra - copia.lnk", "otra.lnk"]
 
 
-def test_archivo_abierto_por_otra_persona_no_se_toca(docs):
+def test_archivo_abierto_por_otra_persona_no_se_toca(docs, monkeypatch):
+    monkeypatch.setattr(engine, "_tomado_ahora", lambda p: True)          # Excel lo tiene abierto de verdad (en Windows una marca sola ya no alcanza)
     p = docs / "RIT"
     hacer(p / "Lista.xlsx", mtime=T0)
     hacer(p / "Lista - copia.xlsx", mtime=T0 + 9)
@@ -911,8 +912,9 @@ def test_la_pantalla_muestra_que_no_se_pudo_leer_con_el_motivo_y_que_hacer():
         assert texto in HTML
 
 
-def test_el_estado_de_la_pantalla_trae_los_omitidos_clasificados(docs):
+def test_el_estado_de_la_pantalla_trae_los_omitidos_clasificados(docs, monkeypatch):
     from app import services
+    monkeypatch.setattr(engine, "_tomado_ahora", lambda p: True)          # Excel lo tiene abierto de verdad (en Windows una marca sola ya no alcanza)
     p = docs / "X" / "abierto"
     hacer(p / "A_L1V1R0.xlsx", mtime=T0)
     hacer(p / "A_L1V1R1.xlsx", mtime=T0 + 60)

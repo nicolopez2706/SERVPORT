@@ -317,7 +317,30 @@ def resolver_rapido(dato, ar=None):
         i = _id_en_arbol(dato, ar)
         if i:
             return i
+        if en_la_unidad(dato, ar):             # el mapa tiene TODA la unidad: si ahí no está, preguntarle a Drive carpeta por carpeta tampoco la encuentra
+            return ""
     return resolver(dato)
+
+
+def en_la_unidad(dato, ar):
+    """True si «dato» es una ruta de Drive para escritorio dentro de la unidad del mapa ('G:\\Unidades compartidas\\Doc_Productos\\…')."""
+    partes = [x for x in re.split(r"[\\/]+", str(dato)) if x]
+    if partes and re.fullmatch(r"[A-Za-z]:", partes[0]):
+        partes = partes[1:]
+    return len(partes) >= 3 and partes[0].lower() in ("unidades compartidas", "shared drives") and _norm_nombre(partes[1]) == _norm_nombre(ar["nombre"])
+
+
+def hojas_llamadas(nombre, ar):
+    """Ids de las Google Sheets de la unidad que se llaman «nombre» (sin importar mayúsculas ni espacios repetidos), estén en la carpeta que estén.
+    Sirve para encontrar la planilla de un acceso directo cuya carpeta en Drive cambió de nombre o de lugar. SOLO LECTURA (usa el mapa)."""
+    idx = ar.get("_por_nombre")
+    if idx is None:
+        idx = {}
+        for i, it in ar["items"].items():
+            if it["mime"] == MIME_HOJA:
+                idx.setdefault(_norm_nombre(it["name"]), []).append(i)
+        ar["_por_nombre"] = idx
+    return list(idx.get(_norm_nombre(re.sub(r"\.gsheet$", "", str(nombre), flags=re.I)), []))
 
 
 def metadatos(file_id):

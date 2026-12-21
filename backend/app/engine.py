@@ -96,22 +96,32 @@ def convert_to_xlsx(paths, outdir):
     exe = find_soffice()
     if not exe:
         raise RuntimeError("falta LibreOffice para leer .xls (instalarlo o definir SOFFICE_PATH)")
-    paths = list(paths)
+    paths = [Path(p) for p in paths]
+    # LibreOffice deja cada archivo como <nombre>.xlsx en la carpeta de salida: dos archivos con el mismo nombre (de carpetas distintas, o «X.xls» y
+    # «X.ods») se pisarían y uno quedaría con el contenido del otro. Cada repetición va a su propia subcarpeta.
+    vistos, destino = {}, {}
+    for p in paths:
+        k = vistos.get(p.stem.lower(), 0)
+        vistos[p.stem.lower()] = k + 1
+        destino[p] = Path(outdir) / str(k) if k else Path(outdir)
     profile = Path(tempfile.mkdtemp(prefix="lo_profile_"))
-    errores = []
+    errores, tandas = [], 0
     try:
-        cmd = [exe, f"-env:UserInstallation={profile.as_uri()}", "--headless", "--convert-to", "xlsx", "--outdir", str(outdir)]
-        for i in range(0, len(paths), TANDA_XLS):
-            tanda = paths[i:i + TANDA_XLS]
-            try:
-                subprocess.run(cmd + [str(p) for p in tanda], check=True, capture_output=True, timeout=600)
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-                errores.append(e)
+        for sub in sorted(set(destino.values()), key=str):
+            grupo = [p for p in paths if destino[p] == sub]
+            sub.mkdir(parents=True, exist_ok=True)
+            cmd = [exe, f"-env:UserInstallation={profile.as_uri()}", "--headless", "--convert-to", "xlsx", "--outdir", str(sub)]
+            for i in range(0, len(grupo), TANDA_XLS):
+                tandas += 1
+                try:
+                    subprocess.run(cmd + [str(p) for p in grupo[i:i + TANDA_XLS]], check=True, capture_output=True, timeout=600)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+                    errores.append(e)
     finally:
         shutil.rmtree(profile, ignore_errors=True)
-    if errores and len(errores) * TANDA_XLS >= len(paths):         # fallaron todas las tandas: que se vea el error real
+    if errores and len(errores) >= tandas:                       # fallaron todas las tandas: que se vea el error real
         raise errores[0]
-    return {Path(p): Path(outdir) / (Path(p).stem + ".xlsx") for p in paths}
+    return {p: destino[p] / (p.stem + ".xlsx") for p in paths}
 
 
 # ---------------------------------------------------------------- documentos
@@ -393,6 +403,26 @@ def index_files(paths, sigs=None, avance=None):
         return _index_files(paths, sigs, avance)
 
 
+def _parece_danada(e):
+    import zipfile
+    return isinstance(e, (zipfile.BadZipFile, KeyError, EOFError)) or "zip" in type(e).__name__.lower()
+
+
+def _motivo_ilegible(p, e):
+    """Por qué no se pudo abrir una planilla, en palabras: el nombre del error solo («BadZipFile») no le dice nada a nadie."""
+    try:
+        if os.stat(p).st_size == 0:
+            return "no se pudo abrir: el archivo está vacío (0 bytes)"
+    except OSError:
+        pass
+    if _parece_danada(e):
+        return (f"no se pudo abrir: el archivo está dañado o no es realmente un {Path(p).suffix.lower()} ({type(e).__name__}). "
+                "Abrilo a mano y guardalo de nuevo con el formato correcto")
+    if isinstance(e, PermissionError):
+        return "no se pudo abrir: sin permiso para leerlo (PermissionError)"
+    return f"no se pudo abrir ({type(e).__name__})"
+
+
 def _index_files(paths, sigs=None, avance=None):
     """Devuelve {ruta: celdas}. Lee solo lo que cambio desde la ultima vez. Los .xls pendientes
     se convierten todos juntos con una sola llamada a LibreOffice.
@@ -424,7 +454,7 @@ def _index_files(paths, sigs=None, avance=None):
             _CACHE[str(p)] = (sg, cells); res[p] = cells; _DIRTY = True
             _FAILED.pop(str(p), None)
         except Exception as e:
-            errors[p] = f"no se pudo abrir ({type(e).__name__})"
+            errors[p] = _motivo_ilegible(p, e)
             _FAILED[str(p)] = (sg, errors[p])
     if avance:
         avance(len(paths), len(paths), len(pend_xls))
@@ -695,13 +725,17 @@ def estado_bloqueo(path, marcas_vistas=None, forzar=False):
         if marcas_vistas is None and not m.exists():
             continue
         dueno = _leer_dueno(m)
+        try:
+            desde = os.stat(m).st_mtime
+        except OSError:
+            desde = None
         if m.name.startswith(".~lock."):                         # LibreOffice no toma el archivo: solo deja la marca, no se puede comprobar más
-            res = {"dueno": dueno, "programa": "LibreOffice", "verificado": False}
+            res = {"dueno": dueno, "programa": "LibreOffice", "verificado": False, "desde": desde, "marca": m.name}
             break
         tomado = _tomado_ahora(p)
         if tomado is False:                                      # marca huérfana: nadie lo tiene abierto
             continue
-        res = {"dueno": dueno, "programa": "Excel", "verificado": tomado is True}
+        res = {"dueno": dueno, "programa": "Excel", "verificado": tomado is True, "desde": desde, "marca": m.name}
         break
     with _BLOQ_LOCK:
         if len(_BLOQ) > 20000:
@@ -711,11 +745,17 @@ def estado_bloqueo(path, marcas_vistas=None, forzar=False):
 
 
 def motivo_bloqueo(estado):
-    """Texto para mostrar: «abierto por otra persona (usuario)». Empieza siempre igual: el resto del portal reconoce el motivo por ese comienzo."""
+    """Texto para mostrar: «abierto por otra persona (usuario)». Empieza siempre igual: el resto del portal reconoce el motivo por ese comienzo.
+    Si la marca tiene más de un día, se dice desde cuándo: casi siempre es una marca vieja de un programa que se cerró mal, y se puede borrar."""
     if not estado:
         return ""
     quien = estado.get("dueno") or ""
-    return "abierto por otra persona" + (f" ({quien})" if quien else "")
+    txt = "abierto por otra persona" + (f" ({quien})" if quien else "")
+    desde = estado.get("desde")
+    if desde and time.time() - desde > 86400:
+        txt += (f" · la marca de {estado.get('programa') or 'bloqueo'} es del {time.strftime('%d/%m/%Y', time.localtime(desde))}: si nadie lo tiene abierto, "
+                "quedó de un cierre mal hecho y se puede borrar (archivo «" + (estado.get("marca") or "~$…") + "» en la misma carpeta)")
+    return txt
 
 
 def is_locked(path):
@@ -1141,13 +1181,13 @@ def scan_full(root):
     gen = _GEN[0]
     _avance_indice("Recorriendo las carpetas y los accesos directos", 0, 0, _TRAMO_CARPETAS)
     d = discover(root)
-    ok, skipped = [], []
+    ok, skipped, bloqueados = [], [], {}
     for p in sorted(d["files"], key=lambda x: _nk(x)):
         est = _locked_in(d["index"], p)
-        if est:
-            skipped.append({"file": to_rel(root, p), "why": motivo_bloqueo(est)})
-        else:
-            ok.append(p)
+        if est:                                  # abierta por alguien: se LEE igual (Excel y LibreOffice dejan leer); solo no se puede modificar
+            bloqueados[_nk(p)] = motivo_bloqueo(est)
+        ok.append(p)
+    d["bloqueados"] = bloqueados
     def _avance(i, n, xls=0):
         if xls and i >= n:
             _avance_indice("Convirtiendo %d planillas .xls con LibreOffice" % xls, 0, 0, (99, 99))
@@ -1262,7 +1302,19 @@ def indexar_google(root, d, avance=True):
             fid, err = "", str(e)[:160]
         else:
             err = "no se pudo saber a qué archivo de Google apunta el acceso directo"
+        roto = ""
+        if not fid and ar:                       # la carpeta de Drive cambió de nombre o de lugar: se busca la planilla por su nombre en toda la unidad
+            buscado = _nombre_destino(l, lnk)
+            cands = [i for i in G.hojas_llamadas(buscado, ar) if not any(_skip_dir(x) for x in G.partes_en_drive(i, ar)[:-1])]
+            if len(cands) == 1:
+                fid, roto = cands[0], f"el acceso directo apunta a una ruta de Drive que ya no existe; se usó «{buscado}», que está en «{G.ruta_en_drive(cands[0], ar)}»"
+            elif len(cands) > 1:
+                err = f"el acceso directo está roto y en Drive hay {len(cands)} planillas llamadas «{buscado}»: no se sabe cuál es (repará el acceso directo)"
+            else:
+                err = f"el acceso directo está roto: «{buscado}» no está en Drive con ese nombre (¿la renombraron o la borraron?)"
         if not fid:
+            if settings.google_drive_completo and ar:
+                continue                         # se revisa la unidad entera: si la planilla existe con otro nombre, ya está en el índice (@Drive); no es algo «sin leer»
             _omitir(lnk.parent / (l.get("drive_name") or lnk.name), err)
             continue
         if fid in por_id:                        # otro acceso directo a la misma planilla: se anota y no se lee dos veces
@@ -1282,6 +1334,8 @@ def indexar_google(root, d, avance=True):
         vp = lnk.parent / nombre
         dato_g = {"ruta": str(vp), "id": fid, "url": G.url_de(fid), "nombre": meta["name"] or nombre[:-len(GOOGLE_EXT)], "lnks": [{"lnk": str(lnk), "raw": str(l.get("raw") or ""), "kind": l.get("kind", "lnk")}],
                   "drive": G.ruta_en_drive(fid, ar) if ar else ""}
+        if roto:
+            dato_g["acceso_roto"] = roto
         por_id[fid] = dato_g
         info[_nk(vp)] = dato_g
         sg = ("google", fid, meta["modified"])
@@ -1333,6 +1387,15 @@ def _avance_google(hecho, total, que):
             save_cache()
         if _GOOGLE_LEIDAS[0]:
             print(f"[portal] Google: {hecho} de {total} {que} revisadas ({_GOOGLE_LEIDAS[0]} leídas de nuevo desde Drive)", flush=True)
+
+
+def _nombre_destino(l, lnk):
+    """Nombre de la planilla de Google a la que apunta un acceso directo: el del destino guardado (…\\X.gsheet) o, si no, el del propio acceso."""
+    raw = str(l.get("raw") or "").replace("/", "\\")
+    if raw.lower().endswith(GOOGLE_EXT):
+        return raw.rsplit("\\", 1)[-1][:-len(GOOGLE_EXT)]
+    n = l.get("drive_name") or lnk.name
+    return re.sub(r"\.gsheet.*$", "", n, flags=re.I).strip()
 
 
 def _leer_google(G, vp, fid, sg, subida, res, _omitir):
@@ -1387,7 +1450,7 @@ def _guardar_recorrido(root, data, skipped, d):
                "via": {k: [{"lnk": str(l["lnk"]), "kind": l["kind"], "status": l["status"], "raw": l["raw"]} for l in v] for k, v in d["via"].items()},
                "drive_dir": {k: [{"lnk": str(l["lnk"]), "drive_name": l.get("drive_name"), "drive_id": l.get("drive_id")} for l in v]
                              for k, v in d["drive_dir"].items()},
-               "bases": [str(b) for b in d["index"].bases], "google": d.get("google", {})}
+               "bases": [str(b) for b in d["index"].bases], "google": d.get("google", {}), "bloqueados": d.get("bloqueados", {})}
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         tmp = _snap_archivo().with_suffix(".json.tmp")
         tmp.write_text(json.dumps(doc, ensure_ascii=False, default=str), encoding="utf-8")
@@ -1418,7 +1481,8 @@ def _snapshot_de_disco(root):
         via = {k: [{"lnk": Path(l["lnk"]), "kind": l["kind"], "status": l["status"], "raw": l["raw"]} for l in v] for k, v in doc.get("via", {}).items()}
         drive_dir = {k: [{"lnk": Path(l["lnk"]), "drive_name": l.get("drive_name"), "drive_id": l.get("drive_id")} for l in v]
                      for k, v in doc.get("drive_dir", {}).items()}
-        d = {"files": list(data), "links": [], "via": via, "index": idx, "drive_dir": drive_dir, "desde_disco": True, "google": doc.get("google", {})}
+        d = {"files": list(data), "links": [], "via": via, "index": idx, "drive_dir": drive_dir, "desde_disco": True, "google": doc.get("google", {}),
+             "bloqueados": doc.get("bloqueados", {})}
         _SNAP_EPOCH.setdefault(key, float(doc.get("epoch") or 0))
         hit = (time.monotonic() - max(0.0, time.time() - _SNAP_EPOCH[key]), data, doc.get("omitidos", []), d)
         _SNAP_VIEJO[key] = hit
@@ -1548,6 +1612,8 @@ def _build_sim(root, code, data, skipped, d):
         hits = [[s, c] for s, c, t in cells if t.upper() == code]
         if hits:
             e = {"file": to_rel(root, p), "cells": hits}
+            if (d or {}).get("bloqueados", {}).get(_nk(p)):
+                e["abierto"] = d["bloqueados"][_nk(p)]       # se ve en la simulación; al aprobar se vuelve a mirar y, si sigue abierta, queda pendiente
             v = _via_entries(root, d, p)
             if v:
                 e["via"] = v
@@ -1569,6 +1635,7 @@ def _build_sim(root, code, data, skipped, d):
             "links_total": sum(len(f.get("via", [])) for fs in folders.values() for f in fs),
             "drive_files": sum(1 for fs in folders.values() for f in fs if f.get("drive")),
             "google_files": sum(1 for fs in folders.values() for f in fs if f.get("google")),
+            "abiertos": sum(1 for fs in folders.values() for f in fs if f.get("abierto")),
             "google_escribir": _google_escribe()}
 
 
@@ -1981,7 +2048,10 @@ def _revisar_drive(links):
             l.update(status="ok", note="Google Sheets «" + (ar["items"].get(fid, {}).get("name") or nombre) + "»"
                      + (f" · revisión nueva: «{mejor[1]}» (este acceso guarda la dirección web: se cambia a mano)" if mejor else ""))
         else:
-            l.update(status="roto", note=f"Google Sheets: no se encontró «{nombre}» en Drive (¿la renombraron, la movieron o la borraron?)")
+            otras = [i for i in G.hojas_llamadas(nombre, ar) if not any(_skip_dir(x) for x in G.partes_en_drive(i, ar)[:-1])]
+            donde = (f" Hay una planilla con ese nombre en «{G.ruta_en_drive(otras[0], ar)}»: seguramente cambió de carpeta; rehacé el acceso directo apuntando ahí."
+                     if len(otras) == 1 else "")
+            l.update(status="roto", note=f"Google Sheets: no se encontró «{nombre}» en esa ruta de Drive (¿la renombraron, la movieron o la borraron?)." + donde)
 
 
 def _carpeta_en_arbol(G, ruta_carpeta, ar):

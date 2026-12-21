@@ -30,15 +30,19 @@ def test_buscar_no_pregunta_al_servidor_archivo_por_archivo(env, monkeypatch):
     assert consultas == []
 
 
-def test_marca_de_bloqueo_se_detecta_sin_consultar(env):
+def test_marca_de_bloqueo_se_detecta_sin_consultar(env, monkeypatch):
     services, u, docs, _ = env
     engine.reset_cache()
+    monkeypatch.setattr(engine, "_tomado_ahora", lambda p: True)          # Excel lo tiene abierto de verdad (en Windows una marca sola ya no alcanza)
     (docs / "MODULOS/MDA100/~$MDA100_L1V1R0_14-07-22.xlsx").write_text("x")
     (docs / "MODULOS/MDA200/.~lock.MDA200_L1V1R0_01-02-25.xlsx#").write_text("x")
     data, skipped = engine.scan(docs)
-    abiertos = {s["file"] for s in skipped if s["why"].startswith("abierto por otra persona")}
-    assert abiertos == {"MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx", "MODULOS/MDA200/MDA200_L1V1R0_01-02-25.xlsx"}
-    assert all(engine.is_locked(docs / f) for f in abiertos)    # da lo mismo que la comprobacion de antes
+    _, _, d = engine._scan_snap(docs)
+    esperado = {"MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx", "MODULOS/MDA200/MDA200_L1V1R0_01-02-25.xlsx"}
+    assert set(d["bloqueados"]) == {engine._nk(docs / f) for f in esperado}
+    assert all(engine.is_locked(docs / f) for f in esperado)    # da lo mismo que la comprobacion de antes
+    # abiertas se leen igual: la búsqueda las encuentra y no cuentan como «no se pudieron leer»
+    assert {engine.to_rel(docs, p) for p in data} >= esperado and not [s for s in skipped if s["why"].startswith("abierto")]
 
 
 def test_planilla_que_no_abre_no_se_reintenta_hasta_que_cambie(env, monkeypatch):
