@@ -31,7 +31,7 @@ from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from . import cruce_magnus, exportar_listas, magnus_articulos as ma, zstats
+from . import cruce_ejecutar, cruce_magnus, exportar_listas, magnus_articulos as ma, zstats
 from .config import settings
 from .permissions import require
 
@@ -559,7 +559,9 @@ def analizar(filas, ix, parcial=False, modo="amarillos"):
         out.append(item)
         if res["accion"] in (A_ALTA, A_NOVISTO, A_CONFIRMAR):
             k = _clave_alta(f)
-            a = altas.setdefault(k, {"codigo": f["codigo"].strip(), "detalle": f["detalle"], "cantidad": 0.0, "productos": [], "filas": 0, "avisos": set(), "rutas": [], "confirma": None})
+            a = altas.setdefault(k, {"codigo": f["codigo"].strip(), "detalle": f["detalle"], "cantidad": 0.0, "productos": [], "filas": 0, "avisos": set(), "rutas": [], "confirma": None,
+                                     "origen": []})
+            a["origen"].append(f)                       # cada fila de cada lista donde está: para escribirle el código de Magnus con el botón del recuadro
             if res["accion"] == A_CONFIRMAR and not a["confirma"]:
                 a["confirma"] = {"codigo": res["propuesto"], "detalle": res["magnus"][0]["detalle"] if res["magnus"] else "", "linea": res["magnus"][0]["linea"] if res["magnus"] else "",
                                  "como": res["motivo"] + (" Otros posibles: " + ", ".join(m["codigo"] for m in res["magnus"][1:3]) + "." if len(res["magnus"]) > 1 else "")}
@@ -585,7 +587,8 @@ def analizar(filas, ix, parcial=False, modo="amarillos"):
         conf = a["confirma"]
         lista_altas.append({"a_confirmar": bool(conf), "codigo": a["codigo"], "detalle": a["detalle"], "cantidad": a["cantidad"], "en_listas": a["filas"], "productos": sorted(set(a["productos"])), "rutas": a["rutas"],
                             "linea_sugerida": (conf["linea"] if conf and conf["linea"] else sug), "propuesto": conf if conf else _propuesto_alta(ix, a, vec), "aviso": " ".join(sorted(a["avisos"])),
-                            "parecidos": [dict(_ficha_corta(ix.fichas[c]), puntaje=p, mismos_valores=(cov is None or cov >= 0.75)) for c, p, cov in vec]})
+                            "parecidos": [dict(_ficha_corta(ix.fichas[c]), puntaje=p, mismos_valores=(cov is None or cov >= 0.75)) for c, p, cov in vec],
+                            "origen": a["origen"]})
     lista_altas.sort(key=lambda a: (not a["a_confirmar"], -a["en_listas"], a["detalle"].lower()))
     return {"filas": out, "altas": lista_altas}
 
@@ -706,7 +709,7 @@ def construir_tablas(rows, altas, cal, verificacion, modo="amarillos", ix=None):
     """Cada recuadro de la pantalla: {clave, titulo, ayuda, cols, filas, vacio, anchos, solo_excel}. De acá salen la pantalla y los Excel (uno por recuadro y el general)."""
     T = []
 
-    def tabla(clave, titulo, ayuda, cols, filas, vacio, anchos, solo_excel=0):
+    def tabla(clave, titulo, ayuda, cols, filas, vacio, anchos, solo_excel=0, acciones=None):
         if modo == "codigos":                       # en una lista de códigos suelta no hay producto ni ruta de lista del portal: esas columnas no dicen nada
             quitar = {i for i, c in enumerate(cols) if c in _SOLO_AMARILLOS}
             if quitar:
@@ -714,7 +717,10 @@ def construir_tablas(rows, altas, cal, verificacion, modo="amarillos", ix=None):
                 cols = [c for i, c in enumerate(cols) if i not in quitar]
                 anchos = [w for i, w in enumerate(anchos) if i not in quitar]
                 filas = [[v for i, v in enumerate(f) if i not in quitar] for f in filas]
-        T.append({"clave": clave, "titulo": titulo, "ayuda": ayuda, "cols": cols, "filas": pulir(clave, cols, filas), "vacio": vacio, "anchos": anchos, "solo_excel": solo_excel})
+        t = {"clave": clave, "titulo": titulo, "ayuda": ayuda, "cols": cols, "filas": pulir(clave, cols, filas), "vacio": vacio, "anchos": anchos, "solo_excel": solo_excel}
+        if acciones is not None and modo == "amarillos" and any(acciones):
+            t["acciones"] = acciones                # una por fila (o None): lo que el botón del recuadro puede ejecutar en la lista (cruce_ejecutar.py)
+        T.append(t)
 
     def de(*acc):
         return [x for x in rows if x["accion"] in acc]
@@ -725,7 +731,7 @@ def construir_tablas(rows, altas, cal, verificacion, modo="amarillos", ix=None):
           "El código de la lista y el de Magnus son el mismo artículo escrito distinto. Lo que está resaltado en fluor es lo que cambia (un espacio resaltado es un espacio; una barrita fluor es algo que falta en ese código).",
           ["Producto", "Fila", "Código en la lista", "Código en Magnus", "Qué diferencia hay", "Archivo (ruta completa)"],
           [[x["producto"], x["fila"], x["dif_lista"], x["dif_magnus"], x["dif"], x["ruta"]] for x in de(A_CAMBIAR)],
-          "No hay códigos para corregir.", [34, 7, 28, 28, 70, 80])
+          "No hay códigos para corregir.", [34, 7, 28, 28, 70, 80], acciones=[cruce_ejecutar.accion_de_fila(x, "cambiar", x["codigo_a_usar"]) for x in de(A_CAMBIAR)])
     tabla("altas", "Dar de alta en Magnus, o confirmar si ya existe (sin repetir)" if cod else "Dar de alta en Magnus, o confirmar si ya existe (sin repetir)",
           ("Artículos que hay que codificar en Magnus. Los marcados «A confirmar» tienen un artículo de Magnus que podría ser el mismo (se muestra su código y por qué se parece): una persona confirma si es el mismo "
            "(mismos valores) y, si lo es, no se da de alta. Los demás no existen en Magnus: son altas nuevas. Los que no traen código en la lista también van acá, aunque la descripción diga «a definir» (en ese caso se avisa). "
@@ -736,11 +742,13 @@ def construir_tablas(rows, altas, cal, verificacion, modo="amarillos", ix=None):
             a["en_listas"], a["linea_sugerida"], (a["propuesto"] or {}).get("codigo", ""), (a["propuesto"] or {}).get("como", ""), a["aviso"],
             "\n".join(a["rutas"]), a["cantidad"] or "", (a["propuesto"] or {}).get("detalle", ""), ", ".join(a["productos"][:12]) + (" …" if len(a["productos"]) > 12 else ""), "", ""]
            for a in altas],
-          "No hay artículos para dar de alta ni para confirmar.", [24, 60, 26, 10, 28, 26, 60, 50, 80, 10, 50, 50, 28, 8], solo_excel=5)
+          "No hay artículos para dar de alta ni para confirmar.", [24, 60, 26, 10, 28, 26, 60, 50, 80, 10, 50, 50, 28, 8], solo_excel=5,
+          acciones=[cruce_ejecutar.accion_de_alta(a) for a in altas])
     tabla("quitar", "Ya están en Magnus (nada que hacer)" if cod else "Quitar el amarillo (ya está en Magnus)",
           "El código existe en Magnus tal cual está en tu lista." if cod else "El código existe en Magnus tal cual: solo hay que sacar el color de la lista.",
           ["Producto", "Fila", "Código", "Detalle", "Aviso de Magnus", "Archivo (ruta completa)"],
-          [[x["producto"], x["fila"], x["codigo"], x["detalle"], "; ".join(x["avisos"]), x["ruta"]] for x in de(A_QUITAR)], "Ninguno.", [34, 7, 26, 60, 50, 80])
+          [[x["producto"], x["fila"], x["codigo"], x["detalle"], "; ".join(x["avisos"]), x["ruta"]] for x in de(A_QUITAR)], "Ninguno.", [34, 7, 26, 60, 50, 80],
+          acciones=[cruce_ejecutar.accion_de_fila(x, "quitar") for x in de(A_QUITAR)])
     if not cod:
         tabla("ingenieria", "Pintadas de naranja (Ingeniería)",
               "Filas que en la lista original están pintadas de naranja: son trabajo de Ingeniería y no se buscan en Magnus.",
@@ -944,14 +952,14 @@ def cruce(user, params):
          "totales": {"filas": len(rows), "por_accion": dict(por_accion), "altas": len(altas), "colores": colores}, "verificacion": verificacion, "avisos": avisos}
     r["filas"] = [{k: x[k] for k in ("accion", "area", "codigo", "codigo_a_usar", "propuesto", "dif", "detalle", "producto", "fila", "nivel_texto", "motivo", "avisos", "aviso_color", "aviso_alta", "obs", "veredicto", "detalle_veredicto")}
                   | {"color_real": x.get("color_real", ""), "magnus": x["magnus"][:3]} for x in rows[:MAX_DETALLE]]
-    r["altas"] = altas[:MAX_DETALLE]
+    r["altas"] = [{k: v for k, v in a.items() if k != "origen"} for a in altas[:MAX_DETALLE]]
     r["recortado"] = len(rows) > MAX_DETALLE or len(altas) > MAX_DETALLE
     r["calidad"] = {k: len(v_) for k, v_ in cal.items()} if cal else None
     r["tablas"] = []
     for t in tablas:
         n_ui = len(t["cols"]) - t["solo_excel"]
         r["tablas"].append({"clave": t["clave"], "titulo": t["titulo"], "ayuda": t["ayuda"], "vacio": t["vacio"], "total": len(t["filas"]), "cols": t["cols"][:n_ui],
-                            "filas": [f[:n_ui] for f in t["filas"][:MAX_DETALLE]],
+                            "filas": [f[:n_ui] for f in t["filas"][:MAX_DETALLE]], "acciones": (t.get("acciones") or [])[:MAX_DETALLE] or None,
                             "informe": {"name": _nombre_archivo(t["titulo"]), "base64": base64.b64encode(_excel_tabla(t)).decode("ascii")}})
     xls = _excel(r, tablas, rows)
     r["informe"] = {"name": "cruce_amarillos_magnus.xlsx", "base64": base64.b64encode(xls).decode("ascii")}

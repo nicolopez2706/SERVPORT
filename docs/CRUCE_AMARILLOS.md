@@ -63,3 +63,18 @@ Antes había dos: «Cruce con Magnus (prueba)» y «Cruce de amarillos con Magnu
 - `cruce_magnus.py` queda solo como lector de archivos (`_leer_filas`, `_col`, `_guardar_tmp`); ya no tiene ruta propia en la API.
 
 Pantalla: las tarjetas del resumen llevan al recuadro; los encabezados de cada recuadro ordenan al hacer clic; clic en un código lo copia.
+
+## Botones que cambian las listas (21/12/2026)
+En los recuadros **«Código para corregir en la lista»**, **«Quitar el amarillo»** y **«Dar de alta en Magnus, o confirmar si ya existe»** cada fila trae una casilla y el recuadro un botón. Código: `backend/app/cruce_ejecutar.py`; ruta `POST /api/cruce-amarillos/pedido`; pedido de tipo `cruce`.
+
+| Recuadro | Qué hace en la lista |
+|---|---|
+| Quitar el amarillo | Saca el relleno amarillo de las celdas de esa fila (una celda naranja o de otro color no se toca) |
+| Código para corregir | Escribe el código de Magnus en la columna «Código Magnus» (o «Código») de esa fila y le saca el amarillo |
+| Dar de alta / confirmar | Escribe el código de Magnus en **todas** las listas donde está el artículo y les saca el amarillo. Si es «A confirmar» viene el código propuesto (se puede cambiar); si es un alta nueva, se escribe el código que Abastecimiento creó en Magnus (antes hay que volver a subir las exportaciones) |
+
+- **Nada se cambia en el momento:** el botón arma un pedido en «Pedidos». Lo aprueba otra persona (salvo Sistemas, nadie aprueba lo que pidió) y puede sacar carpetas. Con `READ_ONLY=1` se arma pero no se ejecuta. Lo pide una persona: el usuario «Automatización» no puede.
+- **Mismo nombre:** el archivo se guarda con el mismo nombre (no cambia versión ni revisión), con respaldo, anotado en la hoja «Control de cambios», y el pedido se puede **revertir**.
+- **Comprobaciones:** el código nuevo tiene que estar tal cual en la última exportación de Magnus guardada; para quitar el amarillo, el código de la fila también. Al ejecutar se vuelve a leer cada lista: si la fila ya no tiene el código que vio el cruce, o está pintada de naranja, **no se toca** y queda anotado por qué («Filas que no se tocaron»).
+- **No se puede (por ahora):** listas `.xls` (para guardarlas con el mismo nombre habría que convertirlas y cambiaría el formato: pasarlas a `.xlsx` a mano) y listas que están solo en Google Sheets (se enchufa en `cruce_ejecutar.aplicar` cuando el portal escriba en Google). La casilla aparece apagada con el motivo.
+- En `.ods` el amarillo se saca con un estilo nuevo, copia del que tenía la celda pero sin fondo: las demás celdas que usaban ese estilo no cambian.

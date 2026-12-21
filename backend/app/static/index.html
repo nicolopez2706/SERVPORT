@@ -281,7 +281,7 @@ const AVC = ['#C2540A', '#066A86', '#1B7F46', '#6B4FA3', '#B3261E', '#3F4D59'];
 const avc = (t) => AVC[[...String(t)].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC.length];
 const initials = (n) => String(n).split(' ').map((x) => x[0]).slice(0, 2).join('').toUpperCase();
 const avatar = (n, c = '') => `<span class="av ${c}" style="background:${avc(n)}" aria-hidden="true">${esc(initials(n))}</span>`;
-const orderChip = (o, c = 'xs') => o.type === 'reemplazos' ? chip('lightbulb', 't-am', c) : chip('swap', 't-or', c);
+const orderChip = (o, c = 'xs') => o.type === 'reemplazos' ? chip('lightbulb', 't-am', c) : o.type === 'cruce' ? chip('layers', 't-am', c) : chip('swap', 't-or', c);
 const sbox = (name, val, ph) => `<div class="sbox">${ic('search')}<input name="${name}" value="${esc(val)}" placeholder="${ph}" aria-label="Buscar" autocomplete="off"></div>`;
 
 /* Cualquier pedido al portal que tarda más de ~1 s muestra una tarjeta de «trabajando» (pgCli*): así TODAS las pantallas tienen barra, sin tocar cada una. */
@@ -385,7 +385,8 @@ async function guard(fn) { try { return await fn(); } catch (e) { toast(e.messag
 
 const STATUS = { bloqueado: ['p-bad', 'Bloqueado'], revisar: ['p-pend', 'A revisar'], autorizado: ['p-ok', 'Autorizado'], aplicada: ['p-ok', 'Aplicada en Magnus'], cerrada: ['p-gray', 'Cerrada'], pendiente: ['p-pend', 'Espera aprobación'], ejecutando: ['p-run', 'Ejecutando'], completado: ['p-ok', 'Completado'], parcial: ['p-pend', 'Con pendientes'], rechazado: ['p-gray', 'Rechazado'], cancelado: ['p-gray', 'Cancelado'], revertido: ['p-gray', 'Revertido'], 'falló': ['p-bad', 'Falló'], abierta: ['p-pend', 'Abierta'], resuelta: ['p-ok', 'Resuelta'], rechazada: ['p-gray', 'Rechazada'] };
 const pill = (s) => { const x = STATUS[s] || ['p-gray', s]; return `<span class="pill st ${x[0]}">${esc(x[1])}</span>`; };
-const title = (o) => o.type === 'reemplazos' ? `Agregar reemplazos posibles de ${o.params.code}` : `Cambiar ${o.params.from} por ${o.params.to}`;
+const cruceTit = (p) => { const r = p.resumen || {}; return 'Cruce con Magnus: ' + [r.quitar ? `quitar el amarillo de ${pl(r.quitar, 'fila')}` : '', r.cambiar ? `corregir el código en ${pl(r.cambiar, 'fila')}` : ''].filter(Boolean).join(' y '); };
+const title = (o) => o.type === 'reemplazos' ? `Agregar reemplazos posibles de ${o.params.code}` : o.type === 'cruce' ? cruceTit(o.params) : `Cambiar ${o.params.from} por ${o.params.to}`;
 const codeTag = (c) => `<span class="code">${esc(c)}</span>`;
 const nameOf = (email) => (S.names && S.names[email]) || email;
 
@@ -949,6 +950,10 @@ V.pedido = async (id) => {
     h += `<dt>Tipo de cambio</dt><dd>${p.rev_mode === 'ver' ? 'Versión nueva (V+1). La versión anterior sigue vigente al lado.' : 'Revisión nueva (R+1). La revisión anterior va a la carpeta OBSOLETO.'}</dd>`;
     h += `<dt>Cantidades</dt><dd>${p.qty.on ? `Cambian: por cada 1 de ${esc(p.from)} van <b>${p.qty.factor}</b> de ${esc(p.to)}${p.qty.note ? ' (' + esc(p.qty.note) + ')' : ''}` : 'No cambian'}</dd>`;
     if (p.alts && p.alts.length) h += `<dt>Códigos posibles</dt><dd>${p.alts.map(codeTag).join(' ')} para ${esc(p.to)}${p.suggest_col ? '. <b>También se escriben en las planillas</b>, en la columna «Sugerencias».' : ' (solo en el catálogo).'}</dd>`;
+  } else if (o.type === 'cruce') {
+    h += `<dt>Qué se cambia</dt><dd>Solo las filas elegidas en el <b>Cruce con Magnus</b>: se les saca el amarillo y, donde corresponde, se escribe el código de Magnus en la columna «Código Magnus». Una fila naranja o una fila que cambió desde el cruce <b>no se toca</b>.</dd>`;
+    h += `<dt>Archivos</dt><dd>Se guardan <b>con el mismo nombre</b> (no cambia la versión ni la revisión). Antes se hace un respaldo y se puede revertir.</dd>`;
+    h += `<dt>Filas</dt><dd><details><summary>${pl(p.items.length, 'fila')}</summary><div class="pick" style="max-height:260px"><table class="rows"><thead><tr><th>Lista</th><th>Fila</th><th>Qué se hace</th></tr></thead><tbody>${p.items.map((i) => `<tr><td class="mono small" title="${esc(i.file)}">${esc(base(i.file))}</td><td>${i.fila}</td><td class="small">${i.tipo === 'cambiar' ? `${codeTag(i.codigo || '(sin código)')} → ${codeTag(i.codigo_nuevo)} y sin amarillo` : `${codeTag(i.codigo)}: sin amarillo`}</td></tr>`).join('')}</tbody></table></div></details></dd>`;
   } else {
     h += `<dt>Código</dt><dd>${codeTag(p.code)}</dd><dt>Reemplazos posibles</dt><dd>${p.alts.map(codeTag).join(' ')}</dd>`;
     h += p.planillas ? `<dt>Planillas</dt><dd>Se escriben en la columna <b>«Sugerencias»</b> de cada fila donde está el código (si la columna no existe, se crea). <b>No cambia la versión ni la revisión</b>: el archivo se guarda con el mismo nombre, y el respaldo permite revertir.</dd>` : '<dt>Planillas</dt><dd>No se modifica ninguna: solo el catálogo de códigos.</dd>';
@@ -973,7 +978,7 @@ function foldersPanel(o, editable) {
   }).join('');
   const orig = o.params.scope_orig;
   return `<div class="panel"><div class="ph">${h2i('folder', 'Carpetas que reciben el cambio')}<span class="right muted small" id="pickcount">${editable ? `${sel.size} de ${folders.length} elegidas` : `${chosen.length} de ${(orig || folders).length}${orig ? ' (quien aprobó sacó carpetas)' : ''}`}</span></div>
-  <p class="muted small">${editable ? `Estas son las carpetas donde aparece ${esc(o.params.from || o.params.code)}. <b>Podés aprobar sacando carpetas</b>: el cambio se aplica solo en las que dejes marcadas.` : 'Carpetas donde aparece el código.'}</p>
+  <p class="muted small">${o.type === 'cruce' ? (editable ? 'Carpetas de las listas con filas elegidas en el cruce. <b>Podés aprobar sacando carpetas</b>: el cambio se aplica solo en las que dejes marcadas.' : 'Carpetas de las listas con filas elegidas en el cruce.') : editable ? `Estas son las carpetas donde aparece ${esc(o.params.from || o.params.code)}. <b>Podés aprobar sacando carpetas</b>: el cambio se aplica solo en las que dejes marcadas.` : 'Carpetas donde aparece el código.'}</p>
   ${editable ? `<div class="acts"><div class="sbox" style="max-width:320px">${ic('search')}<input id="pickfilter" placeholder="Filtrar por nombre de carpeta" aria-label="Filtrar"></div><button class="btn sm" data-act="pickall">${ic('check', 'sm')} Marcar todas</button><button class="btn sm" data-act="picknone">${ic('x', 'sm')} Sacar todas</button></div>` : ''}
   ${o.sim.google_files ? `<div class="notice info"><b>${pl(o.sim.google_files, 'planilla')} de Google Sheets ${o.sim.google_files === 1 ? 'tiene' : 'tienen'} este código.</b> Todavía no se modifican desde un pedido: quedan con el código anterior (por ahora, cambialas a mano).</div>` : ''}
   ${o.sim.drive_files && !o.sim.google_files ? `<div class="notice info"><b>${pl(o.sim.drive_files, 'archivo')} ${o.sim.drive_files === 1 ? 'tiene' : 'tienen'} su planilla gemela en Google Sheets.</b> Esa copia todavía no se modifica desde el portal: queda con el código anterior hasta que se conecte Google.</div>` : ''}
@@ -995,6 +1000,8 @@ function resultPanel(o) {
   }
   if (r.links_updated) h += `<div class="notice ok"><b>${pl(r.links_updated, 'acceso directo')} actualizado${r.links_updated === 1 ? '' : 's'}</b> para que sigan abriendo la revisión nueva.</div>`;
   if (r.links_manual && r.links_manual.length) h += `<div class="notice"><b>Accesos directos para revisar a mano:</b><ul>${r.links_manual.map((m) => `<li class="small">${esc(m.lnk)} — ${esc(m.why)}</li>`).join('')}</ul></div>`;
+  const omf = (r.done || []).filter((d) => d.filas_omitidas && d.filas_omitidas.length);
+  if (omf.length) h += `<div class="notice"><b>Filas que no se tocaron (y por qué):</b><ul>${omf.map((d) => d.filas_omitidas.map((x) => `<li class="small"><span class="mono">${esc(base(d.new))}</span>, fila ${x.fila}: ${esc(x.why)}</li>`).join('')).join('')}</ul></div>`;
   if (r.alts_added && r.alts_added.length) h += `<p>Reemplazos posibles agregados a ${codeTag(o.params.to)}: ${r.alts_added.map(codeTag).join(' ')}</p>`;
   if (r.unchanged && r.unchanged.length) h += `<p class="muted small">${pl(r.unchanged.length, 'archivo')} ya tenía${r.unchanged.length === 1 ? '' : 'n'} esas sugerencias y no se tocó${r.unchanged.length === 1 ? '' : 'ron'}.</p>`;
   if (r.conv_saved) h += `<p class="muted small">La conversión de cantidades quedó guardada (${esc(r.conv_saved)}).</p>`;
@@ -1222,13 +1229,39 @@ const camCelda = (v, col) => {
   if (col && col.startsWith('Código') && t) return `<span class="cp mono" data-act="cruceamcod" data-t="${esc(t)}" title="Clic para copiar el código">${esc(t)}</span>`;
   return esc(t);
 };
-const camTabla = (t) => `<details class="omit" id="camd-${esc(t.clave)}" ${t.total ? 'open' : ''}><summary><b>${esc(t.titulo)}</b> · ${t.total}</summary>`
+// botones que EJECUTAN en las listas (cruce_ejecutar.py): cada fila trae su acción; nada se cambia en el momento, se arma un pedido que aprueba otra persona
+const camEjec = (t) => !!(t.acciones && t.acciones.some(Boolean) && can('create'));
+const camCasilla = (t, j) => {
+  const a = t.acciones[j]; if (!a) return '<td></td>';
+  const id = `${esc(t.clave)}:${j}`;
+  const box = `<input type="checkbox" data-camsel="${id}" ${a.no ? `disabled title="${esc(a.no)}"` : 'title="Elegir esta fila"'}>`;
+  const cod = a.editable && !a.no ? `<input class="camcod mono" data-camcod="${id}" value="${esc(a.codigo_nuevo || '')}" placeholder="${a.a_confirmar ? 'Código de Magnus' : 'Código creado en Magnus'}" title="${a.a_confirmar ? 'Código de Magnus propuesto: cambialo si no es el mismo artículo' : 'Cuando Abastecimiento lo dé de alta en Magnus, escribí acá el código (antes volvé a subir las exportaciones)'}" style="width:150px;margin-left:6px">` : '';
+  return `<td class="small" style="white-space:nowrap">${box}${cod}${a.no ? ` <span class="muted" title="${esc(a.no)}">${ic('alert', 'sm')}</span>` : ''}</td>`;
+};
+const CAM_BOTON = { quitar: 'Quitar el amarillo de las filas elegidas', corregir: 'Corregir el código de las filas elegidas', altas: 'Escribir el código de Magnus en las listas elegidas' };
+const camTabla = (t) => { const ej = camEjec(t), k = ej ? 1 : 0; return `<details class="omit" id="camd-${esc(t.clave)}" ${t.total ? 'open' : ''}><summary><b>${esc(t.titulo)}</b> · ${t.total}</summary>`
   + (t.ayuda ? `<p class="small muted">${esc(t.ayuda)}</p>` : '')
   + (t.total ? (t.total > 6 ? `<input class="camfiltro" type="search" placeholder="Filtrar este recuadro…" data-clave="${esc(t.clave)}">` : '')
-    + `<div class="pick" style="max-height:340px"><table class="rows camt" id="camt-${esc(t.clave)}"><thead><tr>${t.cols.map((c, i) => `<th data-sort="${i}" title="Ordenar por esta columna">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((v, i) => `<td class="small">${camCelda(v, t.cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+    + `<div class="pick" style="max-height:340px"><table class="rows camt" id="camt-${esc(t.clave)}"><thead><tr>${ej ? `<th style="white-space:nowrap"><input type="checkbox" data-camall="${esc(t.clave)}" title="Elegir todas las filas visibles"> Elegir</th>` : ''}${t.cols.map((c, i) => `<th data-sort="${i + k}" title="Ordenar por esta columna">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f, j) => `<tr>${ej ? camCasilla(t, j) : ''}${f.map((v, i) => `<td class="small">${camCelda(v, t.cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
     + (t.total > t.filas.length ? `<p class="small muted">Se muestran las primeras ${t.filas.length}; el Excel trae las ${t.total}.</p>` : '')
-    + `<div class="acts"><button type="button" class="btn sm" data-act="cruceamtabla" data-clave="${esc(t.clave)}">${ic('arrow-right')} Exportar este recuadro a Excel</button></div>`
-    : `<p class="small muted">${esc(t.vacio)}</p>`) + '</details>';
+    + `<div class="acts"><button type="button" class="btn sm" data-act="cruceamtabla" data-clave="${esc(t.clave)}">${ic('arrow-right')} Exportar este recuadro a Excel</button>`
+    + (ej ? `<button type="button" class="btn primary sm" data-act="cruceamejec" data-clave="${esc(t.clave)}">${ic('send', 'sm')} ${esc(CAM_BOTON[t.clave] || 'Ejecutar en las listas las filas elegidas')}</button>` : '') + '</div>'
+    + (ej ? '<p class="small muted">No cambia nada en el momento: arma un pedido en «Pedidos» que aprueba otra persona. Cada lista se guarda con el mismo nombre, con respaldo, anotado en «Control de cambios» y se puede revertir. Las filas naranjas o que cambiaron desde el cruce no se tocan.</p>' : '')
+    : `<p class="small muted">${esc(t.vacio)}</p>`) + '</details>'; };
+function camElegidas(clave) {
+  const t = CRUCEAM.r && (CRUCEAM.r.tablas || []).find((x) => x.clave === clave); if (!t) return { items: [], filas: 0, error: '' };
+  const items = []; let filas = 0, error = '';
+  document.querySelectorAll(`#camt-${clave} input[data-camsel]:checked`).forEach((c) => {
+    const j = +c.dataset.camsel.split(':')[1], a = t.acciones[j]; if (!a || a.no) return;
+    filas += 1;
+    if (a.multi) {
+      const inp = document.querySelector(`input[data-camcod="${clave}:${j}"]`), cod = inp ? inp.value.trim() : '';
+      if (!cod) { error = 'Escribí el código de Magnus en cada fila elegida.'; return; }
+      a.items.filter((i) => !i.no).forEach((i) => items.push({ ...i, codigo_nuevo: cod }));
+    } else items.push({ ...a });
+  });
+  return { items, filas, error };
+}
 function cruceAmResultado(r) {
   const t = r.totales, fv = r.verificacion, col = t.colores || {};
   const colTxt = Object.keys(col).length ? ` Color real leído de las listas: ${Object.entries(col).map(([k, n]) => `${n} ${esc(k)}`).join(', ')}.` : '';
@@ -1242,7 +1275,7 @@ function cruceAmResultado(r) {
 V['cruce-amarillos'] = async () => {
   try { CRUCEAM.est = await api('GET', '/api/cruce-amarillos/estado'); } catch (e) { CRUCEAM.est = null; }
   const est = CRUCEAM.est || {}, g = est.guardado, portal = !!est.lista_del_portal;
-  return head('cruce-amarillos', 'Cruce con Magnus', 'Cruzá lo que tenés contra Magnus. Con las filas amarillas de las listas de materiales te digo qué hacer con cada una (quitar el color, corregir el código, confirmar un parecido o dar de alta); con una lista de códigos cualquiera te digo cuáles existen, cuáles faltan y cuáles no coinciden. Solo lee: no cambia planillas ni Magnus; las anotaciones de otras personas no cambian nada.')
+  return head('cruce-amarillos', 'Cruce con Magnus', 'Cruzá lo que tenés contra Magnus. Con las filas amarillas de las listas de materiales te digo qué hacer con cada una (quitar el color, corregir el código, confirmar un parecido o dar de alta); con una lista de códigos cualquiera te digo cuáles existen, cuáles faltan y cuáles no coinciden. Cruzar solo lee. Los botones de cada recuadro (quitar el amarillo, corregir el código) arman un pedido que aprueba otra persona; Magnus no se toca nunca y las anotaciones de otras personas no cambian nada.')
     + `<div class="panel"><form data-form="cruceam">
     <div class="f"><label>Artículos de Magnus</label>
       ${g ? `<label class="small"><input type="radio" name="fuente" value="guardado" checked> Usar la última exportación guardada (${esc(g.guardado || '')}; ${(g.archivos || []).length} archivos). Es una foto de ese día: lo que cambió en Magnus después no se ve.</label>` : ''}
@@ -1523,7 +1556,7 @@ document.addEventListener('click', (e) => {
     if (a === 'approve') {
       const hasSim = !!o.sim; const tot = Object.keys(o.sim?.folders || {}).length; const sel = hasSim ? PICK[o.id].size : 0;
       if (hasSim && !sel) return toast('Elegí al menos una carpeta.', true);
-      return modal(`${h2i('check-circle', 'Aprobar el pedido')}<p>${hasSim ? `${o.type === 'codigo' ? `Se va a cambiar <b>${esc(o.params.from)}</b> por <b>${esc(o.params.to)}</b>` : `Se va a escribir la columna «Sugerencias» de <b>${esc(o.params.code)}</b>`} en <b>${sel} de ${tot}</b> carpetas${sel < tot ? ` (sacaste ${tot - sel})` : ''}. Antes de tocar cada archivo se hace un respaldo.` : 'Se van a agregar los reemplazos posibles al catálogo.'}</p><div class="f"><label for="cm">Comentario (opcional)</label><input id="cm"></div><div class="acts"><button class="btn ok" data-act="doapprove" data-id="${o.id}">${ic('check')} Aprobar ahora</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+      return modal(`${h2i('check-circle', 'Aprobar el pedido')}<p>${hasSim ? `${o.type === 'codigo' ? `Se va a cambiar <b>${esc(o.params.from)}</b> por <b>${esc(o.params.to)}</b>` : o.type === 'cruce' ? `Se van a cambiar las filas elegidas en el Cruce con Magnus (quitar el amarillo y corregir el código), guardando cada lista <b>con el mismo nombre</b>,` : `Se va a escribir la columna «Sugerencias» de <b>${esc(o.params.code)}</b>`} en <b>${sel} de ${tot}</b> carpetas${sel < tot ? ` (sacaste ${tot - sel})` : ''}. Antes de tocar cada archivo se hace un respaldo.` : 'Se van a agregar los reemplazos posibles al catálogo.'}</p><div class="f"><label for="cm">Comentario (opcional)</label><input id="cm"></div><div class="acts"><button class="btn ok" data-act="doapprove" data-id="${o.id}">${ic('check')} Aprobar ahora</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     }
     if (a === 'doapprove') {
       const btn = t; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Aplicando… puede tardar';
@@ -1611,6 +1644,20 @@ document.addEventListener('click', (e) => {
     if (a === 'cruceamruta') { try { await navigator.clipboard.writeText(t.dataset.ruta); toast(t.dataset.ruta.includes('\n') ? 'Rutas copiadas (una por renglón)' : 'Ruta copiada'); } catch (err) { toast('No se pudo copiar. Seleccionala a mano.', true); } return; }
     if (a === 'cruceamcod') { try { await navigator.clipboard.writeText(t.dataset.t); toast('Código copiado'); } catch (err) { toast('No se pudo copiar.', true); } return; }
     if (a === 'cruceamir') { const d_ = $('#camd-' + t.dataset.caja); if (d_) { d_.open = true; d_.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
+    if (a === 'cruceamejec') {
+      const el = camElegidas(t.dataset.clave);
+      if (el.error) return toast(el.error, true);
+      if (!el.items.length) return toast('Elegí al menos una fila con su casilla.', true);
+      CRUCEAM.pend = el.items;
+      const nq = el.items.filter((i) => i.tipo === 'quitar').length, nc = el.items.length - nq, nl = new Set(el.items.map((i) => i.ruta)).size;
+      return modal(`${h2i('send', 'Pedir el cambio en las listas')}<p>Vas a pedir ${[nq ? `<b>quitar el amarillo</b> de ${pl(nq, 'fila')}` : '', nc ? `<b>escribir el código de Magnus</b> (y quitar el amarillo) en ${pl(nc, 'fila')}` : ''].filter(Boolean).join(' y ')}, en ${pl(nl, 'lista')}.</p><p class="small muted">No se cambia nada hasta que otra persona lo apruebe en «Pedidos». Cada lista se guarda con el mismo nombre, con respaldo, y el pedido se puede revertir. Antes de tocar cada fila se vuelve a leer la lista: si cambió o está naranja, no se toca.</p><div class="f"><label for="cemot">Motivo (opcional)</label><input id="cemot" placeholder="Cruce con Magnus"></div><div class="acts"><button class="btn primary" data-act="docruceamejec">${ic('send')} Enviar a aprobación</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    }
+    if (a === 'docruceamejec') {
+      t.disabled = true;
+      try { const o = await api('POST', '/api/cruce-amarillos/pedido', { items: CRUCEAM.pend || [], motivo: ($('#cemot') || {}).value || '' }); closeModal(); const sk = (o.sim && o.sim.skipped || []).length; toast('Pedido enviado a aprobación' + (sk ? ` · ${pl(sk, 'fila')} no ${sk === 1 ? 'entró' : 'entraron'} (mirá «omitidos» en el pedido)` : '')); location.hash = '#/pedidos/' + o.id; }
+      catch (e) { t.disabled = false; toast(e.message, true); }
+      return;
+    }
     if (a === 'cruceamtabla') { const tb = CRUCEAM.r && (CRUCEAM.r.tablas || []).find((x) => x.clave === t.dataset.clave); if (tb) bajarXlsx(tb.informe); return; }
     if (a === 'cruceamdl') { const r = CRUCEAM.r && CRUCEAM.r.informe; if (!r) return; bajarXlsx(r); return; }
     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
@@ -1694,6 +1741,7 @@ document.addEventListener('change', (e) => {
     guard(async () => { const r = await api('POST', '/api/lexa/memoria/ajuste', { activa: t.checked }); toast(r.activa ? 'Lexa va a recordar cosas de trabajo' : 'Lexa ya no anota ni usa recuerdos'); });
     return;
   }
+  if (t.dataset.camall !== undefined) { document.querySelectorAll(`#camt-${t.dataset.camall} tbody tr`).forEach((r) => { const c = r.querySelector('input[data-camsel]'); if (c && !c.disabled && !r.hidden) c.checked = t.checked; }); return; }
   if (t.dataset.lacc !== undefined) { t.checked ? LIMP.acc.add(t.dataset.lacc) : LIMP.acc.delete(t.dataset.lacc); return limpRefrescar(); }
   if (t.dataset.lexc !== undefined) { t.checked ? LIMP.exc.add(t.dataset.lexc) : LIMP.exc.delete(t.dataset.lexc); return limpRefrescar(); }
   if (t.dataset.lven !== undefined) { t.checked ? LIMP.ven.add(t.dataset.lven) : LIMP.ven.delete(t.dataset.lven); return limpRefrescar(); }

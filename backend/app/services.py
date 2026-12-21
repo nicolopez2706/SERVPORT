@@ -368,6 +368,9 @@ def create_order(user, typ, params):
         raise ValueError("Los datos del pedido tienen que venir como un objeto.")
     if typ == "reemplazos":
         return _create_reemplazos(user, params)
+    if typ == "cruce":                                  # quitar amarillo / corregir código desde el «Cruce con Magnus» (cruce_ejecutar.py)
+        from . import cruce_ejecutar
+        return cruce_ejecutar.crear_pedido(user, params)
     if typ != "codigo":
         raise ValueError("Tipo de pedido no soportado.")
     clean = _clean_codigo(params)
@@ -698,15 +701,20 @@ def _execute(con, oid, approver, reintento=False):
     params = json.loads(o["params"])
     root, bdir = settings.docs_root, settings.backup_dir / f"pedido_{oid}"
     # sugerencias de códigos (pedido «reemplazos»): se escriben en el archivo tal cual, SIN cambiar versión ni revisión y sin mover nada a OBSOLETO
-    modo = "inplace" if o["type"] == "reemplazos" else params["rev_mode"]
+    # lo del «Cruce con Magnus» (quitar amarillo, corregir código) también va con el mismo nombre (pedido de Nico, 21/12)
+    modo = "inplace" if o["type"] in ("reemplazos", "cruce") else params["rev_mode"]
     previo = _res_base(json.loads(o["result"])) if (reintento and o["result"]) else None
     pid = f"pedido-{oid}"
     progreso.iniciar(pid, f"Aplicando el pedido #{oid}" + (" (reintento)" if reintento else ""), etapa="Releyendo las carpetas del pedido",
                      vista="pedidos", cancelable=True, permiso="approve")
     # volver a simular: los archivos pudieron cambiar desde que se pidió. Solo se releen las carpetas del pedido
     # (no todo el servidor): es lo único que se va a modificar.
-    code_src = params["from"] if "from" in params else params["code"]
-    fresh = engine.simulate_scope(root, code_src, params["scope"], settings.scan_ttl)
+    if o["type"] == "cruce":
+        from . import cruce_ejecutar
+        fresh = cruce_ejecutar.alcance(root, params)          # las filas elegidas en el cruce; cada una se vuelve a comprobar al abrir su lista
+    else:
+        code_src = params["from"] if "from" in params else params["code"]
+        fresh = engine.simulate_scope(root, code_src, params["scope"], settings.scan_ttl)
     todo = [f for fol in params["scope"] for f in fresh["folders"].get(fol, [])]
     if previo is not None:
         hechos = {d.get("file") for d in previo["done"]}
@@ -744,7 +752,13 @@ def _execute(con, oid, approver, reintento=False):
             if op.exists():
                 obs_prev = engine.backup_file(root, op, bdir / "_obs_previos")
         doc = engine.open_doc(path)
-        if "from" in params:
+        if o["type"] == "cruce":
+            changes, what, omitidas = cruce_ejecutar.aplicar(doc, path, cruce_ejecutar.items_de(params, f["file"]))
+            if omitidas:
+                info["filas_omitidas"] = omitidas
+            if not changes:
+                return ("unchanged", f["file"], None, 0)
+        elif "from" in params:
             changes = doc.apply_change(params["from"], params["to"], factor)
             what = f"{params['from']} por {params['to']} en {len(changes)} celdas"
             if factor:
@@ -881,7 +895,7 @@ def _revert(user, oid):
                 engine.restore_links(settings.docs_root, it["links"])
         engine.invalidate_scan()                    # el índice de celdas sigue sirviendo: lo cambiado se relee solo
         engine.refresh_async(settings.docs_root)                 # deja listo el recorrido para la próxima búsqueda o pedido
-        _remove_alts(con, params_of(o).get("to") or params_of(o)["code"], res.get("alts_added", []))
+        _remove_alts(con, params_of(o).get("to") or params_of(o).get("code", ""), res.get("alts_added", []))
         if res.get("conv_saved"):
             con.execute("DELETE FROM conv WHERE key=?", (res["conv_saved"],))
         con.execute("UPDATE orders SET status='revertido' WHERE id=?", (oid,))

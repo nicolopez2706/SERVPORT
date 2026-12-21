@@ -20,7 +20,7 @@ COLORES = {"Aplicado": "E2F0D9", "Falló": "F8D7DA", "Sin cambios": "FFF2CC", "N
            "Quedó pendiente": "FFE5B4", "Sacada al aprobar": "EDEDED", "Omitido": "FFE5B4", "Omitido a mano": "FCE4D6",
            "Falló, omitido a mano": "FCE4D6"}
 
-TIPOS = {"codigo": "Cambio de código", "reemplazos": "Reemplazos posibles"}
+TIPOS = {"codigo": "Cambio de código", "reemplazos": "Reemplazos posibles", "cruce": "Cruce con Magnus: cambios en las listas"}
 ESTADOS = {"pendiente": "Espera aprobación", "ejecutando": "Ejecutando", "completado": "Completado", "parcial": "Con pendientes",
            "rechazado": "Rechazado", "cancelado": "Cancelado", "revertido": "Revertido", "falló": "Falló"}
 
@@ -71,6 +71,10 @@ def _titulo(o):
     p = o["params"]
     if o["type"] == "reemplazos":
         return f"Agregar reemplazos posibles de {p.get('code', '')}"
+    if o["type"] == "cruce":
+        r = p.get("resumen") or {}
+        return "Cruce con Magnus: " + " y ".join(([f"quitar el amarillo de {r['quitar']} fila(s)"] if r.get("quitar") else [])
+                                                + ([f"corregir el código en {r['cambiar']} fila(s)"] if r.get("cambiar") else []))
     return f"Cambiar {p.get('from', '')} por {p.get('to', '')}"
 
 
@@ -163,6 +167,9 @@ def _resumen(wb, con, o, evs, res, filas_estado):
                                   + (f" ({p['qty']['note']})" if p["qty"].get("note") else "")) if (p.get("qty") or {}).get("on") else "No cambian")]
         if p.get("alts"):
             filas += [("Códigos posibles", ", ".join(p["alts"])), ("Se escriben en las planillas (columna «Sugerencias»)", "Sí" if p.get("suggest_col") else "No, solo en el catálogo")]
+    elif o["type"] == "cruce":
+        filas += [("Qué se cambia", "Solo las filas elegidas en el Cruce con Magnus: quitar el amarillo y, donde corresponde, escribir el código de Magnus"),
+                  ("Archivos", "Se guardan con el mismo nombre (no cambia la versión ni la revisión)")]
     else:
         filas += [("Código", p.get("code", "")), ("Reemplazos posibles", ", ".join(p.get("alts") or [])),
                   ("Planillas", "Se escribe la columna «Sugerencias» en cada archivo (el archivo conserva su nombre, versión y revisión)" if p.get("planillas")
@@ -251,6 +258,8 @@ def armar(o, con):
     if o["type"] == "codigo":
         qty = p.get("qty") or {}
         que = f"{p.get('from')} → {p.get('to')}" + (f" (cantidad × {qty['factor']:g})" if qty.get("on") else "")
+    elif o["type"] == "cruce":
+        que = "Cruce con Magnus"
     else:
         que = f"Sugerencias: {', '.join(p.get('alts') or [])}"
     celdas = []
@@ -283,7 +292,8 @@ def armar(o, con):
 
 def _nombre_archivo(o):
     p = o["params"]
-    base = f"Pedido_{o['id']}_{p.get('from', '')}_a_{p.get('to', '')}" if o["type"] == "codigo" else f"Pedido_{o['id']}_reemplazos_{p.get('code', '')}"
+    base = (f"Pedido_{o['id']}_{p.get('from', '')}_a_{p.get('to', '')}" if o["type"] == "codigo" else f"Pedido_{o['id']}_cruce_con_Magnus" if o["type"] == "cruce"
+            else f"Pedido_{o['id']}_reemplazos_{p.get('code', '')}")
     return re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("_") + ".xlsx"
 
 
