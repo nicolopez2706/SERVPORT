@@ -1,6 +1,6 @@
 # SERVPORT
 
-Portal interno de SERVELEC (todas las áreas: Ingeniería, Administración, Abastecimiento, Gerencia y el resto). Un solo portal con dos módulos:
+Portal interno de SERVELEC (todas las áreas: Ingeniería, Administración, Abastecimiento, Gerencia y el resto). Un solo portal con tres módulos:
 
 - **Códigos y documentación**: cambia un código por otro (X → Y) en las planillas de documentación (`.ods`, `.xls`,
   `.xlsx`) con pedido, aprobación, respaldo, auditoría y posibilidad de revertir; arma y lee códigos con las reglas de
@@ -9,8 +9,10 @@ Portal interno de SERVELEC (todas las áreas: Ingeniería, Administración, Abas
   reanudar), derivación de tareas, valor hora, informes con filtros y exportación a Excel, y auditoría de cada corrección
   de tiempos. Además, **tareas del mes** (tareas que se repiten todos los meses, pensadas para Administración) y
   **tareas fijas de proyecto** (las que se cargan solas en cada proyecto nuevo de un grupo). Guía: `docs/CRONOS.md`.
+- **Facturación**: control de las facturas de proveedores (PDF y escaneos de una carpeta de red) contra lo cargado en Magnus, punteo mensual de IVA e IIBB,
+  búsqueda y nombres de archivos. Lee todo en la propia PC. Guía: `docs/FACTURACION.md`.
 
-Las áreas **«Administración»** y **«Colaborador»** entran solo a Cronos (no ven la documentación); las demás áreas ven los dos módulos.
+Las áreas **«Administración»** y **«Colaborador»** no ven la documentación. **Facturación** (docs/FACTURACION.md) la usan Administración, Abastecimiento, Gerencia y Sistemas.
 
 ## Qué hay en cada carpeta
 

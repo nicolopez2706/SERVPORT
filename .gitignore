@@ -10,5 +10,6 @@ venv/
 backend/data/
 backend/docs_prueba/
 docs_prueba/
+facturas_prueba/
 scripts/*.xlsx
 backend/index_anterior_backup.html

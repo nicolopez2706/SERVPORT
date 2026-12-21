@@ -110,7 +110,23 @@ Con `GOOGLE_ESCRIBIR=1`, un pedido aprobado modifica las planillas de Google con
 - **Accesos directos:** con la cuenta conectada, los que apuntan a Google Sheets dejan de figurar «sin revisar»: dicen **Funciona**, **Roto** (la planilla ya no está)
   o **Apunta a una revisión vieja** (hay una revisión más nueva de la misma versión en la misma carpeta de Drive). «Reparar» los reapunta igual que a los locales
   (solo los que guardan la ruta `G:\…\X.gsheet`; los que guardan la dirección web se cambian a mano).
-- **Pendiente (fase 3b):** revisiones y obsoletos dentro de Drive. Se programa después de un inventario de solo lectura de la unidad con la clave.
+
+## Revisiones y obsoletos en Drive (fase 3b) y listas de materiales
+Con `GOOGLE_DRIVE_COMPLETO=1`:
+- **Revisiones y obsoletos** recorre también la unidad (rutas `@Drive/…`) con las **mismas reglas que Z:**: revisión anterior a OBSOLETO, copias comparadas por
+  contenido (iguales: queda la última modificada; distintas: decide una persona, con «Ver diferencias» y «Abrir» en Google), más de 10 años y más de 5 revisiones
+  dentro de las carpetas de obsoletos. Analizar no cambia nada.
+- **Ejecutar en Drive** exige además `GOOGLE_ESCRIBIR=1`. El archivo se **mueve** (mismo id: los accesos directos con la dirección web siguen andando) a la carpeta
+  OBSOLETO de su carpeta (se crea si no hay) o, si sale de una carpeta de obsoletos, a la carpeta **«Papelera SERVPORT»** de la unidad (nunca a la papelera de Google).
+  Antes de mover se vuelve a preguntar a Drive si cambió. Nunca se pisa un nombre: se agrega « (2)». **Deshacer** devuelve cada archivo a su carpeta con su nombre.
+  Sin `GOOGLE_ESCRIBIR=1`, lo de Drive se muestra y la vista previa avisa que no se va a mover.
+- **Listas de materiales** (colores, pase a azul, Lexa): una lista de Drive cuenta aunque no tenga acceso directo en Z: (misma regla de versión y revisión; a igual
+  versión gana el acceso directo de Z:). La carpeta de Drive se asocia al producto de Z: por el **nombre completo** o, si una de las dos se llama exactamente como el
+  código («RIT4H2MA»), por el código. Los productos que tienen lista en Drive y **ninguna carpeta en Z:** aparecen aparte, con familia «Drive/…».
+- Google limita las consultas a Sheets (unas 60 por minuto por cuenta): el portal las espacia solo (55 por minuto) y recuerda lo leído por fecha de modificación,
+  así que solo la primera lectura completa es lenta.
+- **Limitación conocida:** las planillas **subidas** a Drive como archivo (.xlsx, .ods, .xls) se leen (búsqueda, códigos, revisiones), pero el portal no las edita
+  y las listas de materiales solo toman Google Sheets.
 
 ## Seguridad
 - La clave es de **solo este robot**: si se filtra, en Google Cloud → la cuenta → *Claves* → eliminar la clave, y crear otra. O quitar al robot de los miembros de la unidad: pierde el acceso al instante.
