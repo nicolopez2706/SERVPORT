@@ -9,7 +9,7 @@ de Google con permisos propios y revocables.
 
 | | Lectura | Edición |
 |---|---|---|
-| Planillas de Google Sheets (las de los accesos directos) | Sí: colores (listas naranja/amarillo, pase a azul) y, desde la fase 1, también el **índice**: búsqueda, catálogo de códigos, control contra Magnus, Lexa y simulación de pedidos | **Solo** la columna «Código Magnus», **solo** tras aprobar una persona una propuesta de agente, con el interruptor `GOOGLE_ESCRIBIR=1`, verificando antes que la celda no haya cambiado y registrando el valor anterior (Drive además guarda el historial de versiones). Los **pedidos** todavía no modifican Sheets: lo avisan (fase 2) |
+| Planillas de Google Sheets (las de los accesos directos) | Sí: colores (listas naranja/amarillo, pase a azul) y, desde la fase 1, también el **índice**: búsqueda, catálogo de códigos, control contra Magnus, Lexa y simulación de pedidos | **Solo** la columna «Código Magnus», **solo** tras aprobar una persona una propuesta de agente, con el interruptor `GOOGLE_ESCRIBIR=1`, verificando antes que la celda no haya cambiado y registrando el valor anterior (Drive además guarda el historial de versiones). Desde la fase 2, también los **pedidos** aprobados (cambio de código y sugerencias), con la misma regla que los archivos locales (ver abajo) |
 | Archivos locales en `Z:` / `S:` | Sí | `S:` nunca. `Z:` solo lo que ya hacían los pedidos aprobados y la limpieza (con respaldo y deshacer), según los permisos de la cuenta de Windows |
 
 ## Paso a paso (lo hace Nico; yo no veo ni toco la clave)
@@ -77,8 +77,22 @@ Aun así el portal **no edita solo**: un agente deja una *propuesta de correcci�
 - Para no gastar el cupo de Google, primero se baja en una sola lista el mapa de carpetas y planillas de la unidad (con la fecha de modificación) y
   solo se vuelven a leer las planillas que cambiaron en Drive. Si Google responde «demasiadas consultas» (429), se espera y se reintenta.
 - Una planilla que no se pudo leer aparece en «omitidos» con el motivo, empezando por «Google Sheets:».
-- En un pedido, las planillas de Google que tienen el código se muestran con la etiqueta «Google Sheets» (enlace para abrirla) y un aviso:
-  todavía **no** se modifican desde un pedido (fase 2).
+- En un pedido, las planillas de Google que tienen el código se muestran con la etiqueta «Google Sheets» (enlace para abrirla).
+
+## Pedidos sobre Google Sheets (fase 2)
+Con `GOOGLE_ESCRIBIR=1`, un pedido aprobado modifica las planillas de Google con la **misma regla** que los archivos locales (`backend/app/google_pedidos.py`):
+- **Respaldo:** antes de tocar nada se baja una copia `.xlsx` a la carpeta de respaldos del pedido.
+- **Revisión** (lo normal): una copia de la planilla tal como estaba va a la carpeta `OBSOLETO` de Drive (junto a la planilla; se crea si no existe) con el
+  nombre viejo; la planilla se edita y se renombra con la revisión siguiente. Mantiene su enlace de Google y los accesos directos de `Z:` que guardan
+  la ruta `G:\…\X.gsheet` se reapuntan al nombre nuevo (los que guardan la dirección web siguen andando solos). Si en `OBSOLETO` ya había una copia
+  con ese nombre, va a la papelera de Drive (igual que con los locales, que se pisa).
+- **Versión:** se crea una copia con la versión siguiente en la misma carpeta y se edita la copia; la anterior sigue vigente.
+- **Sugerencias:** se escriben en la misma planilla, sin cambiarle el nombre.
+- Siempre se anota la fila en la hoja «Control de cambios» (se crea si no existe) y se verifica antes de escribir que cada celda siga diciendo lo
+  que se leyó. Las fórmulas no se tocan (igual que en un `.xlsx`).
+- **Revertir:** cada celda vuelve a su valor, se saca la fila de «Control de cambios», vuelve el nombre y las copias creadas van a la papelera de Drive.
+- Con `GOOGLE_ESCRIBIR=0`, las planillas de Google del pedido quedan como pendientes (estado «parcial») con el motivo, y se pueden aplicar después con «Reintentar».
+- **Diferencia conocida con los locales:** la columna «Sugerencias» nueva no copia el formato del encabezado vecino.
 
 ## Seguridad
 - La clave es de **solo este robot**: si se filtra, en Google Cloud → la cuenta → *Claves* → eliminar la clave, y crear otra. O quitar al robot de los miembros de la unidad: pierde el acceso al instante.

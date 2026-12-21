@@ -309,23 +309,50 @@ def metadatos(file_id):
 HOJA_CONTROL = "Control de cambios"           # igual que engine.CTL_SHEET: no entra al índice
 
 
-def celdas(file_id):
-    """Todas las celdas con texto de TODAS las hojas (menos «Control de cambios»), como el índice de los archivos locales:
-    [(hoja, 'B12', texto)]. Una sola consulta por planilla. SOLO LECTURA."""
+def valor_escrito(c):
+    """Lo que la persona escribió en la celda (como lee openpyxl un .xlsx): texto, número o la fórmula «=…»; None si está vacía."""
+    v = c.get("userEnteredValue") or {}
+    if "formulaValue" in v:
+        return v["formulaValue"]
+    if "stringValue" in v:
+        return v["stringValue"]
+    if "numberValue" in v:
+        n = v["numberValue"]
+        return int(n) if isinstance(n, float) and n.is_integer() else n
+    if "boolValue" in v:
+        return v["boolValue"]
+    return None
+
+
+def grilla(file_id):
+    """[{"id": sheetId, "titulo", "celdas": {(fila, col): valor}}] con fila y col desde 1, de todas las hojas (incluida «Control de cambios»).
+    Una sola consulta. SOLO LECTURA."""
     r = _api("GET", f"{SHEETS}/{file_id}", {"includeGridData": "true",
-                                            "fields": "sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue))))"})
-    out = []
+                                            "fields": "sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(userEnteredValue))))"})
+    hojas = []
     for h in r.get("sheets", []):
-        titulo = h.get("properties", {}).get("title", "")
-        if titulo == HOJA_CONTROL:
-            continue
+        pr = h.get("properties", {})
+        cel = {}
         for bloque in h.get("data", []):
             f0, c0 = int(bloque.get("startRow", 0)), int(bloque.get("startColumn", 0))
             for i, rd in enumerate(bloque.get("rowData", [])):
                 for j, c in enumerate(rd.get("values", [])):
-                    t = str(c.get("formattedValue", "") or "").strip()
-                    if t:
-                        out.append((titulo, f"{_col_letra(c0 + j)}{f0 + i + 1}", t))
+                    v = valor_escrito(c)
+                    if v is not None and str(v).strip():
+                        cel[(f0 + i + 1, c0 + j + 1)] = v
+        hojas.append({"id": pr.get("sheetId", 0), "titulo": pr.get("title", ""), "celdas": cel})
+    return hojas
+
+
+def celdas(file_id):
+    """Todas las celdas con texto de TODAS las hojas (menos «Control de cambios»), como el índice de los archivos locales:
+    [(hoja, 'B12', texto)] con lo escrito en la celda (las fórmulas como «=…», igual que en un .xlsx). Una consulta por planilla. SOLO LECTURA."""
+    out = []
+    for h in grilla(file_id):
+        if h["titulo"] == HOJA_CONTROL:
+            continue
+        for (f, c), v in sorted(h["celdas"].items()):
+            out.append((h["titulo"], f"{_col_letra(c - 1)}{f}", str(v).strip()))
     return out
 
 
@@ -424,3 +451,99 @@ def aplicar_cambios_codigos(file_id, cambios):
     _api("POST", f"{SHEETS}/{file_id}/values:batchUpdate",
          cuerpo={"valueInputOption": "RAW", "data": [{"range": rg, "values": [[str(c["codigo_nuevo"]).strip()]]} for rg, c in zip(rangos, cambios)]})
     return [{"celda": rg.split("!")[1], "antes": c["codigo_actual"], "despues": c["codigo_nuevo"]} for rg, c in zip(rangos, cambios)]
+
+
+# ------------------------------------------------------------------ operaciones de los pedidos (fase 2). TODAS exigen GOOGLE_ESCRIBIR=1
+def _exigir_escritura():
+    if not escritura_habilitada():
+        raise NoConfigurado("la edición de Google está apagada (GOOGLE_ESCRIBIR=1 en .env y credenciales válidas)")
+
+
+def rango(hoja, celda):
+    return "'" + str(hoja).replace("'", "''") + "'!" + celda
+
+
+def exportar_xlsx(file_id, destino):
+    """Copia de respaldo de la planilla como .xlsx en el disco del portal (no cambia nada en Google)."""
+    url = f"{DRIVE}/files/{file_id}/export?" + urllib.parse.urlencode(
+        {"mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+    for espera in ESPERAS_REINTENTO + (None,):
+        cod, raw = _pedir_http("GET", url, None, {"Authorization": "Bearer " + _token()})
+        if cod not in (429, 500, 502, 503, 504) or espera is None:
+            break
+        _dormir(espera)
+    if cod != 200:
+        raise RuntimeError(f"Google no dejó bajar la copia de respaldo (código {cod}): " + _msg_error(raw))
+    from pathlib import Path
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(raw)
+    return str(destino)
+
+
+def info_archivo(file_id):
+    """{"id", "name", "parents", "trashed"} (SOLO LECTURA)."""
+    r = _api("GET", f"{DRIVE}/files/{file_id}", {"fields": "id,name,parents,trashed", "supportsAllDrives": "true"})
+    return {"id": r.get("id", file_id), "name": r.get("name", ""), "parents": r.get("parents") or [], "trashed": bool(r.get("trashed"))}
+
+
+def buscar_en_carpeta(padre, nombre, mime=None):
+    """Ids de lo que se llama exactamente «nombre» dentro de la carpeta «padre» (sin la papelera). SOLO LECTURA."""
+    q = f"name = '{_q(nombre)}' and '{padre}' in parents and trashed = false" + (f" and mimeType = '{mime}'" if mime else "")
+    r = _api("GET", DRIVE + "/files", {"q": q, "fields": "files(id,name)", "corpora": "allDrives",
+                                       "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"})
+    return [f["id"] for f in r.get("files", [])]
+
+
+def carpeta(padre, nombre, crear=False):
+    """Id de la subcarpeta «nombre» de «padre» ('' si no existe y crear=False)."""
+    hallados = buscar_en_carpeta(padre, nombre, MIME_CARPETA)
+    if hallados or not crear:
+        return hallados[0] if hallados else ""
+    _exigir_escritura()
+    r = _api("POST", DRIVE + "/files", {"supportsAllDrives": "true", "fields": "id"},
+             cuerpo={"name": nombre, "mimeType": MIME_CARPETA, "parents": [padre]})
+    return r["id"]
+
+
+def copiar(file_id, nombre, padre):
+    _exigir_escritura()
+    r = _api("POST", f"{DRIVE}/files/{file_id}/copy", {"supportsAllDrives": "true", "fields": "id"}, cuerpo={"name": nombre, "parents": [padre]})
+    return r["id"]
+
+
+def renombrar(file_id, nombre):
+    _exigir_escritura()
+    _api("PATCH", f"{DRIVE}/files/{file_id}", {"supportsAllDrives": "true", "fields": "id"}, cuerpo={"name": nombre})
+
+
+def a_la_papelera(file_id, si=True):
+    """Papelera de Drive (recuperable 30 días). si=False la saca de la papelera."""
+    _exigir_escritura()
+    _api("PATCH", f"{DRIVE}/files/{file_id}", {"supportsAllDrives": "true", "fields": "id"}, cuerpo={"trashed": bool(si)})
+
+
+def leer_valores(file_id, rangos):
+    """[valor o ''] en el mismo orden que «rangos» (lo escrito, con fórmulas como «=…»). SOLO LECTURA."""
+    if not rangos:
+        return []
+    r = _api("GET", f"{SHEETS}/{file_id}/values:batchGet", {"ranges": list(rangos), "majorDimension": "ROWS", "valueRenderOption": "FORMULA"})
+    out = []
+    for vr in r.get("valueRanges", []):
+        v = vr.get("values") or [[""]]
+        out.append(v[0][0] if v and v[0] else "")
+    return out
+
+
+def escribir_valores(file_id, datos):
+    """datos = [(rango, valor)] o [(rango, [valores de una fila])]. RAW: lo que se escribe queda tal cual (un código no se convierte en número ni en fecha)."""
+    _exigir_escritura()
+    if datos:
+        _api("POST", f"{SHEETS}/{file_id}/values:batchUpdate",
+             cuerpo={"valueInputOption": "RAW", "data": [{"range": rg, "values": [v if isinstance(v, list) else [v]]} for rg, v in datos]})
+
+
+def cambios_de_hojas(file_id, pedidos):
+    """spreadsheets.batchUpdate (agregar/borrar hojas o filas). Devuelve las respuestas."""
+    _exigir_escritura()
+    return _api("POST", f"{SHEETS}/{file_id}:batchUpdate", cuerpo={"requests": pedidos}).get("replies", [])

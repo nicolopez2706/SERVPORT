@@ -1146,8 +1146,47 @@ def es_google(p):
 
 
 def google_de(d, p):
-    """Datos de la planilla de Google detrás de una ruta virtual (o None): {"id", "url", "nombre", "lnks": [rutas de los accesos directos]}."""
+    """Datos de la planilla de Google detrás de una ruta virtual (o None): {"id", "url", "nombre", "drive", "lnks": [{"lnk", "raw", "kind"}]}."""
     return (d or {}).get("google", {}).get(_nk(p))
+
+
+def _google_escribe():
+    from . import google_drive as G
+    return G.escritura_habilitada()
+
+
+def _via_google(g):
+    """Accesos directos de una planilla de Google que guardan la ruta de Drive para escritorio (…\\X.gsheet): son los que hay que reapuntar
+    si la planilla se renombra. Los que guardan la dirección web o el id siguen andando solos."""
+    return [{"lnk": x["lnk"], "kind": "lnk", "status": "ok", "raw": x["raw"]} for x in g.get("lnks", [])
+            if x.get("kind") == "lnk" and str(x.get("raw") or "").lower().endswith(GOOGLE_EXT)]
+
+
+def _google_en_carpetas(root, d, scope):
+    """Para aprobar un pedido: vuelve a mirar en Drive las planillas de Google de las carpetas del pedido (si cambiaron, se releen).
+    -> ({ruta virtual: celdas}, omitidos)"""
+    from . import google_drive as G
+    global _DIRTY
+    data, omitidos = {}, []
+    if not d.get("google") or not settings.google_indice or not G.configurado():
+        return data, omitidos
+    _load_cache()
+    for g in d["google"].values():
+        vp = Path(g.get("ruta") or "")
+        if not g.get("ruta") or rel_folder(root, vp) not in scope:
+            continue
+        try:
+            m = G.metadatos(g["id"])
+            sg = ("google", g["id"], m["modified"])
+            hit = _CACHE.get(str(vp))
+            if hit and tuple(hit[0]) == sg:
+                data[vp] = hit[1]
+            else:
+                data[vp] = G.celdas(g["id"])
+                _CACHE[str(vp)] = (sg, data[vp]); _DIRTY = True
+        except Exception as e:
+            omitidos.append({"file": to_rel(root, vp), "why": f"Google Sheets: no se pudo volver a leer ({str(e)[:140]})"})
+    return data, omitidos
 
 
 def indexar_google(root, d, avance=True):
@@ -1190,7 +1229,7 @@ def indexar_google(root, d, avance=True):
             _omitir(lnk.parent / (l.get("drive_name") or lnk.name), err)
             continue
         if fid in por_id:                        # otro acceso directo a la misma planilla: se anota y no se lee dos veces
-            por_id[fid]["lnks"].append(str(lnk))
+            por_id[fid]["lnks"].append({"lnk": str(lnk), "raw": str(l.get("raw") or ""), "kind": l.get("kind", "lnk")})
             continue
         meta = (ar or {}).get("items", {}).get(fid)
         try:
@@ -1204,7 +1243,7 @@ def indexar_google(root, d, avance=True):
             continue
         nombre = re.sub(r"\.gsheet$", "", l.get("drive_name") or meta["name"] or fid, flags=re.I).strip() + GOOGLE_EXT
         vp = lnk.parent / nombre
-        dato_g = {"id": fid, "url": G.url_de(fid), "nombre": meta["name"] or nombre[:-len(GOOGLE_EXT)], "lnks": [str(lnk)],
+        dato_g = {"ruta": str(vp), "id": fid, "url": G.url_de(fid), "nombre": meta["name"] or nombre[:-len(GOOGLE_EXT)], "lnks": [{"lnk": str(lnk), "raw": str(l.get("raw") or ""), "kind": l.get("kind", "lnk")}],
                   "drive": G.ruta_en_drive(fid, ar) if ar else ""}
         por_id[fid] = dato_g
         info[_nk(vp)] = dato_g
@@ -1413,7 +1452,10 @@ def _build_sim(root, code, data, skipped, d):
                 e["via"] = v
             gs = google_de(d, p)
             if gs:
-                e["google"] = {"id": gs["id"], "url": gs["url"], "nombre": gs["nombre"]}
+                e["google"] = {"id": gs["id"], "url": gs["url"], "nombre": gs["nombre"], "drive": gs.get("drive", "")}
+                gv = [dict(v, lnk=to_rel(root, v["lnk"])) for v in _via_google(gs)]
+                if gv:
+                    e["via"] = gv                 # accesos directos a reapuntar si la planilla cambia de nombre (revisión)
             elif not d.get("google"):            # con Google conectado la gemela ya está en el índice como planilla propia
                 g = _drive_twin(root, d, p)
                 if g:
@@ -1425,7 +1467,8 @@ def _build_sim(root, code, data, skipped, d):
             "total_files": sum(len(fs) for fs in folders.values()), "skipped": skipped,
             "links_total": sum(len(f.get("via", [])) for fs in folders.values() for f in fs),
             "drive_files": sum(1 for fs in folders.values() for f in fs if f.get("drive")),
-            "google_files": sum(1 for fs in folders.values() for f in fs if f.get("google"))}
+            "google_files": sum(1 for fs in folders.values() for f in fs if f.get("google")),
+            "google_escribir": _google_escribe()}
 
 
 def simulate(root, code, ttl=0):
@@ -1482,7 +1525,11 @@ def simulate_scope(root, code, folders, ttl=0):
     data, errors = index_files(ok, sigs)
     for p, why in errors.items():
         skipped.append({"file": to_rel(root, p), "why": why})
-    return _build_sim(root, code, {p: data[p] for p in ok if p in data}, skipped, d)
+    res = {p: data[p] for p in ok if p in data}
+    gdata, gskip = _google_en_carpetas(root, d, scope)
+    res.update(gdata)
+    skipped.extend(gskip)
+    return _build_sim(root, code, res, skipped, d)
 
 
 def search_text(root, text, limit=200):

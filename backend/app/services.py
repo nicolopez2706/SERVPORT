@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import codificacion, engine, events, google_drive, limpieza, progreso
+from . import codificacion, engine, events, google_drive, google_pedidos, limpieza, progreso
 from .config import settings
 from .db import asignaciones, connect
 from .permissions import PermissionDenied, SERVICE_ROLE, can, require, ROLES
@@ -350,9 +350,9 @@ def preview(user, params):
     both = set(f["file"] for fs in sim["folders"].values() for f in fs) & set(f["file"] for fs in dest["folders"].values() for f in fs)
     if both:
         warnings.append(f"{_pl(len(both), 'archivo')} ya {'usa' if len(both) == 1 else 'usan'} los dos códigos. Después del cambio puede haber líneas duplicadas.")
-    if sim.get("google_files"):
-        warnings.append(f"{_pl(sim['google_files'], 'planilla')} de Google Sheets {'tiene' if sim['google_files'] == 1 else 'tienen'} este código. "
-                        "Todavía NO se modifican desde un pedido: van a quedar con el código anterior (cambialas a mano por ahora).")
+    if sim.get("google_files") and not sim.get("google_escribir"):
+        warnings.append(f"{_pl(sim['google_files'], 'planilla')} de Google Sheets {'tiene' if sim['google_files'] == 1 else 'tienen'} este código, "
+                        "pero la edición de Google está apagada (GOOGLE_ESCRIBIR): esas planillas NO se modifican y van a quedar pendientes.")
     if sim.get("drive_files") and not google_drive.configurado():
         warnings.append(f"{_pl(sim['drive_files'], 'archivo')} {'tiene' if sim['drive_files'] == 1 else 'tienen'} su planilla gemela en Google Sheets. "
                         "Esas copias todavía NO se modifican desde el portal: van a quedar con el código anterior hasta que se conecte Google.")
@@ -724,8 +724,7 @@ def _execute(con, oid, approver, reintento=False):
         event(con, oid, "sistema", f"Reintento: quedan {len(todo)} archivos por aplicar ({len(hechos)} ya estaban hechos).")
         con.commit()
     else:
-        antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs
-                    if not f.get("google"))        # las de Google Sheets todavía no se modifican desde un pedido
+        antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs)
         if fresh["total_cells"] != antes:
             event(con, oid, "sistema", f"Se volvió a simular y cambió el resultado: {fresh['total_cells']} celdas "
                                        f"(antes {antes}). Se usa la simulación nueva.")
@@ -741,6 +740,9 @@ def _execute(con, oid, approver, reintento=False):
 
     def trabajar(f):
         """Todo lo que se hace con UN archivo (respaldo, abrirlo, cambiarlo, guardarlo). Corre en un hilo: varios archivos a la vez."""
+        if f.get("google"):                         # planilla de Google Sheets: la misma regla, hecha en Drive (google_pedidos.py)
+            return google_pedidos.trabajar(root, f, params, modo, bdir, factor, {"why": params.get("reason", ""), "by": creator["name"],
+                                                                                 "auth": approver["name"], "date": hoy, "order": f"#{oid}"})
         path = engine.from_rel(root, f["file"])
         if modo == "inplace" and path.suffix.lower() == ".xls":
             raise ValueError("es un archivo .xls: para no cambiarle la revisión no se modifica. Pasalo a .xlsx a mano y reintentá")
@@ -890,7 +892,10 @@ def _revert(user, oid):
             con.commit()
             return order_dict(con, _order(con, oid))
         for it in res["done"]:
-            engine.restore(it, it["bk"], it.get("obs_prev"))
+            if it.get("google"):
+                google_pedidos.restaurar(it)
+            else:
+                engine.restore(it, it["bk"], it.get("obs_prev"))
             if it.get("links"):
                 engine.restore_links(settings.docs_root, it["links"])
         engine.invalidate_scan()                    # el índice de celdas sigue sirviendo: lo cambiado se relee solo

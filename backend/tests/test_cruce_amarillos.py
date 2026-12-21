@@ -160,7 +160,7 @@ def test_cruce_completo_decide_sin_mirar_las_anotaciones():
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
     acc = [x["accion"] for x in r["filas"]]
     # «ACA 70 MTC» existe igual: se quita el amarillo aunque la anotación diga «poner en la lista». K5 y «falta definir» NO se mandan a Ingeniería por su aspecto: se cruzan como amarillas
-    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_QUITAR, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_CONFIRMAR]
+    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_QUITAR, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA]     # sin código -> dar de alta (21/12: sin «confirmar» por parecido)
     assert r["filas"][1]["codigo_a_usar"] == "AX-M 1R" and r["filas"][2]["codigo_a_usar"] == "CP050"
     assert r["totales"]["por_accion"].get(ca.A_ING, 0) == 0
     sin_obs = [[""] + f[1:] for f in FILAS_FABRI]
@@ -183,7 +183,7 @@ def test_una_referencia_leida_como_codigo_es_una_fila_sin_codigo_para_codificar(
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("", "K5", "K5")]), "comprobar_colores": False})
     x = r["filas"][0]
     assert x["accion"] == ca.A_ALTA and x["aviso_color"] == "" and x["codigo"] == ""
-    assert "no tiene código" in x["aviso_alta"]
+    assert x["aviso_alta"] == ""                                                   # (21/12) no se explica la referencia: sin código va a dar de alta y listo
     claves = [t["clave"] for t in r["tablas"]]
     assert "revisar_color" not in claves and "confirmar" not in claves          # no hay recuadro de color ni de «confirmar»: todo va a «Dar de alta»
     altas = [t for t in r["tablas"] if t["clave"] == "altas"][0]
@@ -196,7 +196,7 @@ def test_una_fila_sin_codigo_que_dice_a_definir_va_a_codificar_no_a_revisar_el_c
     x = r["filas"][0]
     assert x["accion"] == ca.A_ALTA and x["aviso_color"] == ""
     altas = [t for t in r["tablas"] if t["clave"] == "altas"][0]
-    assert altas["total"] == 1 and "falta definir" in " ".join(str(c) for c in altas["filas"][0])
+    assert altas["total"] == 1 and "a definir" in " ".join(str(c) for c in altas["filas"][0])
     assert "revisar_color" not in [t["clave"] for t in r["tablas"]]
 
 
@@ -231,7 +231,7 @@ def test_el_codigo_sale_de_codigo_magnus_y_no_de_la_referencia():
     cols = altas["cols"]
     fila_alta = dict(zip(cols, altas["filas"][0]))
     assert fila_alta["Código de la lista"].startswith("∅") and fila_alta["Descripción"] == "Choque 1,3mH 40A"     # sin código en la lista: se busca por la descripción
-    assert fila_alta["¿Ya existe en Magnus?"] == "No existe: alta nueva"
+    assert "¿Ya existe en Magnus?" not in fila_alta and "Código parecido en Magnus" not in fila_alta
 
 
 def test_una_fila_naranja_va_a_ingenieria_solo_por_su_color():
@@ -326,22 +326,19 @@ def test_un_codigo_igual_nunca_se_ofrece_como_correccion():
     assert [t for t in r["tablas"] if t["clave"] == "corregir"][0]["total"] == 0
 
 
-def test_se_propone_el_codigo_parecido_de_magnus():
+def test_sin_parecidos_ni_confirmar_todo_lo_que_no_esta_va_a_dar_de_alta():
+    """(21/12) Nico: simple. Si el código no está en Magnus (o la fila no tiene código) se da de alta: no se proponen códigos parecidos ni hay «A confirmar»."""
     ar = ARTS + [("TAM0K9001AA", "Transformador de Aislacion 220/95Vca", "TRAFOS", 900, 0)]
     lec = adj("c.xlsx", export("Compra", ar))
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": [lec], "comprobar_colores": False,
-                     "lista": lista([fila("", "TAM0K90001AA", "Transformador distinto texto", "P1", 3), fila("", "XX-2", "Rele con modelo ABC-123 de 12V", "P1", 4)])})
-    x, y = r["filas"]
-    assert x["accion"] == ca.A_ALTA
-    altas = {a["codigo"]: a for a in r["altas"]}
-    assert altas["TAM0K90001AA"]["propuesto"]["codigo"] == "TAM0K9001AA" and "Casi igual" in altas["TAM0K90001AA"]["propuesto"]["como"]
-    assert y["accion"] == ca.A_CONFIRMAR and y["propuesto"] == "FIN-777"
-    assert "confirmar" not in [t["clave"] for t in r["tablas"]]                    # «Confirmar» ya no es un recuadro aparte: va dentro de «Dar de alta»
+                     "lista": lista([fila("", "TAM0K90001AA", "Transformador distinto texto", "P1", 3), fila("", "XX-2", "Rele con modelo ABC-123 de 12V", "P1", 4),
+                                     fila("", "", "Rele con modelo ABC-123 de 12V", "P1", 5)])})
+    assert [x["accion"] for x in r["filas"]] == [ca.A_ALTA, ca.A_ALTA, ca.A_ALTA]
+    assert not any(x["propuesto"] for x in r["filas"])
+    assert all("propuesto" not in a and "parecidos" not in a and "a_confirmar" not in a for a in r["altas"])
     altas_t = [t for t in r["tablas"] if t["clave"] == "altas"][0]
-    por_cod = {str(dict(zip(altas_t["cols"], f))["Código de la lista"]): dict(zip(altas_t["cols"], f)) for f in altas_t["filas"]}
-    conf = [f for f in por_cod.values() if f["¿Ya existe en Magnus?"].startswith("A confirmar")]
-    assert len(conf) == 1 and conf[0]["Código parecido en Magnus"] == "FIN-777" and altas_t["filas"][0] is not None
-    assert [a["a_confirmar"] for a in r["altas"]][0] is True                     # los «A confirmar» salen primero
+    assert altas_t["cols"] == ["Código de la lista", "Descripción", "En cuántas listas", "Aviso", "Rutas de las listas"]
+    assert altas_t["titulo"] == "Dar de alta en Magnus (sin repetir)"
 
 
 def test_cada_recuadro_tiene_su_excel():
@@ -372,8 +369,8 @@ def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
 def test_excel_de_resultado():
     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("NO LO ENCONTRE EN MG", "ZZZ-1", "Algo nuevo")])})
     wb = load_workbook(io.BytesIO(base64.b64decode(r["informe"]["base64"])))
-    assert {"Resumen", "Todas las filas", "Dar de alta y confirmar", "Anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
-    assert wb["Dar de alta y confirmar"]["A2"].value == "ZZZ-1"
+    assert {"Resumen", "Todas las filas", "Dar de alta", "Anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
+    assert wb["Dar de alta"]["A2"].value == "ZZZ-1"
     assert "_filas" not in r and "_altas" not in r
 
 
@@ -453,7 +450,7 @@ def test_toda_celda_vacia_dice_por_que_esta_vacia():
                     assert len(v) > len(ca.VACIO) + 10                                                 # trae la razón
     assert celdas
     alta = _tabla(r, "altas")
-    assert any(v.startswith(ca.VACIO) and "parecido" in v for f in alta["filas"] for v in f if isinstance(v, str))
+    assert any(v.startswith(ca.VACIO) and "Sin código" in v for f in alta["filas"] for v in f if isinstance(v, str))
     wb = load_workbook(io.BytesIO(base64.b64decode(alta["informe"]["base64"])))                          # el Excel también explica
     assert any(isinstance(c.value, str) and c.value.startswith(ca.VACIO) for row in wb.active.iter_rows(min_row=2) for c in row)
 

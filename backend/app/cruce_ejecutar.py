@@ -58,15 +58,12 @@ def accion_de_fila(x, tipo, codigo_nuevo=""):
 
 
 def accion_de_alta(a):
-    """Recuadro «Dar de alta en Magnus, o confirmar si ya existe»: un artículo puede estar en varias listas. La acción escribe el código de Magnus en TODAS
-    esas filas y les saca el amarillo. Si es «A confirmar» viene propuesto el código parecido; si es un alta nueva, la persona escribe el código que creó en
-    Magnus (tiene que estar en la exportación guardada: después de dar el alta hay que volver a subir las exportaciones)."""
+    """Recuadro «Dar de alta en Magnus»: un artículo puede estar en varias listas. Cuando Abastecimiento ya lo creó en Magnus, la persona escribe ese código y la
+    acción lo pone en TODAS esas filas y les saca el amarillo (el código tiene que estar en la exportación guardada: después del alta hay que volver a subir las exportaciones)."""
     items = [x for x in (accion_de_fila(f, "cambiar", "") for f in a.get("origen") or []) if x]
     if not items:
         return None
-    confirmar = bool(a.get("a_confirmar"))
-    acc = {"tipo": "cambiar", "multi": True, "items": items, "editable": True, "a_confirmar": confirmar,
-           "codigo_nuevo": ((a.get("propuesto") or {}).get("codigo") or "").strip() if confirmar else ""}
+    acc = {"tipo": "cambiar", "multi": True, "items": items, "editable": True, "codigo_nuevo": ""}
     if all(i.get("no") for i in items):
         acc["no"] = items[0]["no"]
     return acc

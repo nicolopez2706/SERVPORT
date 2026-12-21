@@ -49,9 +49,9 @@ class Google:
             if fid in self.falla:
                 return 403, json.dumps({"error": {"message": "sin permiso"}}).encode()
             filas = self.filas.get(fid, [["Código"], ["EXT001AA"]])
-            datos = [{"values": [{"formattedValue": t} for t in f]} for f in filas]
+            datos = [{"values": [{"userEnteredValue": {"stringValue": t}} for t in f]} for f in filas]
             return 200, json.dumps({"sheets": [{"properties": {"title": "Items"}, "data": [{"rowData": datos}]},
-                                               {"properties": {"title": "Control de cambios"}, "data": [{"rowData": [{"values": [{"formattedValue": "DIS206AA"}]}]}]}]}).encode()
+                                               {"properties": {"title": "Control de cambios"}, "data": [{"rowData": [{"values": [{"userEnteredValue": {"stringValue": "DIS206AA"}}]}]}]}]}).encode()
         return 404, b"{}"
 
     def lecturas(self):
@@ -163,16 +163,17 @@ def test_google_indice_0_lo_apaga(cred, monkeypatch):
     assert not [p for p in data if engine.es_google(p)] and goo.lecturas() == 0
 
 
-def test_pedido_avisa_y_no_toca_google(cred):
+def test_con_la_edicion_apagada_el_pedido_avisa_y_deja_google_pendiente(cred):
     engine, services, G, goo, docs, _ = cred
     ing, ger = services.get_user("ing@x"), services.get_user("ger@x")
     pv = services.preview(ing, {"from": "DIS206AA", "to": "DIS206BA"})
-    assert any("Google Sheets" in w and "NO se modifican" in w for w in pv["warnings"])
+    assert any("Google Sheets" in w and "GOOGLE_ESCRIBIR" in w for w in pv["warnings"])
     o = services.create_order(ing, "codigo", {"from": "DIS206AA", "to": "DIS206BA"})
     r = services.approve(ger, o["id"])
-    assert r["status"] == "completado"
-    hecho = services.get_order(ger, o["id"])
-    assert not any("cambió el resultado" in (e.get("text") or "") for e in hecho.get("events", []))
+    assert r["status"] == "parcial"                                       # lo local se hizo; la de Google queda para «Reintentar»
+    res = services.get_order(ger, o["id"])["result"]
+    assert [Path(d["file"]).name for d in res["done"]] == ["MDA100_L1V1R0_14-07-22.xlsx"]
+    assert [Path(x["file"]).name for x in res["failed"]] == ["LDM-MDA100.gsheet"] and "GOOGLE_ESCRIBIR" in json.dumps(res["failed"], ensure_ascii=False)
     assert all(m == "GET" or "oauth2" in p or p == "/token" for m, p in goo.llamadas)
 
 
