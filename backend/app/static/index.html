@@ -85,6 +85,7 @@ tr.click{cursor:pointer;transition:background .12s}tr.click:hover{background:#F6
 .tile{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:flex;gap:13px;align-items:center;box-shadow:var(--sh)}.tile b{display:block;font:700 27px/1.05 var(--display)}.tile .tlab{display:block;font-size:13.5px;color:var(--mute);line-height:1.25;margin-top:2px}
 .code{font-family:var(--mono);background:#EEF2F5;border:1px solid #D6DDE3;border-radius:6px;padding:1px 7px;font-size:.9em;white-space:nowrap;display:inline-block;margin:1px 0}
 .kv{display:grid;grid-template-columns:170px 1fr;gap:9px 16px}.kv dt{color:var(--mute);font-size:14.5px}.kv dd{margin:0;font-weight:600}
+.fluor{background:#DFFF00;color:#000;font-weight:800;border-radius:2px;box-shadow:0 0 0 1px #A8C400}.fluor.hueco{display:inline-block;width:5px;height:1.15em;vertical-align:text-bottom;margin:0 1px}.pre{white-space:pre-wrap}.cp{cursor:copy}.cp:hover{outline:1px dashed var(--mute);outline-offset:2px}table.camt thead th{position:sticky;top:0;z-index:2;background:#F4F6F8;cursor:pointer;user-select:none}table.camt thead th.asc::after{content:' ▲';font-size:9px}table.camt thead th.desc::after{content:' ▼';font-size:9px}.tile.go{cursor:pointer}.tile.go:hover{box-shadow:0 0 0 2px var(--line)}.vacio{color:var(--mute);font-style:italic}.camfiltro{max-width:340px;margin:2px 0 8px}
 .pick{border:1px solid var(--line);border-radius:12px;max-height:360px;overflow:auto}.pickrow{display:flex;gap:11px;padding:10px 14px;border-bottom:1px solid var(--line2);align-items:flex-start;transition:background .12s}.pickrow:last-child{border:0}.pickrow:hover{background:#F8FAFB}.pickrow label{font-weight:600;margin:0;cursor:pointer}.pickrow.off{background:#FAFBFB;color:var(--mute)}.pickrow .fo{color:var(--mute);margin-top:2px}
 .tl{list-style:none;margin:0;padding:0 0 0 6px}.tl li{padding:8px 0 10px 20px;border-left:2px solid var(--line);position:relative}.tl li:before{content:"";position:absolute;left:-7px;top:12px;width:12px;height:12px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px #fff}
 details summary{cursor:pointer;color:var(--teal-d);font-weight:600;margin:8px 0}
@@ -269,8 +270,8 @@ const can = (p) => S.perms.includes(p);
 const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
 const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-const ICON = { 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-magnus': 'swap', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
-const TINT = { 'cruce-magnus': 't-in', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+const ICON = { borrado: 'trash', 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-amarillos': 'layers', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
+const TINT = { borrado: 't-rd', 'cruce-amarillos': 't-am', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
 const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
@@ -363,6 +364,11 @@ const omitidosHtml = (items, titulo) => {
   const resumen = Object.entries(grupos).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<li class="small"><b>${n}</b> · ${esc(m)}</li>`).join('');
   return `<details class="omit"><summary><b>${esc(titulo || 'Se omitieron')}</b> · ${items.length} (con su ruta, para revisar a mano)</summary><ul class="small" style="margin:8px 0">${resumen}</ul><table class="rows"><thead><tr><th>Motivo</th><th>Ruta completa</th></tr></thead><tbody>${items.slice(0, 300).map((x) => `<tr><td class="small">${esc(x.why || x.motivo || '')}${x.detalle ? `<div class="muted small mono" style="word-break:break-all">${esc(x.detalle)}</div>` : ''}</td><td class="small mono" style="user-select:all;word-break:break-all">${esc(fullPath(x.file || x.ruta))}</td></tr>`).join('')}</tbody></table>${items.length > 300 ? `<p class="small muted">… y ${items.length - 300} más.</p>` : ''}</details>`;
 };
+function bajarXlsx(r) {      // el servidor manda {name, base64}: se arma el archivo acá y se descarga
+  const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 function toast(msg, err) { const d = document.createElement('div'); d.innerHTML = ic(err ? 'alert' : 'check-circle') + '<span>' + esc(msg) + '</span>'; if (err) d.className = 'err'; $('#toast').appendChild(d); setTimeout(() => d.remove(), err ? 6000 : 3500); }
 function modal(html, force) { $('#modalbox').innerHTML = `<div class="overlay"${force ? '' : ' data-act="mclose-bg"'}><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
 /* clave temporal: ventana que no se puede cerrar hasta elegir una clave propia */
@@ -397,17 +403,17 @@ function loginView(msg) {
 const MODS = {
   docs: { label: 'Códigos y documentación', short: 'Documentación', icon: 'file', perm: 'view', home: 'pedidos', nav: [
     ['Trabajo', [['asistente', 'Lexa'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['produccion', 'Aviso a Producción', 'produccion_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
-    ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['cruce-magnus', 'Cruce con Magnus (prueba)', 'magnus'], ['listas-colores', 'Listas: naranja y amarillo', 'zstats_exportar'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
+    ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['cruce-amarillos', 'Cruce con Magnus', 'magnus'], ['listas-colores', 'Listas: naranja y amarillo', 'zstats_exportar'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
   cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
     ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
     ['Control', [['cr-informes', 'Informes y Excel'], ['cr-equipo', 'Equipo y valores hora', 'crono_admin'], ['cr-auditoria', 'Auditoría de tiempos']]]] },
 };
-const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin']];
+const ADMIN_NAV = [['usuarios', 'Usuarios', 'admin'], ['estado', 'Estado del sistema', 'admin'], ['borrado', 'Borrado de datos', 'borrado']];
 const NAV_PARENT = { 'cr-grupo': 'cr-grupos', 'cr-proyecto': 'cr-grupos', 'cr-tarea': 'cr-grupos' };
 const LABEL = { inicio: 'Inicio', 'cr-grupo': 'Grupo de trabajo', 'cr-proyecto': 'Proyecto', 'cr-tarea': 'Tarea' };
 Object.values(MODS).forEach((m) => m.nav.forEach(([, items]) => items.forEach((i) => { LABEL[i[0]] = i[1]; })));
 ADMIN_NAV.forEach((i) => { LABEL[i[0]] = i[1]; });
-const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', 'derivaciones', ''].includes(route) ? null : 'docs');
+const modOf = (route) => route.startsWith('cr-') ? 'cronos' : (['inicio', 'usuarios', 'estado', 'borrado', 'derivaciones', ''].includes(route) ? null : 'docs');
 const myMods = () => Object.keys(MODS).filter((k) => can(MODS[k].perm));
 function shell(route, inner) {
   const mods = myMods();
@@ -927,13 +933,16 @@ V.pedido = async (id) => {
   if (canDecide) h += `<button class="btn ok" data-act="approve" data-id="${o.id}">${ic('check')} Aprobar</button><button class="btn bad" data-act="reject" data-id="${o.id}">${ic('x')} Rechazar</button>`;
   if (o.status === 'pendiente' && (own || S.user.role === 'Sistemas')) h += `<button class="btn" data-act="cancel" data-id="${o.id}">${ic('x')} Cancelar pedido</button>`;
   if (['falló', 'parcial'].includes(o.status) && o.sim && can('approve')) h += `<button class="btn primary" data-act="retry" data-id="${o.id}">${ic('refresh')} Reintentar lo que no se pudo</button>`;
+  if (o.status === 'parcial' && o.sim && can('approve')) h += `<button class="btn" data-act="omitir" data-id="${o.id}" title="Deja los archivos pendientes como están y marca el pedido como completado">${ic('check')} Omitir los pendientes y dar por terminado</button>`;
   if (['completado', 'parcial'].includes(o.status) && can('revert')) h += `<button class="btn bad" data-act="revert" data-id="${o.id}">${ic('undo')} Revertir</button>`;
+  if (!['pendiente', 'ejecutando'].includes(o.status)) h += `<button class="btn" data-act="export" data-id="${o.id}" title="Excel con quién lo pidió, quién lo autorizó, las fechas, los cambios por archivo (con sus rutas) y el historial">${ic('download')} Exportar detalle a Excel</button>`;
   h += '</div>';
   if (canDecide) h += `<div class="notice"><b>Este pedido espera tu decisión.</b> Antes de tocar nada el sistema hace un respaldo de cada archivo.</div>`;
   if (own && o.status === 'pendiente' && !canDecide) h += `<div class="notice info">Lo tiene que aprobar otra persona. No podés aprobar un pedido que pediste vos.</div>`;
   if (o.status === 'ejecutando') h += '<div class="notice info"><span class="spin"></span> <b>Se está aplicando.</b> Podés salir de esta pantalla: sigue por detrás (mirá la barra de tareas en curso) y esta página se actualiza sola al terminar.</div>';
   if (o.status === 'falló') h += `<div class="notice bad"><b>El pedido no se pudo aplicar.</b> El motivo de cada archivo está más abajo. Los respaldos están a salvo. Cuando se resuelva la causa, usá <b>«Reintentar lo que no se pudo»</b>.</div>`;
-  if (o.status === 'completado') h += '<div class="notice ok"><b>Listo.</b> El cambio se aplicó.</div>';
+  if (o.status === 'completado' && o.result && o.result.omitido_a_mano) { const om = o.result.omitido_a_mano; h += `<div class="notice info"><b>Se dio por terminado omitiendo los pendientes.</b> ${esc(nameOf(om.by))} lo decidió el ${fdate(om.at)}: ${pl(om.con_error, 'archivo')} con error y ${pl(om.omitidos, 'archivo')} omitido${om.omitidos === 1 ? '' : 's'} quedaron <b>sin cambiar</b>.${om.comment ? ' Motivo: ' + esc(om.comment) : ''}</div>`; }
+  else if (o.status === 'completado') h += '<div class="notice ok"><b>Listo.</b> El cambio se aplicó.</div>';
   if (o.status === 'parcial') h += '<div class="notice"><b>Quedaron archivos pendientes.</b> Mirá el motivo de cada uno más abajo. Lo que ya se aplicó no se toca: <b>«Reintentar»</b> hace solo lo que falta.</div>';
   h += `<div class="panel">${h2i('file', 'Cómo se cambia')}<dl class="kv">`;
   if (o.type === 'codigo') {
@@ -976,8 +985,13 @@ function resultPanel(o) {
   if (o.type === 'reemplazos' && !r.done) return `<div class="panel">${h2i('check-circle', 'Resultado')}<p>${r.added.length ? 'Se agregaron: ' + r.added.map(codeTag).join(' ') : 'Ya estaban cargados.'}</p></div>`;
   let h = `<div class="panel">${h2i('check-circle', 'Archivos modificados')}<p class="muted small">Cada archivo lleva la hoja <b>Control de cambios</b> con qué cambió, quién lo pidió, quién lo autorizó y la fecha.</p>`;
   h += r.done.length ? `<div style="overflow:auto"><table><thead><tr><th>Archivo nuevo</th><th>Antes</th><th>Celdas</th></tr></thead><tbody>${r.done.map((d) => `<tr><td class="mono small">${esc(base(d.new))}</td><td class="small">${d.new === d.orig ? '<span class="muted">mismo archivo</span>' : esc(base(d.orig))}${d.obsoleto ? ' <span class="pill p-gray">OBSOLETO</span>' : ''}</td><td>${d.cells}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No se modificó ningún archivo.</p>';
-  if (r.failed.length) h += `<div class="notice bad"><b>Con error (y por qué):</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
-  if (r.skipped.length) h += `<div class="notice"><b>Omitidos (quedan pendientes; «Reintentar» los vuelve a probar):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
+  if (r.omitido_a_mano) {
+    if (r.failed.length) h += `<div class="notice"><b>Con error, omitidos a mano (no se cambiaron):</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
+    if (r.skipped.length) h += `<div class="notice"><b>Omitidos, dados por terminados (no se cambiaron):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
+  } else {
+    if (r.failed.length) h += `<div class="notice bad"><b>Con error (y por qué):</b>${omitidosHtml(r.failed, 'Archivos con error')}</div>`;
+    if (r.skipped.length) h += `<div class="notice"><b>Omitidos (quedan pendientes; «Reintentar» los vuelve a probar):</b>${omitidosHtml(r.skipped, 'Archivos omitidos')}</div>`;
+  }
   if (r.links_updated) h += `<div class="notice ok"><b>${pl(r.links_updated, 'acceso directo')} actualizado${r.links_updated === 1 ? '' : 's'}</b> para que sigan abriendo la revisión nueva.</div>`;
   if (r.links_manual && r.links_manual.length) h += `<div class="notice"><b>Accesos directos para revisar a mano:</b><ul>${r.links_manual.map((m) => `<li class="small">${esc(m.lnk)} — ${esc(m.why)}</li>`).join('')}</ul></div>`;
   if (r.alts_added && r.alts_added.length) h += `<p>Reemplazos posibles agregados a ${codeTag(o.params.to)}: ${r.alts_added.map(codeTag).join(' ')}</p>`;
@@ -1195,29 +1209,56 @@ V.magnus = async () => {
 };
 
 
-/* ---- Cruce con Magnus (fase de prueba): se suben dos archivos y se comparan; no se guarda ni se modifica nada ---- */
-const CRUCE = { r: null };
-const cruceTabla = (titulo, cols, filas, vacio) => `<details class="omit" ${filas.length ? 'open' : ''}><summary><b>${esc(titulo)}</b> · ${filas.length}</summary>${filas.length ? `<div class="pick" style="max-height:340px"><table class="rows"><thead><tr>${cols.map((c) => `<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${filas.map((f) => `<tr>${cols.map((c) => `<td class="small ${c[2] || ''}">${esc(c[1](f))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : `<p class="small muted">${esc(vacio)}</p>`}</details>`;
-function cruceResultado(r) {
-  const t = r.totales;
-  const col = (k, n) => `<dt>${n}</dt><dd class="mono small">${esc(r.columnas[k] || '(no encontrada)')}</dd>`;
-  return `<div class="tiles">${tile(t.faltan_en_magnus, 'tuyos que faltan en Magnus', 'alert', t.faltan_en_magnus ? 't-am' : 't-gr')}${tile(t.sin_precio, 'de Magnus sin precio', 'dollar', t.sin_precio ? 't-am' : 't-gr')}${tile(t.solo_en_magnus, 'en Magnus y no en tu lista', 'tag', 't-in')}${tile(t.en_comun, 'en común', 'check-circle', 't-tl')}</div>`
+/* ---- Cruce de amarillos con Magnus: qué hay que hacer con cada fila amarilla de las listas (solo lee; no cambia planillas ni Magnus) ---- */
+const CRUCEAM = { r: null, est: null };
+// una celda puede ser texto o una lista de segmentos [texto, marcado]: lo marcado es lo que cambia entre el código de la lista y el de Magnus
+const CAM_RUTA = ['Archivo (ruta completa)', 'Rutas de las listas'];
+const camCelda = (v, col) => {
+  if (Array.isArray(v)) return `<span class="mono pre cp" data-act="cruceamcod" data-t="${esc(v.map((x) => x[0]).join(''))}" title="Clic para copiar el código">${v.map((x) => (x[1] ? (x[0] ? `<mark class="fluor">${esc(x[0]).replace(/ /g, '&nbsp;')}</mark>` : '<mark class="fluor hueco"></mark>') : esc(x[0]))).join('')}</span>`;
+  const t = v == null ? '' : String(v);
+  if (t.startsWith('\u2205 ')) return `<span class="vacio" title="Celda vacía: ${esc(t.slice(2))}">\u2205 ${esc(t.slice(2))}</span>`;       // vacía, con la razón
+  if (CAM_RUTA.includes(col) && t) { const n = t.split('\n').length; return `<button type="button" class="btn sm" data-act="cruceamruta" data-ruta="${esc(t)}" title="${esc(t)}">${n > 1 ? 'Copiar rutas (' + n + ')' : 'Copiar ruta'}</button>`; }
+  if (col && col.startsWith('Código') && t) return `<span class="cp mono" data-act="cruceamcod" data-t="${esc(t)}" title="Clic para copiar el código">${esc(t)}</span>`;
+  return esc(t);
+};
+const camTabla = (t) => `<details class="omit" id="camd-${esc(t.clave)}" ${t.total ? 'open' : ''}><summary><b>${esc(t.titulo)}</b> · ${t.total}</summary>`
+  + (t.ayuda ? `<p class="small muted">${esc(t.ayuda)}</p>` : '')
+  + (t.total ? (t.total > 6 ? `<input class="camfiltro" type="search" placeholder="Filtrar este recuadro…" data-clave="${esc(t.clave)}">` : '')
+    + `<div class="pick" style="max-height:340px"><table class="rows camt" id="camt-${esc(t.clave)}"><thead><tr>${t.cols.map((c, i) => `<th data-sort="${i}" title="Ordenar por esta columna">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((v, i) => `<td class="small">${camCelda(v, t.cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+    + (t.total > t.filas.length ? `<p class="small muted">Se muestran las primeras ${t.filas.length}; el Excel trae las ${t.total}.</p>` : '')
+    + `<div class="acts"><button type="button" class="btn sm" data-act="cruceamtabla" data-clave="${esc(t.clave)}">${ic('arrow-right')} Exportar este recuadro a Excel</button></div>`
+    : `<p class="small muted">${esc(t.vacio)}</p>`) + '</details>';
+function cruceAmResultado(r) {
+  const t = r.totales, fv = r.verificacion, col = t.colores || {};
+  const colTxt = Object.keys(col).length ? ` Color real leído de las listas: ${Object.entries(col).map(([k, n]) => `${n} ${esc(k)}`).join(', ')}.` : '';
+  return `<div class="tiles">${(r.tarjetas || []).map((k) => tile(k.n, esc(k.texto.toLowerCase()), k.icono, k.tinte).replace('class="tile"', `class="tile go" data-act="cruceamir" data-caja="${esc(k.caja)}" title="Ir a ese recuadro"`)).join('')}</div>`
     + (r.avisos || []).map((a) => `<div class="notice">${esc(a)}</div>`).join('')
-    + `<div class="panel">${h2i('clipboard', 'Resultado')}<p class="small muted">Magnus: <b>${t.magnus}</b> códigos${t.no_vigentes_descartados ? ` (se descartaron ${t.no_vigentes_descartados} que no están vigentes)` : ''} · Tu lista: <b>${t.mios}</b> códigos${t.repetidos_magnus || t.repetidos_mios ? ` · Repetidos: ${t.repetidos_magnus} en Magnus, ${t.repetidos_mios} en tu lista (se cuentan una sola vez)` : ''}</p>`
-    + (r.recortado ? '<div class="notice info">Algunas listas son largas: acá se muestran las primeras 500. El Excel trae todo.</div>' : '')
-    + cruceTabla('Códigos tuyos que faltan en Magnus', [['Código', (x) => x.codigo, 'mono'], ['Descripción', (x) => x.desc], ['Fila', (x) => x.fila]], r.faltan_en_magnus, 'No falta ninguno: todos tus códigos están en Magnus.')
-    + cruceTabla('Códigos de Magnus sin precio', [['Código', (x) => x.codigo, 'mono'], ['Descripción', (x) => x.desc], ['En tu lista', (x) => (x.en_mi_lista ? 'sí' : 'no')], ['Fila', (x) => x.fila]], r.sin_precio, t.sin_precio ? '' : (r.columnas.magnus_precio ? 'Todos los códigos de Magnus tienen precio.' : 'No se encontró la columna de precio.'))
-    + cruceTabla('En Magnus y no en tu lista', [['Código', (x) => x.codigo, 'mono'], ['Descripción', (x) => x.desc], ['Fila', (x) => x.fila]], r.solo_en_magnus, 'Magnus no tiene códigos que no estén en tu lista.')
-    + (t.descripcion_distinta ? cruceTabla('Descripción distinta', [['Código', (x) => x.codigo, 'mono'], ['Tu descripción', (x) => x.desc_mia], ['En Magnus', (x) => x.desc_magnus]], r.descripcion_distinta, '') : '')
-    + `<div class="acts"><button class="btn primary" data-act="crucedl">${ic('arrow-right')} Descargar el Excel con todo</button></div></div>`
-    + `<div class="panel">${h2i('search', 'Columnas que se usaron (comprobalas)')}<p class="small muted">Como todavía no hay exportaciones reales de Magnus, el portal adivina las columnas por el nombre del encabezado. Si alguna está mal, indicala en «Columnas a mano» y volvé a comparar.</p><dl class="kv">${col('magnus_codigo', 'Magnus · código')}${col('magnus_desc', 'Magnus · descripción')}${col('magnus_precio', 'Magnus · precio')}${col('magnus_estado', 'Magnus · estado')}${col('mio_codigo', 'Tu lista · código')}${col('mio_desc', 'Tu lista · descripción')}</dl></div>`;
+    + `<div class="panel">${h2i('clipboard', 'Resumen')}<p class="small muted">${t.filas} filas (${esc(r.origen)}) cruzadas con <b>${r.articulos_magnus}</b> artículos de Magnus${r.fuente && r.fuente.cobertura === 'completa' ? '' : ' (<b>cobertura parcial</b>: la API no ve todo Magnus)'}. Para dar de alta hay <b>${t.altas}</b> artículos distintos${r.modo === 'codigos' ? '' : ' (varios aparecen en más de una lista)'}.${colTxt}</p>`
+    + (fv ? `<p class="small">Anotaciones de quien revisó (solo comparación, no cambian el resultado): <b>${fv.con_anotacion}</b> filas; <b>${fv.coincide}</b> coinciden con Magnus, ${fv.a_medias} a medias, <b>${fv.no_coincide}</b> no coinciden y ${fv.a_confirmar} a confirmar.</p>` : '')
+    + `<div class="acts"><button class="btn primary" data-act="cruceamdl">${ic('arrow-right')} Descargar el Excel con todo</button></div></div>`
+    + (r.tablas || []).map(camTabla).join('');
 }
-V['cruce-magnus'] = async () => head('cruce-magnus', 'Cruce con Magnus', 'Subí la exportación de Magnus con los códigos vigentes y otro archivo con tus códigos. Te muestro qué códigos faltan y cuáles de Magnus no tienen precio. Solo compara: no guarda los archivos ni modifica nada.')
-  + `<div class="notice info"><b>Sección en fase de prueba.</b> Todavía no hay exportaciones reales de Magnus: los nombres de las columnas se detectan solos y se pueden indicar a mano. Cuando haya una exportación real, se ajusta.</div>
-  <div class="panel"><form data-form="cruce"><div class="two"><div class="f"><label for="cm_f">Exportación de Magnus (códigos vigentes)</label><input id="cm_f" name="magnus" type="file" accept=".xlsx,.xlsm,.xls,.ods,.csv" required><div class="hint">Excel, ODS o CSV. Hasta 20 MB.</div></div>
-  <div class="f"><label for="cp_f">Archivo con tus códigos</label><input id="cp_f" name="mio" type="file" accept=".xlsx,.xlsm,.xls,.ods,.csv" required><div class="hint">Alcanza con una columna de códigos (con o sin encabezado).</div></div></div>
-  <details><summary>Columnas a mano (opcional)</summary><p class="small muted">Por letra (B) o por el texto exacto del encabezado. Dejalo vacío para que se detecten solas.</p><div class="two"><div class="f"><label for="cc1">Magnus · código</label><input id="cc1" name="magnus_codigo"></div><div class="f"><label for="cc2">Magnus · precio</label><input id="cc2" name="magnus_precio"></div></div><div class="two"><div class="f"><label for="cc3">Magnus · descripción</label><input id="cc3" name="magnus_desc"></div><div class="f"><label for="cc4">Tu lista · código</label><input id="cc4" name="mio_codigo"></div></div></details>
-  <div class="acts"><button class="btn primary" type="submit">${ic('search')} Comparar</button></div></form></div><div id="crucebox">${CRUCE.r ? cruceResultado(CRUCE.r) : ''}</div>`;
+V['cruce-amarillos'] = async () => {
+  try { CRUCEAM.est = await api('GET', '/api/cruce-amarillos/estado'); } catch (e) { CRUCEAM.est = null; }
+  const est = CRUCEAM.est || {}, g = est.guardado, portal = !!est.lista_del_portal;
+  return head('cruce-amarillos', 'Cruce con Magnus', 'Cruzá lo que tenés contra Magnus. Con las filas amarillas de las listas de materiales te digo qué hacer con cada una (quitar el color, corregir el código, confirmar un parecido o dar de alta); con una lista de códigos cualquiera te digo cuáles existen, cuáles faltan y cuáles no coinciden. Solo lee: no cambia planillas ni Magnus; las anotaciones de otras personas no cambian nada.')
+    + `<div class="panel"><form data-form="cruceam">
+    <div class="f"><label>Artículos de Magnus</label>
+      ${g ? `<label class="small"><input type="radio" name="fuente" value="guardado" checked> Usar la última exportación guardada (${esc(g.guardado || '')}; ${(g.archivos || []).length} archivos). Es una foto de ese día: lo que cambió en Magnus después no se ve.</label>` : ''}
+      <label class="small"><input type="radio" name="fuente" value="exportaciones" ${g ? '' : 'checked'}> Subir exportaciones nuevas</label>
+      ${est.api ? '<label class="small"><input type="radio" name="fuente" value="api"> Leer directo de la API de Magnus (cobertura parcial)</label>' : ''}
+      <input id="cam_exps" name="exps" type="file" accept=".xlsx,.xls,.ods,.csv" multiple>
+      <div class="hint">Las 4 exportaciones «Inventario de artículos valorizado»: productos (líneas 1 a 499) e insumos (500 a 999), cada uno «enfoque compra» y «enfoque venta». Se guardan para la próxima vez.</div></div>
+    <div class="f"><label>Qué querés cruzar</label>
+      ${portal ? '<label class="small"><input type="radio" name="origen" value="portal" checked> Las filas amarillas del último recorrido de Z:</label>' : ''}
+      <label class="small"><input type="radio" name="origen" value="planilla" ${portal ? '' : 'checked'}> Subir la planilla de amarillos (se baja de «Listas: naranja y amarillo»; puede traer anotaciones de quien la revisó)</label>
+      <label class="small"><input type="radio" name="origen" value="codigos"> Subir una lista de códigos (cualquier planilla; alcanza con una columna de códigos, con o sin encabezado)</label>
+      <input id="cam_lista" name="lista" type="file" accept=".xlsx,.xls,.ods,.csv">
+      <details><summary>Columnas a mano (solo para la lista de códigos)</summary><p class="small muted">Si la lista no es de una sola columna, indicá la letra (B) o el texto exacto del encabezado. Al indicar columnas, la primera fila se toma como encabezado.</p>
+        <div class="two"><div class="f"><label for="cam_cc">Columna de códigos</label><input id="cam_cc" name="col_codigo"></div><div class="f"><label for="cam_cd">Columna de descripción (opcional)</label><input id="cam_cd" name="col_detalle"></div></div></details>
+      <label class="small"><input type="checkbox" name="colores" checked> Comprobar el color de cada fila en la lista original (solo filas amarillas; solo lectura; tarda un poco más)</label></div>
+    <div class="acts"><button class="btn primary" type="submit">${ic('search')} Cruzar</button></div></form></div><div id="cruceambox">${CRUCEAM.r ? cruceAmResultado(CRUCEAM.r) : ''}</div>`;
+};
 
 /* ---- Revisiones y obsoletos: qué se ejecuta lo elige la persona (casillas), los casos dudosos se deciden acá ---- */
 const LIMP = { d: null, acc: new Set(), ven: new Set(), exc: new Set(), mover: {}, ign: new Set(), forzar: false };
@@ -1322,6 +1363,55 @@ V.usuarios = async () => {
   <div class="panel">${h2i('plus', 'Dar de alta')}<form data-form="newuser"><div class="two"><div class="f"><label for="ue">Correo</label><input id="ue" name="email" type="email" required></div><div class="f"><label for="un">Nombre</label><input id="un" name="name" required></div></div><div class="two"><div class="f"><label for="ur">Área</label><select id="ur" name="role">${roles.map((r) => `<option>${r}</option>`).join('')}</select></div><div class="f"><label for="up">Clave inicial (opcional)</label><input id="up" name="password" type="text" autocomplete="off" placeholder="Vacío: el portal genera una"><div class="hint">Si la escribís, la persona puede quedarse con esa clave. Si la dejás vacía, el portal genera una temporal que tiene que cambiar.</div><label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="force" style="width:auto"> Obligar a cambiarla en el primer ingreso</label></div></div><button class="btn primary" type="submit">${ic('plus')} Crear usuario</button></form></div>`;
 };
 
+/* ====================== Borrado de datos (solo Sistemas, siempre con PIN propio) ====================== */
+const BOR = { cat: 'pedidos', filtros: {}, vista: null, reg: null };
+const BOR_ESTADOS = ['pendiente', 'completado', 'parcial', 'falló', 'rechazado', 'cancelado', 'revertido'];
+const borCampos = (cat, pre) => {
+  const v = (k) => esc(BOR.filtros[pre + k] || '');
+  const est = cat === 'pedidos'
+    ? `<select id="bf-${pre}est" name="${pre}estado"><option value="">Cualquiera</option>${BOR_ESTADOS.map((x) => `<option value="${x}"${BOR.filtros[pre + 'estado'] === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`
+    : `<input id="bf-${pre}est" name="${pre}estado" value="${v('estado')}" placeholder="Por ejemplo: abierta (vacío = cualquiera)" autocomplete="off">`;
+  return `<div class="two"><div class="f"><label for="bf-${pre}ids">Números (ids)</label><input id="bf-${pre}ids" name="${pre}ids" value="${v('ids')}" placeholder="Por ejemplo: 5, 6, 7" autocomplete="off"></div>
+  <div class="f"><label for="bf-${pre}per">Persona</label><input id="bf-${pre}per" name="${pre}persona" value="${v('persona')}" placeholder="Parte del correo, por ejemplo: prueba" autocomplete="off"></div></div>
+  <div class="two"><div class="f"><label for="bf-${pre}des">Desde (AAAA-MM-DD)</label><input id="bf-${pre}des" name="${pre}desde" value="${v('desde')}" placeholder="2026-12-01" autocomplete="off"></div>
+  <div class="f"><label for="bf-${pre}has">Hasta (AAAA-MM-DD)</label><input id="bf-${pre}has" name="${pre}hasta" value="${v('hasta')}" placeholder="2026-12-18" autocomplete="off"></div></div>
+  <div class="two"><div class="f"><label for="bf-${pre}est">Estado</label>${est}</div>
+  <div class="f"><label for="bf-${pre}txt">Que contenga el texto</label><input id="bf-${pre}txt" name="${pre}texto" value="${v('texto')}" placeholder="Por ejemplo: ZZPRUEBA" autocomplete="off"></div></div>`;
+};
+const borFiltrosHtml = (cat) => `<p class="muted small"><b>Borrar</b> lo que cumpla estos filtros (si no ponés ninguno, se borra <b>todo</b> lo de esa categoría):</p>${borCampos(cat, '')}
+  ${cat === 'pedidos' ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" name="con_auditoria" style="width:auto"${BOR.filtros.con_auditoria ? ' checked' : ''}> Borrar también las anotaciones de la auditoría que hablan de esos pedidos</label>` : ''}
+  <details class="mt"${Object.keys(BOR.filtros).some((k) => k.startsWith('mantener_') && BOR.filtros[k]) ? ' open' : ''}><summary><b>Mantener</b> (no borrar) lo que cumpla estos otros filtros</summary>
+  <p class="muted small">Por ejemplo: para borrar todos los pedidos menos el 12 y el 13, dejá «Borrar» vacío y poné «12, 13» acá. Se borra lo de arriba, salvo lo que coincida con esto.</p>${borCampos(cat, 'mantener_')}</details>`;
+
+V.borrado = async () => {
+  const e = await api('GET', '/api/borrado');
+  if (!BOR.reg) BOR.reg = await api('GET', '/api/borrado/registro');
+  const cat = BOR.cat, v = BOR.vista;
+  const pinBox = e.pin.bloqueado_min ? `<div class="notice bad"><b>El borrado está bloqueado</b> por intentos equivocados. Probá de nuevo en ${e.pin.bloqueado_min} minutos.</div>` : '';
+  let h = head('borrado', 'Borrado de datos', 'Solo Sistemas. Sirve sobre todo para limpiar los datos de pedidos de prueba. Cada borrado pide tu PIN, es definitivo y queda una constancia (quién, cuándo y cuántos).');
+  h += `<div class="notice warn"><b>Ojo:</b> lo que se borra no se puede recuperar. Las planillas de <b>Z:</b> nunca se tocan: se borran solo datos del portal (y los respaldos de los pedidos borrados).</div>${pinBox}`;
+  h += `<div class="panel">${h2i('lock', 'Tu PIN de borrado')}<p class="muted small">${e.pin.tiene ? 'Ya tenés un PIN (último cambio: ' + esc(String(e.pin.cambiado).replace('T', ' ').slice(0, 16)) + '). Es solo tuyo: cada persona de Sistemas tiene el suyo.' : 'Todavía no tenés PIN. Creá uno de 6 a 10 números: es distinto de tu clave de ingreso y no se guarda en ningún archivo, solo cifrado.'}</p>
+  <form data-form="borpin"><div class="two"><div class="f"><label for="bp-n">${e.pin.tiene ? 'PIN nuevo' : 'PIN'} (6 a 10 números)</label><input id="bp-n" name="pin" type="password" inputmode="numeric" autocomplete="new-password" required></div>
+  <div class="f"><label for="bp-c">${e.pin.tiene ? 'PIN actual (o tu clave de ingreso si lo olvidaste)' : 'Tu clave de ingreso (para confirmar que sos vos)'}</label><input id="bp-c" name="actual" type="password" autocomplete="current-password" required></div></div>
+  <div class="acts"><button class="btn">${ic('lock')} ${e.pin.tiene ? 'Cambiar mi PIN' : 'Crear mi PIN'}</button></div></form></div>`;
+  h += `<div class="panel">${h2i('trash', '1. Qué querés borrar')}<form data-form="borvista"><div class="f"><label for="bc">Qué</label><select id="bc" name="categoria">${e.categorias.map((c) => `<option value="${c.key}"${c.key === cat ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+  <p class="muted small">${esc((e.categorias.find((c) => c.key === cat) || {}).desc || '')}</p>
+  <p class="muted small">Filtros (opcionales; si no ponés ninguno se borra <b>todo</b> lo de esa categoría):</p>${borFiltrosHtml(cat)}
+  <div class="acts"><button class="btn primary">${ic('search')} Ver qué se borraría</button></div></form></div>`;
+  if (v) {
+    const ok = v.total > 0;
+    h += `<div class="panel">${h2i('clipboard', '2. Esto es lo que se borraría')}<p><b>${v.total.toLocaleString('es-AR')}</b> ${esc((e.categorias.find((c) => c.key === v.categoria) || {}).label || '')}${v.bytes ? ' · respaldos: ' + (v.bytes / 1048576).toFixed(1) + ' MB a liberar' : ''}</p>
+    ${v.advertencias.map((a) => `<div class="notice warn">${esc(a)}</div>`).join('')}
+    ${ok ? `<div style="overflow:auto"><table><tbody>${v.muestra.map((m) => `<tr><td class="small">${esc(m.texto)}</td></tr>`).join('')}</tbody></table></div>${v.total > v.muestra.length ? `<p class="muted small">Se muestran los primeros ${v.muestra.length}; se borran los ${v.total.toLocaleString('es-AR')}.</p>` : ''}
+    <form data-form="borejecutar"><div class="two"><div class="f"><label for="bx-pin">Tu PIN</label><input id="bx-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required></div>
+    <div class="f"><label for="bx-ok">Para confirmar, tu clave de SERVPORT</label><input id="bx-ok" name="password" type="password" autocomplete="current-password" required></div></div>
+    <div class="acts"><button class="btn bad">${ic('trash')} Borrar ${v.total.toLocaleString('es-AR')} para siempre</button></div></form>` : '<p class="muted">No hay nada para borrar con esos filtros.</p>'}</div>`;
+  }
+  const regs = BOR.reg || [];
+  h += `<div class="panel" style="overflow:auto">${h2i('clock', 'Constancia de borrados')}<p class="muted small">Esta lista no se puede borrar desde el portal.</p>${regs.length ? `<table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Cuántos</th><th>Detalle</th></tr></thead><tbody>${regs.map((r) => `<tr><td class="small">${esc(String(r.at).replace('T', ' '))}</td><td class="small">${esc(r.by)}</td><td class="small">${esc(r.accion)}${r.categoria ? ' · ' + esc(r.categoria) : ''}</td><td>${r.cantidad || ''}</td><td class="small muted">${esc((r.detalle || '') + (r.filtros && r.filtros !== '{}' ? ' · filtros: ' + r.filtros : ''))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Todavía no se borró nada ni se usó el PIN.</p>'}</div>`;
+  return h;
+};
+
 V.estado = async () => {
   const h = await api('GET', '/api/health');
   return head('estado', 'Estado del sistema', 'Dónde está trabajando el portal y qué formatos puede tocar.') + `<div class="panel"><dl class="kv"><dt>Carpeta de planillas</dt><dd class="mono small">${esc(h.docs_root)} ${h.docs_root_exists ? '<span class="pill p-ok">existe</span>' : '<span class="pill p-bad">no existe</span>'}</dd><dt>Datos y respaldos</dt><dd class="mono small">${esc(h.data_dir)}</dd><dt>LibreOffice (para .xls)</dt><dd>${h.libreoffice ? `<span class="pill p-ok">encontrado</span> <span class="mono small">${esc(h.libreoffice)}</span>` : '<span class="pill p-bad">no encontrado</span> Los .xls se van a omitir hasta instalarlo.'}</dd><dt>Formatos</dt><dd>${h.formatos.map(esc).join(', ')}</dd><dt>Avisos a n8n</dt><dd>${h.n8n && h.n8n.configured ? `<span class="pill p-ok">configurados</span>${h.n8n.secret ? '' : ' <span class="muted small">sin clave compartida</span>'} <button class="btn sm" data-act="n8ntest">${ic('send', 'sm')} Enviar aviso de prueba</button>` : '<span class="pill p-gray">apagados</span> <span class="muted small">falta N8N_WEBHOOK_URL en el archivo .env</span>'}</dd></dl></div>`;
@@ -1380,6 +1470,7 @@ async function render() {
   if (!S.names) { try { S.names = await api('GET', '/api/people'); } catch (e) { S.names = {}; } }
   const [path, qs] = (location.hash.slice(2) || 'inicio').split('?');
   const [route, arg] = path.split('/'); const q = new URLSearchParams(qs || '');
+  if (route === 'cruce-magnus') { location.hash = '#/cruce-amarillos'; return; }          // el cruce viejo «(prueba)» ahora es parte de «Cruce con Magnus»
   document.body.dataset.ruta = route || 'inicio';       // el CSS acomoda las tarjetas de «tareas en curso» según la pantalla (ver body[data-ruta="asistente"])
   const view = route === 'pedidos' && arg ? V.pedido : V[route];
   if (modOf(route) && !can(MODS[modOf(route)].perm)) { location.hash = '#/inicio'; return; }
@@ -1440,11 +1531,21 @@ document.addEventListener('click', (e) => {
       try { const r = await api('POST', `/api/orders/${id}/approve`, body); closeModal(); toast(r.status === 'ejecutando' ? 'Pedido aprobado: se está aplicando por detrás' : 'Pedido aprobado'); pgKick(); render(); } catch (err) { btn.disabled = false; btn.innerHTML = ic('check') + ' Aprobar ahora'; throw err; }
       return;
     }
+    if (a === 'export') {
+      const btn = t; btn.disabled = true;
+      try { const r = await api('GET', `/api/orders/${id}/export`); bajarXlsx(r); toast('Se descargó el detalle del pedido #' + id); } finally { btn.disabled = false; }
+      return;
+    }
     if (a === 'retry') {
       const btn = t; btn.disabled = true;
       try { await api('POST', `/api/orders/${id}/retry`); toast('Reintentando lo que quedó pendiente…'); pgKick(); render(); } catch (err) { btn.disabled = false; throw err; }
       return;
     }
+    if (a === 'omitir') {
+      const o = await api('GET', '/api/orders/' + id); const r = o.result || { failed: [], skipped: [] };
+      return modal(`${h2i('check', 'Omitir los pendientes')}<p>Se dan por terminados el pedido y sus pendientes: <b>${pl(r.failed.length, 'archivo')} con error</b> y <b>${pl(r.skipped.length, 'archivo')} omitido${r.skipped.length === 1 ? '' : 's'}</b> <b>no se van a cambiar</b>. Lo que ya se aplicó queda como está y el pedido pasa a <b>Completado</b>. Después ya no se puede usar «Reintentar» para esos archivos.</p><div class="f"><label for="cm">Motivo (opcional)</label><input id="cm" placeholder="Por ejemplo: esas planillas están en desuso"></div><div class="acts"><button class="btn primary" data-act="doomitir" data-id="${id}">${ic('check')} Omitir y dar por terminado</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+    }
+    if (a === 'doomitir') { await api('POST', `/api/orders/${id}/skip-pending`, { comment: $('#cm').value }); closeModal(); toast('Pedido dado por terminado'); return render(); }
     if (a === 'reject') return modal(`${h2i('x', 'Rechazar el pedido')}<div class="f"><label for="cm">Motivo</label><input id="cm"></div><div class="acts"><button class="btn bad" data-act="doreject" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'doreject') { await api('POST', `/api/orders/${id}/reject`, { comment: $('#cm').value }); closeModal(); toast('Pedido rechazado'); return render(); }
     if (a === 'cancel') { if (!confirm('¿Cancelar este pedido?')) return; await api('POST', `/api/orders/${id}/cancel`); toast('Pedido cancelado'); return render(); }
@@ -1506,7 +1607,11 @@ document.addEventListener('click', (e) => {
     if (a === 'pzrej') return modal(`${h2i('alert', 'Rechazar el pase')}<div class="f"><label for="pzm">Motivo (obligatorio)</label><input id="pzm"></div><div class="acts"><button class="btn bad" data-act="dopzrej" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
-    if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+    if (a === 'cruceamruta') { try { await navigator.clipboard.writeText(t.dataset.ruta); toast(t.dataset.ruta.includes('\n') ? 'Rutas copiadas (una por renglón)' : 'Ruta copiada'); } catch (err) { toast('No se pudo copiar. Seleccionala a mano.', true); } return; }
+    if (a === 'cruceamcod') { try { await navigator.clipboard.writeText(t.dataset.t); toast('Código copiado'); } catch (err) { toast('No se pudo copiar.', true); } return; }
+    if (a === 'cruceamir') { const d_ = $('#camd-' + t.dataset.caja); if (d_) { d_.open = true; d_.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
+    if (a === 'cruceamtabla') { const tb = CRUCEAM.r && (CRUCEAM.r.tablas || []).find((x) => x.clave === t.dataset.clave); if (tb) bajarXlsx(tb.informe); return; }
+    if (a === 'cruceamdl') { const r = CRUCEAM.r && CRUCEAM.r.informe; if (!r) return; bajarXlsx(r); return; }
     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
     if (a === 'usecode') { location.hash = t.dataset.href; return; }
@@ -1553,7 +1658,17 @@ async function codeModal(code) {
   <div class="acts"><a class="btn primary" href="#/nuevo?from=${encodeURIComponent(c.code)}">${ic('swap')} Cambiar este código</a><a class="btn" href="#/reemplazos?code=${encodeURIComponent(c.code)}">${ic('lightbulb')} Agregar reemplazos</a><button class="btn" data-act="mclose">Cerrar</button></div>`);
 }
 
+document.addEventListener('click', (e) => {
+  const th = e.target.closest && e.target.closest('table.camt th[data-sort]'); if (!th) return;
+  const tb = th.closest('table'), i = +th.dataset.sort, asc = !th.classList.contains('asc');
+  tb.querySelectorAll('th').forEach((x) => x.classList.remove('asc', 'desc')); th.classList.add(asc ? 'asc' : 'desc');
+  const val = (tr) => (tr.children[i] ? tr.children[i].textContent.replace(/^\u2205\s*/, '').trim() : '');
+  const num = (x) => { const n = parseFloat(String(x).replace(/\./g, '').replace(',', '.')); return Number.isNaN(n) ? null : n; };
+  const rows = [...tb.tBodies[0].rows].sort((a, b) => { const x = val(a), y = val(b), nx = num(x), ny = num(y); const c = nx !== null && ny !== null && /^[\d.,\s%-]+$/.test(x + y) ? nx - ny : x.localeCompare(y, 'es', { numeric: true, sensitivity: 'base' }); return asc ? c : -c; });
+  rows.forEach((r) => tb.tBodies[0].appendChild(r));
+});
 document.addEventListener('input', (e) => {
+  if (e.target.classList && e.target.classList.contains('camfiltro')) { const v = e.target.value.toLowerCase(); document.querySelectorAll(`#camt-${e.target.dataset.clave} tbody tr`).forEach((r) => { r.hidden = !r.textContent.toLowerCase().includes(v); }); return; }
   if (e.target.id === 'pickfilter') { const v = e.target.value.toLowerCase(); document.querySelectorAll('#picklist .pickrow').forEach((r) => { r.hidden = !r.dataset.f.toLowerCase().includes(v); }); }
 });
 document.addEventListener('change', (e) => {
@@ -1612,17 +1727,22 @@ document.addEventListener('submit', (e) => {
         $('#previewbox').scrollIntoView({ behavior: 'smooth' });
         return;
       }
-      case 'cruce': {
+      case 'cruceam': {
         const leer = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: file.name, base64: String(r.result).split(',')[1] }); r.onerror = no; r.readAsDataURL(file); });
-        const fm = f.querySelector('[name=magnus]').files[0], fp = f.querySelector('[name=mio]').files[0];
-        if (!fm || !fp) return toast('Elegí los dos archivos.', true);
-        if (fm.size > 20 * 1048576 || fp.size > 20 * 1048576) return toast('Cada archivo puede pesar hasta 20 MB.', true);
-        const btn = f.querySelector('button[type=submit]'); const btnHtml = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Comparando…';
+        const fuente = d.fuente || 'exportaciones', archivos = [...f.querySelector('[name=exps]').files], lf = f.querySelector('[name=lista]').files[0];
+        const origen = d.origen || 'planilla';
+        if (fuente === 'exportaciones' && !archivos.length) return toast('Elegí las exportaciones de Magnus.', true);
+        if (origen !== 'portal' && !lf) return toast(origen === 'codigos' ? 'Elegí la lista de códigos.' : 'Elegí la planilla de amarillos.', true);
+        if (archivos.some((a) => a.size > 20 * 1048576) || (lf && lf.size > 20 * 1048576)) return toast('Cada archivo puede pesar hasta 20 MB.', true);
+        const btn = f.querySelector('button[type=submit]'); const btnHtml = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Cruzando…';
         try {
-          const cols = {}; ['magnus_codigo', 'magnus_precio', 'magnus_desc', 'mio_codigo'].forEach((k) => { if (d[k]) cols[k] = d[k]; });
-          CRUCE.r = await api('POST', '/api/cruce-magnus', { magnus: await leer(fm), mio: await leer(fp), cols });
+          const body = { fuente, comprobar_colores: !!f.querySelector('[name=colores]')?.checked };
+          if (fuente === 'exportaciones') body.exportaciones = await Promise.all(archivos.map(leer));
+          if (origen !== 'portal') body.lista = await leer(lf);
+          if (origen === 'codigos') { body.lista_tipo = 'codigos'; body.columnas = {}; if (d.col_codigo) body.columnas.codigo = d.col_codigo; if (d.col_detalle) body.columnas.detalle = d.col_detalle; }
+          CRUCEAM.r = await api('POST', '/api/cruce-amarillos', body);
         } finally { btn.disabled = false; btn.innerHTML = btnHtml; }
-        $('#crucebox').innerHTML = cruceResultado(CRUCE.r); $('#crucebox').scrollIntoView({ behavior: 'smooth' });
+        $('#cruceambox').innerHTML = cruceAmResultado(CRUCEAM.r); $('#cruceambox').scrollIntoView({ behavior: 'smooth' });
         return;
       }
       case 'chat': {
@@ -1639,6 +1759,17 @@ document.addEventListener('submit', (e) => {
         const i = $('#chatin'); if (i) i.focus(); return;
       }
       case 'reemp': { const r = await api('POST', '/api/orders', { type: 'reemplazos', params: d }); draftClear('reemp'); toast('Pedido enviado a aprobación'); location.hash = '#/pedidos/' + r.id; return; }
+      case 'borpin': { await api('POST', '/api/borrado/pin', { pin: d.pin, pin_actual: d.actual, password: d.actual }); toast('PIN guardado'); BOR.reg = null; return render(); }
+      case 'borvista': {
+        BOR.cat = d.categoria; BOR.filtros = { con_auditoria: d.con_auditoria === 'on' }; ['', 'mantener_'].forEach((pre) => ['ids', 'persona', 'desde', 'hasta', 'estado', 'texto'].forEach((k) => { BOR.filtros[pre + k] = d[pre + k] || ''; }));
+        BOR.vista = await api('POST', '/api/borrado/vista', { categoria: BOR.cat, filtros: BOR.filtros }); return render();
+      }
+      case 'borejecutar': {
+        const v = BOR.vista; if (!v) throw new Error('Primero mirá qué se borraría.');
+        try { const r = await api('POST', '/api/borrado/ejecutar', { categoria: v.categoria, filtros: BOR.filtros, pin: d.pin, esperado: v.total, password: d.password }); toast(`Se borraron ${r.borrados.toLocaleString('es-AR')}`); if (r.avisos && r.avisos.length) toast(r.avisos[0], true); }
+        finally { BOR.reg = null; }
+        BOR.vista = null; return render();
+      }
       case 'histsearch': location.hash = '#/historial' + (d.q ? '?q=' + encodeURIComponent(d.q) : ''); return;
       case 'codleer': location.hash = '#/armar?code=' + encodeURIComponent((d.code || '').trim()); return;
       case 'codarmar': { const { familia, ...valores } = d; const r = await api('POST', '/api/codificacion/generar', { familia, valores }); $('#codres').innerHTML = lecturaHtml(r); $('#codres').scrollIntoView({ behavior: 'smooth' }); return; }
