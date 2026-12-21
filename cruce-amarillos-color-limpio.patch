@@ -1,0 +1,1125 @@
+From 8356e789e808040b340c945ec42e335c04c15fde Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 15:32:37 -0300
+Subject: [PATCH] =?UTF-8?q?Cruce=20de=20amarillos:=20decide=20solo=20por?=
+ =?UTF-8?q?=20el=20color=20real=20de=20la=20fila=20y=20por=20Magnus=20(las?=
+ =?UTF-8?q?=20anotaciones=20solo=20se=20comparan),=20marca=20la=20diferenc?=
+ =?UTF-8?q?ia=20entre=20c=C3=B3digos,=20propone=20el=20c=C3=B3digo=20parec?=
+ =?UTF-8?q?ido=20y=20cada=20recuadro=20se=20exporta=20a=20su=20Excel?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Vuelve a leer el color de cada fila en la lista original (solo lectura, solo dentro de Doc_Productos) y avisa si no coincide con la exportación.
+- Derivar a Ingeniería solo si la fila está pintada de naranja; un código que parece circuito (K5, Q3) es un aviso, no una derivación.
+- Se elimina la acción «Poner el código en la lista» (dependía de anotaciones).
+- Código a corregir: se ve el carácter que cambia (· = espacio) y se explica.
+- Recuadros con su propio Excel (corregir, altas, confirmar, quitar, ingeniería, revisar color, anotaciones y hallazgos del catálogo).
+- scripts/revisar_colores_filas.py para comprobar el color real fila por fila.
+---
+ backend/app/cruce_amarillos.py        | 414 ++++++++++++++++++--------
+ backend/app/magnus_articulos.py       |  55 ++++
+ backend/app/static/index.html         |  40 +--
+ backend/tests/test_cruce_amarillos.py | 179 +++++++++--
+ docs/CRUCE_AMARILLOS.md               |  20 +-
+ scripts/revisar_colores_filas.py      |  86 ++++++
+ 6 files changed, 629 insertions(+), 165 deletions(-)
+ create mode 100644 scripts/revisar_colores_filas.py
+
+diff --git a/backend/app/cruce_amarillos.py b/backend/app/cruce_amarillos.py
+index 75a1b7a..4ad10f9 100644
+--- a/backend/app/cruce_amarillos.py
++++ b/backend/app/cruce_amarillos.py
+@@ -4,22 +4,25 @@ Una fila amarilla es un insumo ya definido que Abastecimiento tiene que tener co
+ exportaciones «Inventario de artículos valorizado», compra y venta juntas) y dice qué hay que hacer:
+ 
+   Quitar el amarillo                      el código ya existe en Magnus tal cual: solo hay que sacar el color de la lista
+-  Poner el código en la lista             el código ya existe y alguien (Fabri) lo corrigió: falta escribirlo en la lista
+-  Cambiar el código en la lista           existe con otra escritura (espacios, guiones, mayúsculas, ceros): usar el código de Magnus
+-  Confirmar si ya existe                  hay un artículo parecido en Magnus (o el código figura en su descripción): una persona decide
+-  Dar de alta en Magnus                   no está: hay que codificarlo (la hoja trae una ficha por artículo, sin repetir los que están en varias listas)
+-  Derivar a Ingeniería                    no es un artículo sino un símbolo o algo «a definir» (K5, Q3, «falta definir…»): es naranja
++  Cambiar el código en la lista           existe con otra escritura (espacios, guiones, mayúsculas, ceros): usar el código de Magnus (se muestra qué cambia)
++  Confirmar si ya existe                  hay un artículo parecido en Magnus (o el código figura en su descripción): se propone el código y una persona decide
++  Dar de alta en Magnus                   no está: hay que codificarlo (una ficha por artículo, sin repetir los que están en varias listas; con el parecido más cercano)
++  Derivar a Ingeniería                    SOLO si la fila está pintada de naranja en la lista original (no se decide por cómo se ve el código)
+   Confirmar con la exportación            solo con la API: no figura, pero la API no ve todo Magnus, así que no se lo puede declarar inexistente
+ 
+-Si viene una planilla con las anotaciones de una persona (columna «Observacion»), se comprueba cada anotación contra Magnus y se marca en
+-qué coincide y en qué no. La fuente de los artículos es intercambiable (exportaciones hoy, API de Magnus cuando devuelva todos los artículos)."""
++La decisión sale únicamente del COLOR de la fila (que se vuelve a comprobar abriendo la lista original, en solo lectura) y de lo que hay en Magnus.
++Las anotaciones de una persona (columna «Observacion»), si vienen, NO cambian nada: solo se comparan contra Magnus en un recuadro aparte.
++Cada recuadro de resultados se puede bajar a su propio Excel. La fuente de los artículos es intercambiable (exportaciones hoy, API de Magnus cuando
++devuelva todos los artículos)."""
+ import base64
+ import io
+ import json
++import os
+ import re
+ import time
+ from collections import Counter, defaultdict
+ from datetime import datetime
++from pathlib import Path
+ 
+ from openpyxl import Workbook
+ from openpyxl.styles import Alignment, Font, PatternFill
+@@ -33,14 +36,13 @@ MAX_DETALLE = 500
+ MAX_EXPORTACIONES = 8
+ 
+ A_QUITAR = "Quitar el amarillo (ya está en Magnus)"
+-A_PONER = "Poner el código en la lista (ya existe en Magnus)"
+ A_CAMBIAR = "Cambiar el código en la lista"
+ A_CONFIRMAR = "Confirmar si ya existe"
+ A_ALTA = "Dar de alta en Magnus"
+ A_ING = "Derivar a Ingeniería"
+ A_NOVISTO = "Confirmar con la exportación (la API no lo ve)"
+-ACCIONES = [A_QUITAR, A_PONER, A_CAMBIAR, A_CONFIRMAR, A_ALTA, A_ING, A_NOVISTO]
+-AREA = {A_QUITAR: "Quien mantiene la lista", A_PONER: "Quien mantiene la lista", A_CAMBIAR: "Quien mantiene la lista", A_CONFIRMAR: "Abastecimiento",
++ACCIONES = [A_QUITAR, A_CAMBIAR, A_CONFIRMAR, A_ALTA, A_ING, A_NOVISTO]
++AREA = {A_QUITAR: "Quien mantiene la lista", A_CAMBIAR: "Quien mantiene la lista", A_CONFIRMAR: "Abastecimiento",
+         A_ALTA: "Abastecimiento", A_ING: "Ingeniería", A_NOVISTO: "Abastecimiento"}
+ NIVEL_TEXTO = {"exacto": "Mismo código", "recortado": "Mismo código con espacios o mayúsculas distintos", "formato": "Mismo código con espacios o guiones distintos",
+                "ceros": "Mismo código con ceros a la izquierda distintos", "en_detalle": "El código figura en la descripción de un artículo de Magnus",
+@@ -158,7 +160,7 @@ def _fuente(params):
+ # ----------------------------------------------------------------------------------------------------------------- filas amarillas
+ _CAMPOS = {"obs": ("observacion", "observaciones", "anotacion"), "familia": ("familia",), "producto": ("producto",), "fila": ("fila en la planilla", "fila"),
+            "codigo": ("codigo", "cod", "cod."), "detalle": ("detalle", "descripcion"), "cantidad": ("cantidad", "cant"), "archivo": ("archivo",),
+-           "carpeta": ("carpeta del producto (ruta completa)",), "ruta": ("archivo (ruta completa)",)}
++           "carpeta": ("carpeta del producto (ruta completa)",), "ruta": ("archivo (ruta completa)",), "color": ("color",)}
+ 
+ 
+ def filas_desde_portal(user, familia=""):
+@@ -173,7 +175,7 @@ def filas_desde_portal(user, familia=""):
+     for r in sorted(filas, key=lambda r: (r["fam"].lower(), r["prod"].lower())):
+         for x in sorted((x for x in r.get("lin", []) if x[1] == "a"), key=lambda x: x[0]):
+             out.append({"obs": "", "familia": r["fam"], "producto": r["prod"], "fila": x[0], "codigo": str(x[2] or ""), "detalle": str(x[3] or x[5] or ""),
+-                        "cantidad": x[4], "archivo": r.get("arch", ""), "carpeta": r.get("carp", ""), "ruta": r.get("ruta", "")})
++                        "cantidad": x[4], "archivo": r.get("arch", ""), "carpeta": r.get("carp", ""), "ruta": r.get("ruta", ""), "color": "amarillo"})
+     return out, {"origen": "último recorrido de Z:", "datos_de": str(meta.get("actualizado", "")).replace("T", " "), "incompleto": bool(meta.get("incompleto"))}
+ 
+ 
+@@ -193,15 +195,97 @@ def filas_desde_planilla(adj):
+         if not (g("codigo") or g("detalle")):
+             continue
+         out.append({"obs": g("obs"), "familia": g("familia"), "producto": g("producto"), "fila": g("fila"), "codigo": g("codigo"), "detalle": g("detalle"),
+-                    "cantidad": g("cantidad"), "archivo": g("archivo"), "carpeta": g("carpeta"), "ruta": g("ruta")})
++                    "cantidad": g("cantidad"), "archivo": g("archivo"), "carpeta": g("carpeta"), "ruta": g("ruta"),
++                    "color": "naranja" if "naranja" in ma._n(g("color")) else "amarillo"})
+     if not out:
+         raise CruceAmarillosError(f"«{nombre}» no tiene filas.")
+     return out, {"origen": f"planilla «{nombre}»", "datos_de": "", "incompleto": False}
+ 
+ 
++# ------------------------------------------------------------------------------------------------------------------ color real de la fila
++def _dentro_de_docs(ruta):
++    """Solo se abren listas que están dentro de la carpeta de documentos del portal (nunca un archivo cualquiera de la PC)."""
++    try:
++        raiz = os.path.normcase(os.path.realpath(str(settings.docs_root)))
++        p = os.path.normcase(os.path.realpath(str(ruta)))
++        return p == raiz or p.startswith(raiz.rstrip("\\/") + os.sep)
++    except OSError:
++        return False
++
++
++def _leer_lista(ruta):
++    """Filas de la lista original con el relleno de cada celda, o None si no se puede abrir. Solo lectura."""
++    from . import bom_colores as bc
++    p = Path(ruta)
++    try:
++        if not _dentro_de_docs(p) or not p.is_file():
++            return None
++        ext = p.suffix.lower()
++        if ext in (".xlsx", ".xlsm"):
++            return bc._leer_xlsx(p)[1]
++        if ext == ".xls":
++            return bc._leer_xls(p)[1]
++        if ext == ".ods":
++            return bc._leer_ods(p)[1]
++    except Exception:
++        return None
++    return None
++
++
++def comprobar_colores(filas, presupuesto=120):
++    """Abre cada lista original (solo lectura) y mira de qué color está pintada CADA fila: completa x['color_real'] (amarillo / naranja / blanco / otro, o vacío si no se
++    pudo comprobar). La fila toma el color más grave de sus celdas, igual que el recorrido del portal. Devuelve el resumen."""
++    from . import bom_colores as bc
++    t0, cache, res = time.time(), {}, Counter()
++    for x in filas:
++        x["color_real"], x["color_celdas"] = "", ""
++        try:
++            n = int(float(str(x.get("fila"))))
++        except (TypeError, ValueError):
++            res["sin número de fila"] += 1
++            continue
++        ruta = x.get("ruta")
++        if not ruta:
++            res["sin ruta de la lista"] += 1
++            continue
++        if time.time() - t0 > presupuesto and ruta not in cache:
++            res["sin tiempo"] += 1
++            continue
++        if ruta not in cache:
++            cache[ruta] = _leer_lista(ruta)
++        datos = cache[ruta]
++        if datos is None:
++            try:
++                existe = Path(ruta).is_file()
++            except OSError:
++                existe = False
++            if not existe:
++                res["lista que ya no está en esa ruta"] += 1
++            else:
++                res["lista que no se pudo abrir"] += 1
++            continue
++        if not 1 <= n <= len(datos):
++            x["aviso_color"] = "La lista original ya no tiene esa fila."
++            res["la fila ya no existe"] += 1
++            continue
++        celdas = [(t, c) for t, c in datos[n - 1] if t not in (None, "")]
++        texto = ma.solo_alfanum(" ".join(str(t) for t, _ in celdas))
++        cod, det = ma.solo_alfanum(x.get("codigo", "")), ma.solo_alfanum(x.get("detalle", ""))[:20]
++        if (cod and cod not in texto) and (not det or det not in texto):
++            x["aviso_color"] = "Esa fila cambió en la lista original: no se pudo comprobar su color."
++            res["la fila cambió"] += 1
++            continue
++        clases = [bc.hex_a_clase(c) for _, c in celdas]
++        peor = max(clases, key=lambda c: bc.SEVERIDAD[c]) if clases else ""
++        x["color_real"] = peor
++        x["color_celdas"] = ", ".join(sorted({c or "sin relleno" for _, c in celdas}))
++        res[peor or "sin celdas"] += 1
++    return dict(res)
++
++
+ # ------------------------------------------------------------------------------------------------------------------ clasificación
+ def categoria_obs(obs):
+-    """Lo que anotó una persona -> categoría. None si no hay anotación o no se entiende."""
++    """Lo que anotó una persona -> categoría. None si no hay anotación o no se entiende. Solo sirve para el recuadro de comparación: no decide nada."""
+     t = ma._n(obs)
+     if not t:
+         return None
+@@ -209,7 +293,7 @@ def categoria_obs(obs):
+         return "naranja"
+     if "espacios" in t:
+         return "espacios"
+-    if t.startswith("poner en la lista") or "poner en la lista" in t:
++    if "poner en la lista" in t:
+         return "poner"
+     if "no lo encontre" in t or "no encontre" in t:
+         return "no_encontrado"
+@@ -239,18 +323,30 @@ def _avisos_ficha(f):
+     return av
+ 
+ 
+-def _es_simbolo(codigo, detalle):
++def _aviso_simbolo(codigo, detalle):
++    """Solo un AVISO (nunca cambia la acción): el código parece una referencia de circuito o algo sin definir, no un artículo."""
+     c, d = ma.recortado(codigo), ma.recortado(detalle)
+-    return bool(_A_DEFINIR.search(detalle or "")) or (bool(c) and c == d)
++    if bool(_A_DEFINIR.search(detalle or "")) or (bool(c) and c == d):
++        return "El código parece una referencia de circuito o algo sin definir, no un artículo: revisá que la fila esté bien pintada."
++    return ""
+ 
+ 
+ def clasificar(fila, ix, parcial=False):
+-    """Una fila amarilla -> dict con la acción y todo lo que la respalda."""
++    """Una fila de la lista -> dict con la acción y todo lo que la respalda. Decide solo por el color de la fila y por lo que hay en Magnus."""
+     cod, det = fila["codigo"], fila["detalle"]
+-    r = {"accion": None, "nivel": "none", "codigo_a_usar": "", "magnus": [], "avisos": [], "motivo": ""}
+-    if _es_simbolo(cod, det):
+-        r.update(accion=A_ING, motivo="No es un artículo: es un símbolo o algo que Ingeniería todavía tiene que definir.")
++    r = {"accion": None, "nivel": "none", "codigo_a_usar": "", "propuesto": "", "magnus": [], "avisos": [], "motivo": "", "aviso_color": fila.get("aviso_color", ""),
++         "dif": ""}
++    real = fila.get("color_real") or ""
++    if fila.get("color") == "naranja" or real == "naranja":
++        r.update(accion=A_ING, motivo="En la lista la fila está pintada de naranja: es trabajo de Ingeniería (no se busca en Magnus).")
+         return r
++    if real == "blanco":
++        r["aviso_color"] = (r["aviso_color"] + " " if r["aviso_color"] else "") + "En la lista original esa fila ya está en blanco (ya no es amarilla)."
++    elif real == "otro":
++        r["aviso_color"] = (r["aviso_color"] + " " if r["aviso_color"] else "") + "En la lista original esa fila tiene un color que no es amarillo ni naranja."
++    sim = _aviso_simbolo(cod, det)
++    if sim:
++        r["aviso_color"] = (r["aviso_color"] + " " if r["aviso_color"] else "") + sim
+     b = ix.buscar(cod, det)
+     r["nivel"] = b["nivel"]
+     fichas = [ix.fichas[c] for c in b["codigos"]]
+@@ -260,15 +356,17 @@ def clasificar(fila, ix, parcial=False):
+         r["avisos"] = _avisos_ficha(fichas[0])
+     elif b["nivel"] in ("recortado", "formato", "ceros"):
+         if len(fichas) == 1:
+-            r.update(accion=A_CAMBIAR, codigo_a_usar=fichas[0]["codigo"].strip(), motivo=f"{NIVEL_TEXTO[b['nivel']]}: en Magnus se escribe «{fichas[0]['codigo'].strip()}».")
++            dif, sa, sb = ma.diferencia(cod, fichas[0]["codigo"])
++            r.update(accion=A_CAMBIAR, codigo_a_usar=fichas[0]["codigo"].strip(), dif=dif, dif_lista=sa, dif_magnus=sb,
++                     motivo=f"{NIVEL_TEXTO[b['nivel']]}: en Magnus se escribe «{fichas[0]['codigo'].strip()}».")
+             r["avisos"] = _avisos_ficha(fichas[0])
+         else:
+-            r.update(accion=A_CONFIRMAR, motivo=f"{NIVEL_TEXTO[b['nivel']]} en {len(fichas)} artículos de Magnus: hay que elegir cuál es.")
++            r.update(accion=A_CONFIRMAR, propuesto=fichas[0]["codigo"].strip(), motivo=f"{NIVEL_TEXTO[b['nivel']]} en {len(fichas)} artículos de Magnus: hay que elegir cuál es.")
+     elif b["nivel"] == "en_detalle":
+-        r.update(accion=A_CONFIRMAR, codigo_a_usar=fichas[0]["codigo"].strip() if len(fichas) == 1 else "",
++        r.update(accion=A_CONFIRMAR, propuesto=fichas[0]["codigo"].strip(),
+                  motivo="El código de la lista figura dentro de la descripción de " + ("este artículo" if len(fichas) == 1 else f"{len(fichas)} artículos") + " de Magnus (suele ser el código del fabricante).")
+     elif b["nivel"] == "parecido":
+-        r.update(accion=A_CONFIRMAR, motivo=f"Hay {len(fichas)} artículo(s) con una descripción parecida (parecido {b['puntaje']:.0%}): puede ser el mismo con otro código.")
++        r.update(accion=A_CONFIRMAR, propuesto=fichas[0]["codigo"].strip(), motivo=f"Hay {len(fichas)} artículo(s) con una descripción parecida (parecido {b['puntaje']:.0%}): puede ser el mismo con otro código.")
+     else:
+         if parcial:
+             r.update(accion=A_NOVISTO, motivo="No figura en lo que devuelve la API, que no ve todo Magnus.")
+@@ -279,11 +377,11 @@ def clasificar(fila, ix, parcial=False):
+ 
+ 
+ def verificar_anotacion(fila, res, cat, ix):
+-    """Compara lo que anotó una persona con lo que dice Magnus. Devuelve (veredicto, detalle)."""
++    """Compara lo que anotó una persona con lo que dice Magnus y con el color real de la fila. Devuelve (veredicto, detalle). No cambia ninguna acción."""
+     if not cat:
+         return "", ""
+     a, n = res["accion"], res["nivel"]
+-    esp = res["magnus"][0] if res["magnus"] else None
++    real = fila.get("color_real") or ""
+     if cat == "existe":
+         if a == A_QUITAR:
+             return "Coincide", "Existe en Magnus con ese código."
+@@ -310,46 +408,56 @@ def verificar_anotacion(fila, res, cat, ix):
+         return "No coincide", "El código que dejó NO está en Magnus: no se puede poner en la lista tal cual."
+     if cat == "naranja":
+         if a == A_ING:
+-            return "Coincide", "Es un símbolo o algo sin definir: va a Ingeniería."
++            return "Coincide", "En la lista la fila está pintada de naranja."
++        if real == "amarillo":
++            return "No coincide", "En la lista la fila está pintada de AMARILLO, no de naranja: se cruzó como amarilla."
+         if a in (A_QUITAR, A_CAMBIAR):
+             return "No coincide", "Ese código sí existe en Magnus: puede no ser naranja."
+-        return "A confirmar", "No está en Magnus; Ingeniería decide si es un artículo a codificar."
++        return "A confirmar", "No se pudo comprobar el color de la fila en la lista original."
+     return "", ""
+ 
+ 
+-def _accion_final(fila_cat, res):
+-    """Si quien revisó dejó el código corregido y existe, la tarea es escribirlo en la lista (no quitar el color)."""
+-    if fila_cat in ("espacios", "poner") and res["accion"] == A_QUITAR:
+-        return A_PONER
+-    return res["accion"]
+-
+-
+ def _clave_alta(f):
+     return ma.formato(f["codigo"]) or ma.solo_alfanum(f["detalle"])[:60]
+ 
+ 
++def _propuesto_alta(ix, a, vec):
++    """El artículo de Magnus más parecido a uno que no está: primero uno con los mismos valores; si no, uno casi igual (un carácter de diferencia); si no, el más cercano."""
++    for c, p, cov in vec:
++        if cov is None or cov >= 0.75:
++            return {"codigo": ix.fichas[c]["codigo"].strip(), "detalle": ix.fichas[c].get("detalle", ""), "como": f"Descripción parecida ({p:.0%}), mismos valores"}
++    casi = ix.casi(a["codigo"]) if a["codigo"] else []
++    if casi:
++        f = ix.fichas[casi[0]]
++        return {"codigo": f["codigo"].strip(), "detalle": f.get("detalle", ""), "como": "Casi igual: " + ma.diferencia(a["codigo"], f["codigo"])[0]}
++    if vec:
++        c, p, cov = vec[0]
++        return {"codigo": ix.fichas[c]["codigo"].strip(), "detalle": ix.fichas[c].get("detalle", ""), "como": f"Se parece ({p:.0%}) pero con valores distintos: probablemente NO es el mismo"}
++    return None
++
++
+ def analizar(filas, ix, parcial=False):
+     """Clasifica todas las filas. Devuelve {"filas": [...], "altas": [...]} (altas sin repetir)."""
+     out, altas = [], {}
+     for f in filas:
+         res = clasificar(f, ix, parcial)
+         cat = categoria_obs(f.get("obs", ""))
+-        accion = _accion_final(cat, res)
+         veredicto, det_v = verificar_anotacion(f, res, cat, ix)
+-        item = dict(f, accion=accion, area=AREA.get(res["accion"], ""), nivel=res["nivel"], nivel_texto=NIVEL_TEXTO[res["nivel"]], codigo_a_usar=res["codigo_a_usar"],
++        item = dict(f, accion=res["accion"], area=AREA.get(res["accion"], ""), nivel=res["nivel"], nivel_texto=NIVEL_TEXTO[res["nivel"]], codigo_a_usar=res["codigo_a_usar"],
++                    propuesto=res["propuesto"], dif=res["dif"], dif_lista=res.get("dif_lista"), dif_magnus=res.get("dif_magnus"), aviso_color=res["aviso_color"],
+                     motivo=res["motivo"], magnus=res["magnus"], avisos=res["avisos"], cat_obs=cat, veredicto=veredicto, detalle_veredicto=det_v)
+         out.append(item)
+         if res["accion"] in (A_ALTA, A_NOVISTO):
+             k = _clave_alta(f)
+-            a = altas.setdefault(k, {"codigo": f["codigo"].strip(), "detalle": f["detalle"], "cantidad": 0.0, "productos": [], "archivos": set(), "filas": 0, "obs": set()})
++            a = altas.setdefault(k, {"codigo": f["codigo"].strip(), "detalle": f["detalle"], "cantidad": 0.0, "productos": [], "filas": 0, "avisos": set()})
+             a["filas"] += 1
+             try:
+                 a["cantidad"] += float(str(f.get("cantidad") or "0").replace(",", "."))
+             except ValueError:
+                 pass
+             a["productos"].append(f["producto"])
+-            if f.get("obs"):
+-                a["obs"].add(f["obs"][:60])
++            if res["aviso_color"]:
++                a["avisos"].add(res["aviso_color"])
+             if len(f["detalle"]) > len(a["detalle"]):
+                 a["detalle"] = f["detalle"]
+             if not a["codigo"] and f["codigo"].strip():
+@@ -360,13 +468,85 @@ def analizar(filas, ix, parcial=False):
+         lineas = Counter(ix.fichas[c].get("linea", "") for c, _, _ in vec if ix.fichas[c].get("linea"))
+         sug = lineas.most_common(1)[0][0] if lineas else ""
+         lista_altas.append({"codigo": a["codigo"], "detalle": a["detalle"], "cantidad": a["cantidad"], "en_listas": a["filas"], "productos": sorted(set(a["productos"])),
+-                            "linea_sugerida": sug, "casi": [dict(_ficha_corta(ix.fichas[c])) for c in ix.casi(a["codigo"])[:4]] if a["codigo"] else [], "parecidos": [dict(_ficha_corta(ix.fichas[c]), puntaje=p, mismos_valores=(cov is None or cov >= 0.75)) for c, p, cov in vec]})
+-    lista_altas.sort(key=lambda a: (-a["en_listas"], a["detalle"].lower()))
++                            "linea_sugerida": sug, "propuesto": _propuesto_alta(ix, a, vec), "aviso": " ".join(sorted(a["avisos"])),
++                            "parecidos": [dict(_ficha_corta(ix.fichas[c]), puntaje=p, mismos_valores=(cov is None or cov >= 0.75)) for c, p, cov in vec]})
++    lista_altas.sort(key=lambda a: (bool(a["aviso"]), -a["en_listas"], a["detalle"].lower()))
+     return {"filas": out, "altas": lista_altas}
+ 
+ 
+-# --------------------------------------------------------------------------------------------------------------------- Excel
+-def _hoja(wb, nombre, cab, datos, anchos=None, titulo=None):
++# --------------------------------------------------------------------------------------------------------------------- recuadros y Excel
++def _plano(v):
++    """Una celda con segmentos [texto, marcado] pasa a texto plano (para el Excel)."""
++    if isinstance(v, list):
++        return "".join(t for t, _ in v)
++    return v
++
++
++def _m(res, k):
++    return res["magnus"][0][k] if res["magnus"] else ""
++
++
++def construir_tablas(rows, altas, cal, verificacion):
++    """Cada recuadro de la pantalla: {clave, titulo, ayuda, cols, filas, vacio, anchos, solo_excel}. De acá salen la pantalla y los Excel (uno por recuadro y el general)."""
++    T = []
++
++    def tabla(clave, titulo, ayuda, cols, filas, vacio, anchos, solo_excel=0):
++        T.append({"clave": clave, "titulo": titulo, "ayuda": ayuda, "cols": cols, "filas": filas, "vacio": vacio, "anchos": anchos, "solo_excel": solo_excel})
++
++    def de(*acc):
++        return [x for x in rows if x["accion"] in acc]
++
++    tabla("corregir", "Código para corregir en la lista",
++          "El código de la lista y el de Magnus son el mismo artículo escrito distinto. En los dos códigos, «·» es un espacio y lo marcado es lo que cambia.",
++          ["Producto", "Fila", "Código en la lista", "Código en Magnus", "Qué diferencia hay", "Archivo (ruta completa)"],
++          [[x["producto"], x["fila"], x["dif_lista"], x["dif_magnus"], x["dif"], x["ruta"]] for x in de(A_CAMBIAR)],
++          "No hay códigos para corregir.", [34, 7, 28, 28, 70, 80], solo_excel=1)
++    tabla("altas", "Dar de alta en Magnus (sin repetir)",
++          "No existen en Magnus. Cada artículo aparece una sola vez aunque esté en varias listas; se muestra el artículo de Magnus más parecido para que no se codifique dos veces.",
++          ["Código de la lista", "Descripción", "En cuántas listas", "Línea sugerida", "Código parecido en Magnus", "Cómo se parece", "Aviso",
++           "Cantidad total", "Descripción del parecido", "Productos que lo usan", "Código definitivo en Magnus (completar)", "Hecho"],
++          [[a["codigo"], a["detalle"], a["en_listas"], a["linea_sugerida"], (a["propuesto"] or {}).get("codigo", ""), (a["propuesto"] or {}).get("como", ""), a["aviso"],
++            a["cantidad"] or "", (a["propuesto"] or {}).get("detalle", ""), ", ".join(a["productos"][:12]) + (" …" if len(a["productos"]) > 12 else ""), "", ""] for a in altas],
++          "No hay artículos para dar de alta.", [24, 60, 10, 28, 26, 50, 50, 10, 50, 50, 28, 8], solo_excel=5)
++    conf = []
++    for x in de(A_CONFIRMAR, A_NOVISTO):
++        for m in (x["magnus"] or [{}])[:3]:
++            conf.append([x["producto"], x["fila"], x["codigo"], x["detalle"], m.get("codigo", ""), m.get("detalle", ""), m.get("linea", ""), x["motivo"], x["ruta"]])
++    tabla("confirmar", "Confirmar si ya existe",
++          "Hay un artículo de Magnus que podría ser el mismo. Se propone su código; una persona confirma que sea el mismo artículo (mismos valores).",
++          ["Producto", "Fila", "Código en la lista", "Detalle en la lista", "Código propuesto (Magnus)", "Descripción en Magnus", "Línea", "Por qué", "Archivo (ruta completa)"],
++          conf, "Nada para confirmar.", [30, 7, 24, 46, 26, 50, 24, 60, 80], solo_excel=1)
++    tabla("quitar", "Quitar el amarillo (ya está en Magnus)", "El código existe en Magnus tal cual: solo hay que sacar el color de la lista.",
++          ["Producto", "Fila", "Código", "Detalle", "Aviso de Magnus", "Archivo (ruta completa)"],
++          [[x["producto"], x["fila"], x["codigo"], x["detalle"], "; ".join(x["avisos"]), x["ruta"]] for x in de(A_QUITAR)], "Ninguno.", [34, 7, 26, 60, 50, 80], solo_excel=1)
++    tabla("ingenieria", "Pintadas de naranja (Ingeniería)",
++          "Filas que en la lista original están pintadas de naranja: son trabajo de Ingeniería y no se buscan en Magnus.",
++          ["Producto", "Fila", "Código", "Detalle", "Color en la lista", "Archivo (ruta completa)"],
++          [[x["producto"], x["fila"], x["codigo"], x["detalle"], x.get("color_celdas") or "naranja", x["ruta"]] for x in de(A_ING)], "Ninguna.", [34, 7, 24, 60, 30, 80], solo_excel=1)
++    rev = [x for x in rows if x["aviso_color"]]
++    tabla("revisar_color", "Revisar el color de la fila",
++          "Filas cuyo color real en la lista original no es el esperado, o cuyo código parece una referencia de circuito. Se cruzaron igual como amarillas.",
++          ["Producto", "Fila", "Código", "Detalle", "Color en la lista", "Aviso", "Archivo (ruta completa)"],
++          [[x["producto"], x["fila"], x["codigo"], x["detalle"], x.get("color_real") or "sin comprobar", x["aviso_color"], x["ruta"]] for x in rev], "Ninguna.", [34, 7, 24, 50, 18, 70, 80], solo_excel=1)
++    if verificacion:
++        sub = sorted((x for x in rows if x["cat_obs"]), key=lambda x: (x["veredicto"] == "Coincide", x["producto"]))
++        tabla("verificacion", "Anotaciones de quien revisó la lista (solo comparación)",
++              "No cambian el resultado: se comparan contra Magnus y contra el color real de la fila.",
++              ["¿Coincide?", "Lo que anotó", "Código", "Detalle", "Producto", "Fila", "Qué dice Magnus", "Qué hace el cruce"],
++              [[x["veredicto"], x["obs"], x["codigo"], x["detalle"], x["producto"], x["fila"], x["detalle_veredicto"], x["accion"]] for x in sub], "Ninguna.", [18, 40, 24, 50, 30, 7, 70, 36])
++    if cal:
++        tabla("dup", "Magnus: posibles duplicados", "Dos códigos de Magnus que parecen el mismo artículo.", ["Código A", "Descripción A", "Código B", "Descripción B", "Parecido"],
++              [[d["codigo_a"], d["detalle_a"], d["codigo_b"], d["detalle_b"], d["parecido"]] for d in cal["duplicados"]], "Ninguno.", [26, 55, 26, 55, 10])
++        tabla("raros", "Magnus: códigos con espacios o caracteres invisibles", "Códigos de Magnus con espacios al principio o al final, o caracteres invisibles (· = espacio).",
++              ["Código (con sus espacios)", "Descripción"], [[ma.visible(d["codigo"]), d["detalle"]] for d in cal["espacios_extremos"]], "Ninguno.", [30, 70])
++        tabla("sincosto", "Magnus: con stock y sin costo", "Artículos con existencia y sin costo cargado.", ["Código", "Descripción", "Existencia"],
++              [[d["codigo"], d["detalle"], d["existencia"]] for d in cal["stock_sin_costo"]], "Ninguno.", [26, 70, 12])
++        tabla("ventadist", "Magnus: costo de venta distinto del de compra", "Costo de venta menor que el de compra, o más de 10% por encima.", ["Código", "Descripción", "Costo compra", "Costo venta"],
++              [[d["codigo"], d["detalle"], d["compra"], d["venta"]] for d in cal["venta_menor_compra"] + cal["diferencia_grande"]], "Ninguno.", [26, 70, 14, 14])
++    return T
++
++
++def _hoja(wb, nombre, cab, datos, anchos=None):
+     h = wb.create_sheet(nombre[:31])
+     h.append(cab)
+     for c in h[1]:
+@@ -375,7 +555,7 @@ def _hoja(wb, nombre, cab, datos, anchos=None, titulo=None):
+         c.alignment = Alignment(vertical="center", wrap_text=True)
+     n = 0
+     for d in datos:
+-        h.append(list(d))
++        h.append([_plano(v) for v in d])
+         n += 1
+     for i in range(1, len(cab) + 1):
+         h.column_dimensions[get_column_letter(i)].width = (anchos[i - 1] if anchos and i <= len(anchos) else 22)
+@@ -385,21 +565,53 @@ def _hoja(wb, nombre, cab, datos, anchos=None, titulo=None):
+     return h
+ 
+ 
+-def _m(res, k):
+-    return res["magnus"][0][k] if res["magnus"] else ""
++def _estilo_tabla(h, t):
++    """Las columnas para completar a mano (solo Excel) van en amarillo."""
++    if t["solo_excel"] and t["clave"] == "altas":
++        for fila in h.iter_rows(min_row=2):
++            for c in fila[-2:]:
++                c.fill = PatternFill("solid", fgColor="FFF2CC")
++    for fila in h.iter_rows(min_row=2):
++        for c in fila:
++            c.alignment = Alignment(vertical="top", wrap_text=True)
++
++
++def _guardar(wb):
++    buf = io.BytesIO()
++    wb.save(buf)
++    return buf.getvalue()
+ 
+ 
+-def _excel(r):
++HOJAS = {"corregir": "Corregir código", "altas": "Dar de alta", "confirmar": "Confirmar", "quitar": "Quitar amarillo", "ingenieria": "Naranjas (Ingeniería)", "revisar_color": "Revisar color",
++         "verificacion": "Anotaciones", "dup": "Magnus - duplicados", "raros": "Magnus - códigos raros", "sincosto": "Magnus - stock sin costo", "ventadist": "Magnus - venta distinta"}
++
++
++def _excel_tabla(t):
++    wb = Workbook()
++    wb.remove(wb.active)
++    h = _hoja(wb, HOJAS.get(t["clave"], "Recuadro"), t["cols"], t["filas"], t["anchos"])
++    _estilo_tabla(h, t)
++    return _guardar(wb)
++
++
++def _nombre_archivo(titulo):
++    base = re.sub(r"[^A-Za-z0-9 ._-]+", "", ma._sin_acentos(titulo)).strip().replace(" ", "_")
++    return (base[:60] or "recuadro") + ".xlsx"
++
++
++def _excel(r, tablas, rows):
+     wb = Workbook()
+     ws = wb.active
+     ws.title = "Resumen"
+     t = r["totales"]
+-    filas = [("Cruce de amarillos con Magnus", ""), ("Generado", time.strftime("%d/%m/%Y %H:%M")), ("Filas amarillas", f"{t['filas']} ({r['origen']})"), ("", "")]
++    filas = [("Cruce de amarillos con Magnus", ""), ("Generado", time.strftime("%d/%m/%Y %H:%M")), ("Filas", f"{t['filas']} ({r['origen']})"), ("", "")]
+     filas += [("Qué hacer", "Filas")] + [(a, t["por_accion"].get(a, 0)) for a in ACCIONES] + [("", "")]
+     filas += [("Artículos distintos para dar de alta", t["altas"]), ("", "")]
++    if t.get("colores"):
++        filas += [("Color real de las filas (leído de la lista original)", "")] + [(f"   {k}", v) for k, v in t["colores"].items()] + [("", "")]
+     if r["verificacion"]:
+         v = r["verificacion"]
+-        filas += [("Anotaciones de quien revisó la lista", v["con_anotacion"]), ("   coinciden con Magnus", v["coincide"]), ("   coinciden a medias", v["a_medias"]),
++        filas += [("Anotaciones de quien revisó la lista (solo comparación)", v["con_anotacion"]), ("   coinciden con Magnus", v["coincide"]), ("   coinciden a medias", v["a_medias"]),
+                   ("   NO coinciden con Magnus", v["no_coincide"]), ("   a confirmar", v["a_confirmar"]), ("", "")]
+     fi = r["fuente"]
+     filas += [("Fuente de los artículos", fi.get("fuente", "")), ("Cobertura", "completa" if fi.get("cobertura") == "completa" else "PARCIAL (la API no ve todo Magnus)"),
+@@ -412,69 +624,23 @@ def _excel(r):
+     for f in filas:
+         ws.append(list(f))
+     ws["A1"].font = Font(bold=True, size=13)
+-    ws.column_dimensions["A"].width = 46
++    ws.column_dimensions["A"].width = 52
+     ws.column_dimensions["B"].width = 90
+-    for c in ws["A"]:
+-        if c.value in ("Qué hacer",):
+-            c.font = Font(bold=True)
+-
+-    filas_ = r["_filas"]
+-    cab = ["Qué hacer", "Quién", "Código en la lista", "Código a usar (Magnus)", "Detalle en la lista", "Cantidad", "Producto", "Familia", "Fila", "Cómo se encontró", "Motivo",
+-           "Artículo en Magnus", "Línea", "Costo compra", "Costo venta", "Existencia", "Avisos", "Lo que anotó quien revisó", "¿Coincide con Magnus?", "Detalle de la comparación", "Archivo", "Archivo (ruta completa)"]
+-    anch = [34, 22, 24, 24, 50, 10, 30, 22, 7, 34, 60, 50, 24, 13, 13, 11, 40, 36, 18, 60, 40, 80]
+-
+-    def reg(x):
+-        return [x["accion"], x["area"], x["codigo"], x["codigo_a_usar"], x["detalle"], x["cantidad"], x["producto"], x["familia"], x["fila"], x["nivel_texto"], x["motivo"],
+-                _m(x, "detalle"), _m(x, "linea"), _m(x, "costo_compra"), _m(x, "costo_venta"), _m(x, "existencia"), "; ".join(x["avisos"]), x["obs"], x["veredicto"],
+-                x["detalle_veredicto"], x["archivo"], x["ruta"]]
+-    _hoja(wb, "Todas las filas", cab, [reg(x) for x in filas_], anch)
+-    for nombre, acc in (("Quitar amarillo", (A_QUITAR,)), ("Código en la lista", (A_PONER, A_CAMBIAR)), ("A confirmar", (A_CONFIRMAR, A_NOVISTO)), ("Ingeniería", (A_ING,))):
+-        sub = [x for x in filas_ if x["accion"] in acc]
+-        if nombre == "Código en la lista":
+-            _hoja(wb, nombre, ["Qué hacer", "Producto", "Fila", "Código que hay en la lista", "Código que tiene que quedar", "Archivo (ruta completa)", "Motivo"],
+-                  [[x["accion"], x["producto"], x["fila"], x["codigo"], x["codigo_a_usar"], x["ruta"], x["motivo"]] for x in sub], [34, 34, 7, 26, 28, 80, 60])
+-        elif nombre == "A confirmar":
+-            filas_c = []
+-            for x in sub:
+-                for m in (x["magnus"] or [{}])[:3]:
+-                    filas_c.append([x["accion"], x["producto"], x["fila"], x["codigo"], x["detalle"], x["motivo"], m.get("codigo", ""), m.get("detalle", ""), m.get("linea", ""), x["ruta"]])
+-            _hoja(wb, nombre, ["Qué hacer", "Producto", "Fila", "Código en la lista", "Detalle en la lista", "Por qué", "Posible artículo (código)", "Posible artículo (descripción)", "Línea", "Archivo (ruta completa)"],
+-                  filas_c, [34, 30, 7, 24, 46, 60, 24, 50, 24, 80])
+-        else:
+-            _hoja(wb, nombre, ["Producto", "Fila", "Código", "Detalle", "Cantidad", "Motivo", "Archivo (ruta completa)"],
+-                  [[x["producto"], x["fila"], x["codigo"], x["detalle"], x["cantidad"], x["motivo"], x["ruta"]] for x in sub], [34, 7, 24, 60, 10, 60, 80])
+-    altas = r["_altas"]
+-    h = _hoja(wb, "Dar de alta", ["Código de la lista", "Descripción", "Cantidad total", "En cuántas listas", "Productos que lo usan", "Línea sugerida (por parecidos)",
+-                                  "Artículos cercanos que ya están en Magnus (ojo con los valores)", "Códigos casi iguales en Magnus (¿error de tipeo?)", "Código definitivo en Magnus (completar)", "Hecho"],
+-              [[a["codigo"], a["detalle"], a["cantidad"] or "", a["en_listas"], ", ".join(a["productos"][:12]) + (" …" if len(a["productos"]) > 12 else ""), a["linea_sugerida"],
+-                " | ".join(f"{p['codigo']} – {p['detalle'][:50]} ({p['puntaje']:.0%}{'' if p['mismos_valores'] else ', valores distintos'})" for p in a["parecidos"]),
+-                " | ".join(f"{p['codigo']} – {p['detalle'][:40]}" for p in a["casi"]), "", ""] for a in altas], [24, 60, 10, 10, 50, 28, 80, 50, 28, 8])
+-    for fila in h.iter_rows(min_row=2):
+-        fila[8].fill = PatternFill("solid", fgColor="FFF2CC")
+-        fila[9].fill = PatternFill("solid", fgColor="FFF2CC")
+-        for c in fila:
+-            c.alignment = Alignment(vertical="top", wrap_text=True)
+-    if r["verificacion"]:
+-        sub = [x for x in filas_ if x["cat_obs"]]
+-        _hoja(wb, "Verificación de anotaciones", ["¿Coincide?", "Lo que anotó", "Código", "Detalle", "Producto", "Fila", "Qué dice Magnus", "Qué hacer"],
+-              [[x["veredicto"], x["obs"], x["codigo"], x["detalle"], x["producto"], x["fila"], x["detalle_veredicto"], x["accion"]] for x in sorted(sub, key=lambda x: (x["veredicto"] == "Coincide", x["producto"]))],
+-              [18, 40, 24, 50, 30, 7, 70, 36])
+-    cal = r["_calidad"]
+-    if cal:
+-        _hoja(wb, "Magnus - duplicados", ["Código A", "Descripción A", "Código B", "Descripción B", "Parecido"],
+-              [[d["codigo_a"], d["detalle_a"], d["codigo_b"], d["detalle_b"], d["parecido"]] for d in cal["duplicados"]], [26, 55, 26, 55, 10])
+-        _hoja(wb, "Magnus - códigos raros", ["Código (con sus espacios)", "Descripción"], [[repr(d["codigo"]), d["detalle"]] for d in cal["espacios_extremos"]], [30, 70])
+-        _hoja(wb, "Magnus - stock sin costo", ["Código", "Descripción", "Existencia"], [[d["codigo"], d["detalle"], d["existencia"]] for d in cal["stock_sin_costo"]], [26, 70, 12])
+-        _hoja(wb, "Magnus - venta distinta", ["Código", "Descripción", "Costo compra", "Costo venta", "Veces"],
+-              [[d["codigo"], d["detalle"], d["compra"], d["venta"], d.get("veces", "")] for d in cal["venta_menor_compra"] + cal["diferencia_grande"]], [26, 70, 14, 14, 8])
+-    buf = io.BytesIO()
+-    wb.save(buf)
+-    return buf.getvalue()
++    cab = ["Qué hacer", "Quién", "Código en la lista", "Código a usar (Magnus)", "Qué diferencia hay", "Detalle en la lista", "Cantidad", "Producto", "Familia", "Fila", "Color en la lista",
++           "Cómo se encontró", "Motivo", "Artículo en Magnus", "Línea", "Costo compra", "Costo venta", "Existencia", "Avisos", "Aviso de color", "Archivo", "Archivo (ruta completa)"]
++    anch = [34, 22, 24, 24, 60, 50, 10, 30, 22, 7, 16, 34, 60, 50, 24, 13, 13, 11, 40, 50, 40, 80]
++    _hoja(wb, "Todas las filas", cab, [[x["accion"], x["area"], x["codigo"], x["codigo_a_usar"] or x["propuesto"], x["dif"], x["detalle"], x["cantidad"], x["producto"], x["familia"], x["fila"],
++                                       x.get("color_real") or "sin comprobar", x["nivel_texto"], x["motivo"], _m(x, "detalle"), _m(x, "linea"), _m(x, "costo_compra"), _m(x, "costo_venta"),
++                                       _m(x, "existencia"), "; ".join(x["avisos"]), x["aviso_color"], x["archivo"], x["ruta"]] for x in rows], anch)
++    for t_ in tablas:
++        h = _hoja(wb, HOJAS.get(t_["clave"], "Recuadro"), t_["cols"], t_["filas"], t_["anchos"])
++        _estilo_tabla(h, t_)
++    return _guardar(wb)
+ 
+ 
+ # ------------------------------------------------------------------------------------------------------------------ punto de entrada
+ def cruce(user, params):
+-    """API: params = {"fuente": exportaciones|guardado|api, "exportaciones": [{name, base64}...], "lista": {name, base64} | None, "familia": ""}."""
++    """API: params = {"fuente": exportaciones|guardado|api, "exportaciones": [{name, base64}...], "lista": {name, base64} | None, "familia": "", "comprobar_colores": true}."""
+     require(user, "magnus")
+     if not isinstance(params, dict):
+         raise CruceAmarillosError("Faltan los datos.")
+@@ -486,7 +652,8 @@ def cruce(user, params):
+     else:
+         filas, meta = filas_desde_portal(user, str(params.get("familia") or "")[:60])
+     if not filas:
+-        raise CruceAmarillosError("No hay filas amarillas para cruzar.")
++        raise CruceAmarillosError("No hay filas para cruzar.")
++    colores = comprobar_colores(filas) if params.get("comprobar_colores", True) else {}
+     a = analizar(filas, ix, parcial)
+     rows, altas = a["filas"], a["altas"]
+     por_accion = Counter(x["accion"] for x in rows)
+@@ -497,21 +664,32 @@ def cruce(user, params):
+     if meta.get("incompleto"):
+         avisos.append("El último recorrido de Z: quedó incompleto: faltan carpetas.")
+     if meta.get("datos_de"):
+-        avisos.append(f"Las filas amarillas son del recorrido de {meta['datos_de']}: si alguien corrigió una lista después, no se ve hasta el próximo recorrido.")
++        avisos.append(f"Las filas son del recorrido de {meta['datos_de']}: si alguien corrigió una lista después, no se ve hasta el próximo recorrido.")
+     if not parcial and len(info.get("archivos", [])) < 4:
+         avisos.append("Subiste menos de 4 exportaciones. Solo cuentan los artículos de las que subiste: si falta la de productos o la de insumos, códigos que sí existen figurarán como «Dar de alta».")
++    if colores.get("naranja"):
++        avisos.append(f"{colores['naranja']} fila(s) de esta lista están pintadas de NARANJA en la lista original: se separaron para Ingeniería y no se buscaron en Magnus.")
++    sin = sum(n for k, n in colores.items() if k not in ("amarillo", "naranja", "blanco", "otro", "sin celdas"))
++    if params.get("comprobar_colores", True) and sin:
++        motivos = ", ".join(f"{n} {k}" for k, n in colores.items() if k not in ("amarillo", "naranja", "blanco", "otro", "sin celdas"))
++        avisos.append(f"No se pudo comprobar el color de {sin} fila(s) en la lista original ({motivos}): esas filas se cruzaron como amarillas, tal como vienen en la planilla, y no se puede asegurar que no haya naranjas entre ellas. "
++                      "Si la lista cambió de ruta, volvé a sacar la exportación de colores del portal.")
+     cal = ix.calidad() if not parcial else None
++    tablas = construir_tablas(rows, altas, cal, verificacion)
+     r = {"origen": meta["origen"], "fuente": {k: info.get(k) for k in ("fuente", "cobertura", "guardado", "archivos")}, "articulos_magnus": len(ix),
+-         "totales": {"filas": len(rows), "por_accion": dict(por_accion), "altas": len(altas)}, "verificacion": verificacion, "avisos": avisos}
+-    r["filas"] = [{k: x[k] for k in ("accion", "area", "codigo", "codigo_a_usar", "detalle", "producto", "fila", "nivel_texto", "motivo", "avisos", "obs", "veredicto", "detalle_veredicto")}
+-                  | {"magnus": x["magnus"][:3]} for x in rows[:MAX_DETALLE]]
++         "totales": {"filas": len(rows), "por_accion": dict(por_accion), "altas": len(altas), "colores": colores}, "verificacion": verificacion, "avisos": avisos}
++    r["filas"] = [{k: x[k] for k in ("accion", "area", "codigo", "codigo_a_usar", "propuesto", "dif", "detalle", "producto", "fila", "nivel_texto", "motivo", "avisos", "aviso_color", "obs", "veredicto", "detalle_veredicto")}
++                  | {"color_real": x.get("color_real", ""), "magnus": x["magnus"][:3]} for x in rows[:MAX_DETALLE]]
+     r["altas"] = altas[:MAX_DETALLE]
+     r["recortado"] = len(rows) > MAX_DETALLE or len(altas) > MAX_DETALLE
+     r["calidad"] = {k: len(v_) for k, v_ in cal.items()} if cal else None
+-    r["_filas"], r["_altas"], r["_calidad"] = rows, altas, cal
+-    xls = _excel(r)
+-    for k in ("_filas", "_altas", "_calidad"):
+-        r.pop(k)
++    r["tablas"] = []
++    for t in tablas:
++        n_ui = len(t["cols"]) - t["solo_excel"]
++        r["tablas"].append({"clave": t["clave"], "titulo": t["titulo"], "ayuda": t["ayuda"], "vacio": t["vacio"], "total": len(t["filas"]), "cols": t["cols"][:n_ui],
++                            "filas": [f[:n_ui] for f in t["filas"][:MAX_DETALLE]],
++                            "informe": {"name": _nombre_archivo(t["titulo"]), "base64": base64.b64encode(_excel_tabla(t)).decode("ascii")}})
++    xls = _excel(r, tablas, rows)
+     r["informe"] = {"name": "cruce_amarillos_magnus.xlsx", "base64": base64.b64encode(xls).decode("ascii")}
+     return r
+ 
+diff --git a/backend/app/magnus_articulos.py b/backend/app/magnus_articulos.py
+index 09932cd..64b1d3d 100644
+--- a/backend/app/magnus_articulos.py
++++ b/backend/app/magnus_articulos.py
+@@ -308,3 +308,58 @@ class Indice:
+                         vistos.add((a, b))
+                         r["duplicados"].append({"codigo_a": a, "codigo_b": b, "detalle_a": da, "detalle_b": db, "parecido": round(sim, 2)})
+         return r
++
++
++# ------------------------------------------------------------------------------------------------ diferencias entre dos códigos
++_VISIBLE = {" ": "·", "\u00a0": "⍽", "\t": "→", "\u200b": "▯", "\u200c": "▯", "\u200d": "▯", "\ufeff": "▯"}
++_NOMBRE_CAR = {" ": "un espacio", "\u00a0": "un espacio duro (invisible)", "-": "un guion", "_": "un guion bajo", "0": "un cero", "\t": "una tabulación", ".": "un punto", "/": "una barra"}
++
++
++def visible(c):
++    """El código tal cual, con los espacios y los caracteres invisibles dibujados (· = espacio, ⍽ = espacio duro, ▯ = invisible) para que se vean."""
++    out = []
++    for ch in str(c or ""):
++        out.append(_VISIBLE.get(ch) or ("▯" if ord(ch) < 32 or ord(ch) == 127 else ch))
++    return "".join(out)
++
++
++def _car(ch):
++    return _NOMBRE_CAR.get(ch) or f"«{ch}»"
++
++
++def diferencia(a, b):
++    """Compara el código de la lista (a) con el de Magnus (b). Devuelve (texto, seg_a, seg_b): una explicación en palabras simples y los dos códigos
++    como segmentos [texto, marcado] (marcado = lo que cambia), con los espacios dibujados para que se vea la diferencia."""
++    a, b = str(a or ""), str(b or "")
++    if a == b:
++        return "Son idénticos.", [[visible(a), False]], [[visible(b), False]]
++    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
++    seg_a, seg_b, partes = [], [], []
++    for op, i1, i2, j1, j2 in sm.get_opcodes():
++        ta, tb = a[i1:i2], b[j1:j2]
++        if op == "equal":
++            seg_a.append([visible(ta), False])
++            seg_b.append([visible(tb), False])
++            continue
++        if ta:
++            seg_a.append([visible(ta), True])
++        if tb:
++            seg_b.append([visible(tb), True])
++        if op == "delete":
++            ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)" if i1 == 0 else ""
++            fin = " (al final)" if i2 == len(a) else ctx
++            partes.append(("En la lista sobra " + (_car(ta) if len(ta) == 1 else f"«{visible(ta)}»")) + fin)
++        elif op == "insert":
++            ctx = f" (después de «{visible(a[max(0, i1 - 6):i1])}»)" if i1 else " (al principio)"
++            partes.append(("En la lista falta " + (_car(tb) if len(tb) == 1 else f"«{visible(tb)}»")) + ctx)
++        else:
++            if ta.lower() == tb.lower():
++                partes.append(f"Mayúsculas o minúsculas distintas («{visible(ta)}» / «{visible(tb)}»)")
++            else:
++                partes.append(f"En la lista dice «{visible(ta)}» y en Magnus «{visible(tb)}»")
++    texto = "; ".join(partes[:4]) + ("…" if len(partes) > 4 else "") + "."
++    if a.strip() != a:
++        texto = "La lista tiene espacios al principio o al final del código. " + texto
++    if b.strip() != b:
++        texto = "El código de Magnus tiene espacios al principio o al final. " + texto
++    return texto, seg_a, seg_b
+diff --git a/backend/app/static/index.html b/backend/app/static/index.html
+index 0c979f3..5d8babf 100644
+--- a/backend/app/static/index.html
++++ b/backend/app/static/index.html
+@@ -1234,32 +1234,30 @@ V['cruce-magnus'] = async () => head('cruce-magnus', 'Cruce con Magnus', 'Subí
+ 
+ /* ---- Cruce de amarillos con Magnus: qué hay que hacer con cada fila amarilla de las listas (solo lee; no cambia planillas ni Magnus) ---- */
+ const CRUCEAM = { r: null, est: null };
+-const CAM_ORDEN = ['Quitar el amarillo (ya está en Magnus)', 'Poner el código en la lista (ya existe en Magnus)', 'Cambiar el código en la lista', 'Confirmar si ya existe', 'Dar de alta en Magnus', 'Derivar a Ingeniería', 'Confirmar con la exportación (la API no lo ve)'];
+-const CAM_TINT = { 'Quitar el amarillo (ya está en Magnus)': ['check-circle', 't-gr'], 'Poner el código en la lista (ya existe en Magnus)': ['check-circle', 't-gr'], 'Cambiar el código en la lista': ['swap', 't-in'], 'Confirmar si ya existe': ['search', 't-am'], 'Dar de alta en Magnus': ['tag', 't-or'], 'Derivar a Ingeniería': ['users', 't-tl'], 'Confirmar con la exportación (la API no lo ve)': ['alert', 't-am'] };
++const CAM_ORDEN = ['Quitar el amarillo (ya está en Magnus)', 'Cambiar el código en la lista', 'Confirmar si ya existe', 'Dar de alta en Magnus', 'Derivar a Ingeniería', 'Confirmar con la exportación (la API no lo ve)'];
++const CAM_TINT = { 'Quitar el amarillo (ya está en Magnus)': ['check-circle', 't-gr'], 'Cambiar el código en la lista': ['swap', 't-in'], 'Confirmar si ya existe': ['search', 't-am'], 'Dar de alta en Magnus': ['tag', 't-or'], 'Derivar a Ingeniería': ['users', 't-tl'], 'Confirmar con la exportación (la API no lo ve)': ['alert', 't-am'] };
++// una celda puede ser texto o una lista de segmentos [texto, marcado]: lo marcado es lo que cambia entre el código de la lista y el de Magnus
++const camCelda = (v) => (Array.isArray(v) ? `<span class="mono">${v.map((s) => (s[1] ? `<mark>${esc(s[0])}</mark>` : esc(s[0]))).join('')}</span>` : esc(v == null ? '' : v));
++const camTabla = (t) => `<details class="omit" ${t.total ? 'open' : ''}><summary><b>${esc(t.titulo)}</b> · ${t.total}</summary>`
++  + (t.ayuda ? `<p class="small muted">${esc(t.ayuda)}</p>` : '')
++  + (t.total ? `<div class="pick" style="max-height:340px"><table class="rows"><thead><tr>${t.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((v) => `<td class="small">${camCelda(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
++    + (t.total > t.filas.length ? `<p class="small muted">Se muestran las primeras ${t.filas.length}; el Excel trae las ${t.total}.</p>` : '')
++    + `<div class="acts"><button type="button" class="btn sm" data-act="cruceamtabla" data-clave="${esc(t.clave)}">${ic('arrow-right')} Exportar este recuadro a Excel</button></div>`
++    : `<p class="small muted">${esc(t.vacio)}</p>`) + '</details>';
+ function cruceAmResultado(r) {
+-  const t = r.totales, acc = t.por_accion || {};
+-  const filasDe = (...nombres) => r.filas.filter((x) => nombres.includes(x.accion));
+-  const magnusTxt = (x) => (x.magnus && x.magnus[0] ? `${x.magnus[0].codigo} · ${x.magnus[0].detalle}` : '');
+-  const fv = r.verificacion;
++  const t = r.totales, acc = t.por_accion || {}, fv = r.verificacion, col = t.colores || {};
++  const colTxt = Object.keys(col).length ? ` Color real leído de las listas: ${Object.entries(col).map(([k, n]) => `${n} ${esc(k)}`).join(', ')}.` : '';
+   return `<div class="tiles">${CAM_ORDEN.filter((a) => acc[a]).map((a) => tile(acc[a], a.toLowerCase(), CAM_TINT[a][0], CAM_TINT[a][1])).join('')}</div>`
+     + (r.avisos || []).map((a) => `<div class="notice">${esc(a)}</div>`).join('')
+-    + (r.recortado ? '<div class="notice info">Acá se muestran las primeras 500 filas de cada lista. El Excel trae todo.</div>' : '')
+-    + `<div class="panel">${h2i('clipboard', 'Resumen')}<p class="small muted">${t.filas} filas amarillas (${esc(r.origen)}) cruzadas con <b>${r.articulos_magnus}</b> artículos de Magnus${r.fuente && r.fuente.cobertura === 'completa' ? '' : ' (<b>cobertura parcial</b>: la API no ve todo Magnus)'}. Para dar de alta hay <b>${t.altas}</b> artículos distintos (varios aparecen en más de una lista).</p>`
+-    + (fv ? `<p class="small">De las <b>${fv.con_anotacion}</b> filas con anotación de quien revisó: <b>${fv.coincide}</b> coinciden con Magnus, ${fv.a_medias} a medias, <b>${fv.no_coincide}</b> no coinciden y ${fv.a_confirmar} hay que confirmarlas.</p>` : '')
++    + `<div class="panel">${h2i('clipboard', 'Resumen')}<p class="small muted">${t.filas} filas (${esc(r.origen)}) cruzadas con <b>${r.articulos_magnus}</b> artículos de Magnus${r.fuente && r.fuente.cobertura === 'completa' ? '' : ' (<b>cobertura parcial</b>: la API no ve todo Magnus)'}. Para dar de alta hay <b>${t.altas}</b> artículos distintos (varios aparecen en más de una lista).${colTxt}</p>`
++    + (fv ? `<p class="small">Anotaciones de quien revisó (solo comparación, no cambian el resultado): <b>${fv.con_anotacion}</b> filas; <b>${fv.coincide}</b> coinciden con Magnus, ${fv.a_medias} a medias, <b>${fv.no_coincide}</b> no coinciden y ${fv.a_confirmar} a confirmar.</p>` : '')
+     + `<div class="acts"><button class="btn primary" data-act="cruceamdl">${ic('arrow-right')} Descargar el Excel con todo</button></div></div>`
+-    + (fv ? cruceTabla('Anotaciones que NO coinciden con Magnus (revisar primero)', [['Anotó', (x) => x.obs], ['Código en la lista', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle], ['Qué dice Magnus', (x) => x.detalle_veredicto], ['¿Coincide?', (x) => x.veredicto]],
+-      r.filas.filter((x) => ['No coincide', 'A confirmar', 'Coincide a medias'].includes(x.veredicto)), 'Todas las anotaciones coinciden con Magnus.') : '')
+-    + cruceTabla('Código para corregir en la lista', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código que hay', (x) => x.codigo, 'mono'], ['Código que tiene que quedar', (x) => x.codigo_a_usar, 'mono'], ['Qué hacer', (x) => x.accion]], filasDe('Cambiar el código en la lista', 'Poner el código en la lista (ya existe en Magnus)'), 'No hay códigos para corregir.')
+-    + cruceTabla('Dar de alta en Magnus (sin repetir)', [['Código', (x) => x.codigo, 'mono'], ['Descripción', (x) => x.detalle], ['En listas', (x) => x.en_listas], ['Línea sugerida', (x) => x.linea_sugerida], ['Cercano en Magnus', (x) => (x.parecidos && x.parecidos[0] ? `${x.parecidos[0].codigo}${x.parecidos[0].mismos_valores ? '' : ' (valores distintos)'}` : '')]], r.altas, 'No hay artículos para dar de alta.')
+-    + cruceTabla('Confirmar si ya existe', [['Código en la lista', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle], ['Posible artículo', magnusTxt], ['Por qué', (x) => x.motivo]], filasDe('Confirmar si ya existe', 'Confirmar con la exportación (la API no lo ve)'), 'Nada para confirmar.')
+-    + cruceTabla('Quitar el amarillo (ya está en Magnus)', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código', (x) => x.codigo, 'mono'], ['Avisos', (x) => (x.avisos || []).join('; ')]], filasDe('Quitar el amarillo (ya está en Magnus)'), 'Ninguno.')
+-    + cruceTabla('Para Ingeniería (naranja)', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle]], filasDe('Derivar a Ingeniería'), 'Ninguno.')
+-    + (r.calidad ? `<div class="panel">${h2i('shield', 'De paso: calidad del catálogo de Magnus')}<p class="small muted">${r.calidad.duplicados} posibles duplicados · ${r.calidad.espacios_extremos} códigos con espacios o caracteres invisibles · ${r.calidad.stock_sin_costo} artículos con stock y sin costo · ${r.calidad.diferencia_grande} con costo de venta muy distinto al de compra. El detalle está en el Excel.</p></div>` : '');
++    + (r.tablas || []).map(camTabla).join('');
+ }
+ V['cruce-amarillos'] = async () => {
+   try { CRUCEAM.est = await api('GET', '/api/cruce-amarillos/estado'); } catch (e) { CRUCEAM.est = null; }
+   const est = CRUCEAM.est || {}, g = est.guardado;
+-  return head('cruce-amarillos', 'Cruce de amarillos con Magnus', 'Para cada fila amarilla de las listas de materiales te digo qué hacer: quitar el color porque ya existe en Magnus, corregir el código, dar de alta o pasarlo a Ingeniería. Solo lee: no cambia planillas ni Magnus.')
++  return head('cruce-amarillos', 'Cruce de amarillos con Magnus', 'Para cada fila pintada de amarillo en las listas de materiales te digo qué hacer: quitar el color porque ya existe en Magnus, corregir el código, confirmar un parecido o dar de alta. Decide solo por el color de la fila y por lo que hay en Magnus; las anotaciones de otras personas no cambian nada. Solo lee: no cambia planillas ni Magnus.')
+     + `<div class="panel"><form data-form="cruceam">
+     <div class="f"><label>Artículos de Magnus</label>
+       ${g ? `<label class="small"><input type="radio" name="fuente" value="guardado" checked> Usar la última exportación guardada (${esc(g.guardado || '')}; ${(g.archivos || []).length} archivos). Es una foto de ese día.</label>` : ''}
+@@ -1269,7 +1267,8 @@ V['cruce-amarillos'] = async () => {
+       <div class="hint">Las 4 exportaciones «Inventario de artículos valorizado»: productos (líneas 1 a 499) e insumos (500 a 999), cada uno «enfoque compra» y «enfoque venta». Se guardan para la próxima vez.</div></div>
+     <div class="f"><label>Filas amarillas</label>
+       ${est.lista_del_portal ? '<label class="small"><input type="radio" name="origen" value="portal" checked> Las del último recorrido de Z:</label><label class="small"><input type="radio" name="origen" value="planilla"> Subir la planilla de amarillos (con anotaciones de quien la revisó)</label>' : '<div class="small muted">Subí la planilla de amarillos que se baja de «Listas: naranja y amarillo».</div>'}
+-      <input id="cam_lista" name="lista" type="file" accept=".xlsx,.xls,.ods,.csv"></div>
++      <input id="cam_lista" name="lista" type="file" accept=".xlsx,.xls,.ods,.csv">
++      <label class="small"><input type="checkbox" name="colores" checked> Comprobar el color de cada fila en la lista original (solo lectura; tarda un poco más)</label></div>
+     <div class="acts"><button class="btn primary" type="submit">${ic('search')} Cruzar</button></div></form></div><div id="cruceambox">${CRUCEAM.r ? cruceAmResultado(CRUCEAM.r) : ''}</div>`;
+ };
+ 
+@@ -1619,6 +1618,7 @@ document.addEventListener('click', (e) => {
+     if (a === 'pzrej') return modal(`${h2i('alert', 'Rechazar el pase')}<div class="f"><label for="pzm">Motivo (obligatorio)</label><input id="pzm"></div><div class="acts"><button class="btn bad" data-act="dopzrej" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
+     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
++    if (a === 'cruceamtabla') { const tb = CRUCEAM.r && (CRUCEAM.r.tablas || []).find((x) => x.clave === t.dataset.clave); if (tb) bajarXlsx(tb.informe); return; }
+     if (a === 'cruceamdl') { const r = CRUCEAM.r && CRUCEAM.r.informe; if (!r) return; bajarXlsx(r); return; }
+     if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; bajarXlsx(r); return; }
+     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+@@ -1735,7 +1735,7 @@ document.addEventListener('submit', (e) => {
+         if (archivos.some((a) => a.size > 20 * 1048576) || (lf && lf.size > 20 * 1048576)) return toast('Cada archivo puede pesar hasta 20 MB.', true);
+         const btn = f.querySelector('button[type=submit]'); const btnHtml = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Cruzando…';
+         try {
+-          const body = { fuente };
++          const body = { fuente, comprobar_colores: !!f.querySelector('[name=colores]')?.checked };
+           if (fuente === 'exportaciones') body.exportaciones = await Promise.all(archivos.map(leer));
+           if (lf && d.origen !== 'portal') body.lista = await leer(lf);
+           CRUCEAM.r = await api('POST', '/api/cruce-amarillos', body);
+diff --git a/backend/tests/test_cruce_amarillos.py b/backend/tests/test_cruce_amarillos.py
+index 38fbe05..b4b42b7 100644
+--- a/backend/tests/test_cruce_amarillos.py
++++ b/backend/tests/test_cruce_amarillos.py
+@@ -2,6 +2,7 @@
+ amarilla, comprobación de las anotaciones de quien revisó la lista, altas sin repetir y la exportación a Excel."""
+ import base64
+ import io
++import re
+ 
+ import pytest
+ from openpyxl import Workbook, load_workbook
+@@ -143,29 +144,165 @@ def test_calidad_del_catalogo():
+ 
+ 
+ # ---------------------------------------------------------------------------------------------------------- clasificación
+-def test_cruce_completo_acciones_y_verificacion():
+-    filas = [fila("EN AMARILLO PERO EXISTE", "ACA 70 MTC", "Terminal"),
+-             fila("NO LO ENCONTRE EN MG", "AX-M1R", "Auxiliar para ICM Chint NXM hasta 125A"),
+-             fila("EN AMARILLO PERO EXISTE", "CP50", "Caja de paso"),
+-             fila("PONER EN LA LISTA DE MATERIALES", "ACA 70 MTC", "Terminal"),
+-             fila("PONER EN LA LISTA DE MATERIALES", "NXC-330AC/DC", "Contactor 330A 3P"),
+-             fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P1", 5, 2),
+-             fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P2", 7, 3),
+-             fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "K5", "K5"),
+-             fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "", "PdS V1 (Falta definir valores)"),
+-             fila("NO LO ENCONTRE EN MG", "", "Rele con modelo ABC-123 de 12V")]
+-    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(filas)})
++FILAS_FABRI = [fila("EN AMARILLO PERO EXISTE", "ACA 70 MTC", "Terminal"),
++               fila("NO LO ENCONTRE EN MG", "AX-M1R", "Auxiliar para ICM Chint NXM hasta 125A"),
++               fila("EN AMARILLO PERO EXISTE", "CP50", "Caja de paso"),
++               fila("PONER EN LA LISTA DE MATERIALES", "ACA 70 MTC", "Terminal"),
++               fila("PONER EN LA LISTA DE MATERIALES", "NXC-330AC/DC", "Contactor 330A 3P"),
++               fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P1", 5, 2),
++               fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P2", 7, 3),
++               fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "K5", "K5"),
++               fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "", "PdS V1 (Falta definir valores)"),
++               fila("NO LO ENCONTRE EN MG", "", "Rele con modelo ABC-123 de 12V")]
++
++
++def test_cruce_completo_decide_sin_mirar_las_anotaciones():
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
+     acc = [x["accion"] for x in r["filas"]]
+-    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_PONER, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ING, ca.A_ING, ca.A_CONFIRMAR]
++    # «ACA 70 MTC» existe igual: se quita el amarillo aunque la anotación diga «poner en la lista». K5 y «falta definir» NO se mandan a Ingeniería por su aspecto: se cruzan como amarillas
++    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_QUITAR, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_CONFIRMAR]
+     assert r["filas"][1]["codigo_a_usar"] == "AX-M 1R" and r["filas"][2]["codigo_a_usar"] == "CP050"
+-    # lo que dijo Fabri contra lo que dice Magnus
++    assert r["totales"]["por_accion"].get(ca.A_ING, 0) == 0
++    sin_obs = [[""] + f[1:] for f in FILAS_FABRI]
++    r2 = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(sin_obs), "comprobar_colores": False})
++    assert [x["accion"] for x in r2["filas"]] == acc            # las anotaciones no cambian nada
++    assert r2["verificacion"] is None
++
++
++def test_las_anotaciones_solo_se_comparan():
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
+     ver = [x["veredicto"] for x in r["filas"]]
+-    assert ver == ["Coincide", "No coincide", "Coincide a medias", "Coincide", "No coincide", "Coincide", "Coincide", "Coincide", "Coincide", "A confirmar"]
+-    assert r["verificacion"] == {"con_anotacion": 10, "coincide": 6, "a_medias": 1, "no_coincide": 2, "a_confirmar": 1}
+-    # el artículo que está en dos listas se da de alta una sola vez
+-    tira = [a for a in r["altas"] if a["codigo"] == "TF60-IP20-W"]
+-    assert len(tira) == 1 and tira[0]["en_listas"] == 2 and tira[0]["cantidad"] == 5 and tira[0]["productos"] == ["P1", "P2"]
+-    assert r["totales"]["altas"] == 2                         # la tira LED y NXC-330AC/DC
++    assert ver[:7] == ["Coincide", "No coincide", "Coincide a medias", "Coincide", "No coincide", "Coincide", "Coincide"]
++    assert r["verificacion"]["con_anotacion"] == 10 and r["verificacion"]["no_coincide"] >= 2
++    # el recuadro de anotaciones existe y es aparte
++    assert "verificacion" in [t["clave"] for t in r["tablas"]]
++
++
++def test_un_codigo_que_parece_circuito_es_un_aviso_no_una_derivacion():
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("", "K5", "K5")]), "comprobar_colores": False})
++    x = r["filas"][0]
++    assert x["accion"] == ca.A_ALTA and "referencia de circuito" in x["aviso_color"]
++    assert [t for t in r["tablas"] if t["clave"] == "revisar_color"][0]["total"] == 1
++
++
++def test_una_fila_naranja_va_a_ingenieria_solo_por_su_color():
++    fo = fila("", "K5", "K5")
++    fo.extend([""] * 0)
++    pl = lista([fo])
++    # planilla con una columna «Color»: la fila naranja no se busca en Magnus
++    wb = Workbook()
++    ws = wb.active
++    ws.append(["Producto", "Fila en la planilla", "Código", "Detalle", "Color", "Archivo (ruta completa)"])
++    ws.append(["P1", 4, "ACA 70 MTC", "Terminal", "naranja", ""])
++    ws.append(["P1", 5, "ACA 70 MTC", "Terminal", "amarillo", ""])
++    b = io.BytesIO()
++    wb.save(b)
++    pl = {"name": "c.xlsx", "base64": base64.b64encode(b.getvalue()).decode()}
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": pl, "comprobar_colores": False})
++    assert [x["accion"] for x in r["filas"]] == [ca.A_ING, ca.A_QUITAR]
++
++
++def _lista_con_colores(carpeta, filas_color):
++    """Una lista de materiales real (xlsx) con filas pintadas: filas_color = [(código, detalle, color_hex)]."""
++    from openpyxl.styles import PatternFill
++    wb = Workbook()
++    ws = wb.active
++    ws.title = "Lista de materiales"
++    ws.append(["Item", "Código", "Detalle", "Cantidad"])
++    for i, (cod, det, hexa) in enumerate(filas_color, 1):
++        ws.append([i, cod, det, 1])
++        if hexa:
++            for c in ws[ws.max_row]:
++                c.fill = PatternFill("solid", fgColor=hexa)
++    carpeta.mkdir(parents=True, exist_ok=True)
++    p = carpeta / "LISTA_L1V1R0.xlsx"
++    wb.save(p)
++    return p
++
++
++def test_se_vuelve_a_comprobar_el_color_en_la_lista_original(tmp_path):
++    from app.config import settings
++    p = _lista_con_colores(settings.docs_root / "FAM" / "P1", [("K5", "K5", "FFFFFF00"), ("Q3", "Q3", "FFFFC000"), ("ACA 70 MTC", "Terminal", "FFFFFF00"), ("BLANCO-1", "Algo", None)])
++    filas = [fila("", "K5", "K5", "P1", 2), fila("", "Q3", "Q3", "P1", 3), fila("", "ACA 70 MTC", "Terminal", "P1", 4), fila("", "BLANCO-1", "Algo", "P1", 5)]
++    for f in filas:
++        f[9] = str(p)
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(filas)})
++    assert r["totales"]["colores"] == {"amarillo": 2, "naranja": 1, "blanco": 1}
++    acc = [x["accion"] for x in r["filas"]]
++    # K5 está pintada de AMARILLO de verdad: se cruza como amarilla; Q3 es naranja de verdad: Ingeniería
++    assert acc == [ca.A_ALTA, ca.A_ING, ca.A_QUITAR, ca.A_ALTA]
++    assert any("NARANJA" in a for a in r["avisos"])
++    assert "ya está en blanco" in r["filas"][3]["aviso_color"]
++
++
++def test_no_se_abren_listas_fuera_de_la_carpeta_de_documentos(tmp_path):
++    p = _lista_con_colores(tmp_path / "afuera", [("K5", "K5", "FFFFC000")])
++    f = fila("", "K5", "K5", "P1", 2)
++    f[9] = str(p)
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([f])})
++    assert r["totales"]["colores"] == {"lista que no se pudo abrir": 1}
++    assert r["filas"][0]["accion"] == ca.A_ALTA and any("No se pudo comprobar el color" in a for a in r["avisos"])
++
++
++def test_la_fila_cambio_en_la_lista_original(tmp_path):
++    from app.config import settings
++    p = _lista_con_colores(settings.docs_root / "FAM" / "P2", [("OTRA-COSA", "Distinta", "FFFFFF00")])
++    f = fila("", "K5", "Algo que no está", "P2", 2)
++    f[9] = str(p)
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([f])})
++    assert r["totales"]["colores"] == {"la fila cambió": 1}
++    assert "cambió en la lista original" in r["filas"][0]["aviso_color"]
++
++
++# ----------------------------------------------------------------------------------------------- diferencias y recuadros
++def test_la_diferencia_se_ve_y_se_explica():
++    txt, a, b = ma.diferencia("AX-M1R", "AX-M 1R")
++    assert "falta un espacio" in txt and b == [["AX-M", False], ["·", True], ["1R", False]] and a == [["AX-M", False], ["1R", False]]
++    txt, a, b = ma.diferencia("CP50", "CP050")
++    assert "falta un cero" in txt
++    txt, a, b = ma.diferencia("ACA 70 MTC ", "ACA 70 MTC")
++    assert "espacios al principio o al final" in txt and a[-1] == ["·", True]
++    txt, _, _ = ma.diferencia("ACA  70 MTC", "ACA 70 MTC")
++    assert "sobra un espacio" in txt
++    txt, _, _ = ma.diferencia("aca 70 mtc", "ACA 70 MTC")
++    assert "Mayúsculas" in txt
++    assert ma.diferencia("X", "X")[0] == "Son idénticos."
++    assert ma.visible("A\u00a0B C\x1f") == "A⍽B·C▯"
++
++
++def test_un_codigo_igual_nunca_se_ofrece_como_correccion():
++    """El caso de la pantalla: «ACA 70 MTC» en la lista y en Magnus es lo mismo: no hay nada que corregir."""
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("poner en la lista", "ACA 70 MTC", "Terminal")]), "comprobar_colores": False})
++    assert r["filas"][0]["accion"] == ca.A_QUITAR
++    assert [t for t in r["tablas"] if t["clave"] == "corregir"][0]["total"] == 0
++
++
++def test_se_propone_el_codigo_parecido_de_magnus():
++    ar = ARTS + [("TAM0K9001AA", "Transformador de Aislacion 220/95Vca", "TRAFOS", 900, 0)]
++    lec = adj("c.xlsx", export("Compra", ar))
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": [lec], "comprobar_colores": False,
++                     "lista": lista([fila("", "TAM0K90001AA", "Transformador distinto texto", "P1", 3), fila("", "XX-2", "Rele con modelo ABC-123 de 12V", "P1", 4)])})
++    x, y = r["filas"]
++    assert x["accion"] == ca.A_ALTA
++    altas = {a["codigo"]: a for a in r["altas"]}
++    assert altas["TAM0K90001AA"]["propuesto"]["codigo"] == "TAM0K9001AA" and "Casi igual" in altas["TAM0K90001AA"]["propuesto"]["como"]
++    assert y["accion"] == ca.A_CONFIRMAR and y["propuesto"] == "FIN-777"
++    conf = [t for t in r["tablas"] if t["clave"] == "confirmar"][0]
++    assert conf["filas"][0][4] == "FIN-777"
++
++
++def test_cada_recuadro_tiene_su_excel():
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(FILAS_FABRI), "comprobar_colores": False})
++    claves = [t["clave"] for t in r["tablas"]]
++    assert {"corregir", "altas", "confirmar", "quitar", "ingenieria", "revisar_color", "verificacion", "dup", "raros"} <= set(claves)
++    for t in r["tablas"]:
++        wb = load_workbook(io.BytesIO(base64.b64decode(t["informe"]["base64"])))
++        assert wb.sheetnames and t["informe"]["name"].endswith(".xlsx") and re.fullmatch(r"[A-Za-z0-9 ._-]+", t["informe"]["name"])
++        assert wb.active.max_row == t["total"] + 1                       # el Excel trae todas las filas del recuadro
++    corr = load_workbook(io.BytesIO(base64.b64decode([t for t in r["tablas"] if t["clave"] == "corregir"][0]["informe"]["base64"]))).active
++    assert corr["C2"].value == "AX-M1R" and corr["D2"].value == "AX-M·1R" and "falta un espacio" in corr["E2"].value
++    alta = load_workbook(io.BytesIO(base64.b64decode([t for t in r["tablas"] if t["clave"] == "altas"][0]["informe"]["base64"]))).active
++    assert [c.value for c in alta[1]][-2:] == ["Código definitivo en Magnus (completar)", "Hecho"]
+ 
+ 
+ def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
+@@ -182,7 +319,7 @@ def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
+ def test_excel_de_resultado():
+     r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("NO LO ENCONTRE EN MG", "ZZZ-1", "Algo nuevo")])})
+     wb = load_workbook(io.BytesIO(base64.b64decode(r["informe"]["base64"])))
+-    assert {"Resumen", "Todas las filas", "Dar de alta", "Verificación de anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
++    assert {"Resumen", "Todas las filas", "Dar de alta", "Anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
+     assert wb["Dar de alta"]["A2"].value == "ZZZ-1"
+     assert "_filas" not in r and "_altas" not in r
+ 
+diff --git a/docs/CRUCE_AMARILLOS.md b/docs/CRUCE_AMARILLOS.md
+index 44a36e0..7646126 100644
+--- a/docs/CRUCE_AMARILLOS.md
++++ b/docs/CRUCE_AMARILLOS.md
+@@ -3,17 +3,25 @@
+ Pantalla **Control → Cruce de amarillos con Magnus** (`/api/cruce-amarillos`). Solo **lee**: no cambia planillas ni escribe en Magnus. Requiere el permiso `magnus`.
+ 
+ ## Para qué sirve
+-Para cada fila amarilla de las listas de materiales dice qué hacer, usando el catálogo real de Magnus:
++Para cada fila de color de las listas de materiales dice qué hacer, usando el catálogo real de Magnus. **La decisión sale solo del COLOR de la fila y de Magnus; nunca de anotaciones de nadie.**
+ 
+ | Acción | Cuándo |
+ |---|---|
+ | Quitar el amarillo | El código ya existe tal cual en Magnus |
+-| Poner / cambiar el código en la lista | Existe, pero escrito distinto (espacios, `-`, `_`, ceros: `AX-M1R` → `AX-M 1R`, `CP50` → `CP050`) |
+-| Confirmar si ya existe | Hay un candidato dudoso (otro valor, otra variante): lo decide una persona |
+-| Dar de alta en Magnus | No existe. Se lista **una sola vez** por artículo aunque esté en varias listas, con línea sugerida y cercanos |
+-| Derivar a Ingeniería | Es un designador (`K5`, `Q3`…) o «falta definir»: es naranja |
++| Cambiar el código en la lista | Existe, pero escrito distinto (espacios, `-`, `_`, ceros: `AX-M1R` → `AX-M 1R`, `CP50` → `CP050`). Se marca el carácter que difiere y se explica |
++| Confirmar | Hay un código parecido en Magnus (se **propone** cuál) o varios candidatos: lo decide una persona |
++| Dar de alta en Magnus | No existe. Se lista **una sola vez** por artículo aunque esté en varias listas; si hay uno parecido se propone |
++| Derivar a Ingeniería | La fila está **pintada de naranja** (no depende del contenido: un `K5` amarillo se trata como amarillo, con un aviso) |
++| Revisar color | La lista original muestra otro color que el de la exportación |
+ 
+-Si la planilla trae una columna de **Observación** (como la de Fabri), también compara lo que anotó la persona contra lo que dice Magnus (Coincide / a medias / No coincide / A confirmar).
++## Color limpio
++Antes de decidir, el cruce vuelve a abrir cada lista original (solo lectura, solo dentro de la carpeta de documentos) y lee el color real de la fila con la misma regla del portal: la fila toma el color más grave de sus celdas con texto (naranja > amarillo > otro > blanco). Si una fila de la exportación de amarillos resulta naranja (o al revés) se avisa y queda en «Revisar color». Se puede desmarcar la casilla «Comprobar el color…» si se quiere más velocidad.
++
++## Anotaciones
++Si la planilla trae una columna de Observación, el cruce solo **compara** lo anotado contra su propio resultado (recuadro aparte «Anotaciones»). Nunca cambia la acción.
++
++## Recuadros y Excel
++Cada análisis es un recuadro (corregir, altas, confirmar, quitar, ingeniería, revisar color, anotaciones y hallazgos del catálogo) con su explicación y su botón **Exportar este recuadro a Excel**. El Excel general trae un Resumen, todas las filas y una hoja por recuadro.
+ 
+ ## De dónde salen los artículos
+ 1. **Exportaciones** (completas). Las 4 «Inventario de artículo valorizado»: productos (líneas 1–499) e insumos (500–999), cada uno con enfoque compra y enfoque venta (Magnus no deja exportar costo y precio juntos: se cruzan por código). Se guarda la última subida (`data/magnus_indice.json`) para no volver a cargarlas; es una foto de ese día.
+diff --git a/scripts/revisar_colores_filas.py b/scripts/revisar_colores_filas.py
+new file mode 100644
+index 0000000..7a3f85f
+--- /dev/null
++++ b/scripts/revisar_colores_filas.py
+@@ -0,0 +1,86 @@
++"""Comprueba, fila por fila, de qué COLOR está pintada de verdad cada fila de una exportación de listas (naranja o amarillo). SOLO LEE: no modifica ninguna lista.
++
++Para cada fila de la exportación abre la lista original (columna «Archivo (ruta completa)»), mira el relleno de cada celda con texto de esa fila
++(la misma lectura que usa el portal) y muestra el color real de cada celda y la clase que el portal le da (blanco / amarillo / naranja / otro).
++Regla del portal: la fila toma el color MÁS grave de sus celdas (naranja > amarillo > otro > blanco).
++
++Uso (PowerShell COMÚN, en tu PC con Z: conectado):
++    cd C:\\servport\\backend
++    .\\.venv\\Scripts\\python.exe ..\\scripts\\revisar_colores_filas.py "C:\\ruta\\listas_amarillos.xlsx"
++    .\\.venv\\Scripts\\python.exe ..\\scripts\\revisar_colores_filas.py "C:\\ruta\\listas_amarillos.xlsx" --solo NARANJA     # solo las filas cuya Observación contiene NARANJA
++Opcional: --hoja "Amarillos - Abastecimiento" para elegir la hoja (por defecto, la primera).
++"""
++import argparse
++import sys
++from collections import Counter
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
++from app import bom_colores as bc          # noqa: E402
++
++
++def leer(ruta):
++    p = Path(ruta)
++    ext = p.suffix.lower()
++    if ext in (".xlsx", ".xlsm"):
++        return bc._leer_xlsx(p)
++    if ext == ".xls":
++        return bc._leer_xls(p)
++    if ext == ".ods":
++        return bc._leer_ods(p)
++    raise ValueError(f"formato no soportado: {ext}")
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("excel", help="exportación de filas amarillas o naranjas del portal")
++    ap.add_argument("--solo", help="texto que tiene que contener la columna Observación")
++    ap.add_argument("--hoja", help="nombre de la hoja de la exportación")
++    a = ap.parse_args()
++    import openpyxl
++    wb = openpyxl.load_workbook(a.excel, read_only=True, data_only=True)
++    ws = wb[a.hoja] if a.hoja else wb[wb.sheetnames[0]]
++    filas = list(ws.iter_rows(values_only=True))
++    enc = [str(x or "").strip() for x in filas[0]]
++    def col(*nombres):
++        for i, e in enumerate(enc):
++            if any(n.lower() in e.lower() for n in nombres):
++                return i
++        return None
++    c_obs, c_fila, c_cod, c_ruta = col("observ"), col("fila en"), col("código", "codigo"), col("archivo (ruta")
++    if c_fila is None or c_ruta is None:
++        sys.exit("La hoja no tiene las columnas «Fila en la planilla» y «Archivo (ruta completa)».")
++    cache, final, n = {}, Counter(), 0
++    for f in filas[1:]:
++        if not f or f[c_ruta] in (None, ""):
++            continue
++        obs = str(f[c_obs] or "") if c_obs is not None else ""
++        if a.solo and a.solo.lower() not in obs.lower():
++            continue
++        ruta, nfila = str(f[c_ruta]), int(f[c_fila])
++        if ruta not in cache:
++            try:
++                cache[ruta] = leer(ruta)[1]
++            except Exception as e:                       # archivo que no se puede abrir: se cuenta y se sigue
++                cache[ruta] = e
++        datos = cache[ruta]
++        if isinstance(datos, Exception):
++            print(f"[{Path(ruta).name}] fila {nfila}: NO SE PUDO LEER ({type(datos).__name__})")
++            final["no se pudo leer"] += 1
++            continue
++        if not 1 <= nfila <= len(datos):
++            print(f"[{Path(ruta).name}] fila {nfila}: la lista tiene solo {len(datos)} filas")
++            final["fila inexistente"] += 1
++            continue
++        celdas = [(t, c) for t, c in datos[nfila - 1] if t not in (None, "")]
++        clases = [bc.hex_a_clase(c) for _, c in celdas]
++        peor = max(clases, key=lambda x: bc.SEVERIDAD[x]) if clases else "sin celdas"
++        final[peor] += 1
++        n += 1
++        det = " | ".join(f"{str(t)[:18]}={c or 'sin relleno'}→{cl}" for (t, c), cl in zip(celdas, clases))
++        print(f"{Path(ruta).name} · fila {nfila} · código {f[c_cod] if c_cod is not None else ''} · obs «{obs[:30]}» → portal: {peor.upper()}\n    {det}")
++    print(f"\nFilas revisadas: {n}. Color final según el portal: " + ", ".join(f"{k}: {v}" for k, v in final.most_common()))
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.43.0
+

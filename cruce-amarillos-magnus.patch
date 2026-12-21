@@ -1,0 +1,1409 @@
+From 37d9c44680bdbe58adf61060ab51ce13d85463d5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 14:26:30 -0300
+Subject: [PATCH] =?UTF-8?q?Cruce=20de=20amarillos=20con=20Magnus:=20lee=20?=
+ =?UTF-8?q?las=20exportaciones=20reales=20(compra+venta),=20busca=20c?=
+ =?UTF-8?q?=C3=B3digos=20escritos=20distinto,=20clasifica=20cada=20fila=20?=
+ =?UTF-8?q?amarilla=20y=20arma=20el=20Excel?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- magnus_articulos.py: lectura de las exportaciones, índice y búsqueda por niveles
+- cruce_amarillos.py: clasificación, verificación de anotaciones, altas sin repetir, Excel
+- fuente intercambiable (exportaciones / última guardada / API a futuro)
+- pantalla nueva, rutas, pruebas, script de cobertura de la API y documentación
+---
+ backend/app/cruce_amarillos.py        | 521 ++++++++++++++++++++++++++
+ backend/app/magnus_articulos.py       | 310 +++++++++++++++
+ backend/app/router.py                 |   4 +-
+ backend/app/static/index.html         |  65 +++-
+ backend/tests/test_cruce_amarillos.py | 244 ++++++++++++
+ docs/CRUCE_AMARILLOS.md               |  32 ++
+ scripts/cobertura_api_magnus.py       | 113 ++++++
+ 7 files changed, 1285 insertions(+), 4 deletions(-)
+ create mode 100644 backend/app/cruce_amarillos.py
+ create mode 100644 backend/app/magnus_articulos.py
+ create mode 100644 backend/tests/test_cruce_amarillos.py
+ create mode 100644 docs/CRUCE_AMARILLOS.md
+ create mode 100644 scripts/cobertura_api_magnus.py
+
+diff --git a/backend/app/cruce_amarillos.py b/backend/app/cruce_amarillos.py
+new file mode 100644
+index 0000000..75a1b7a
+--- /dev/null
++++ b/backend/app/cruce_amarillos.py
+@@ -0,0 +1,521 @@
++"""Cruce de los AMARILLOS de las listas de materiales contra Magnus. SOLO LECTURA: no abre ni cambia ninguna planilla ni escribe en Magnus.
++
++Una fila amarilla es un insumo ya definido que Abastecimiento tiene que tener codificado en Magnus. Para cada una, este módulo mira en Magnus (con las
++exportaciones «Inventario de artículos valorizado», compra y venta juntas) y dice qué hay que hacer:
++
++  Quitar el amarillo                      el código ya existe en Magnus tal cual: solo hay que sacar el color de la lista
++  Poner el código en la lista             el código ya existe y alguien (Fabri) lo corrigió: falta escribirlo en la lista
++  Cambiar el código en la lista           existe con otra escritura (espacios, guiones, mayúsculas, ceros): usar el código de Magnus
++  Confirmar si ya existe                  hay un artículo parecido en Magnus (o el código figura en su descripción): una persona decide
++  Dar de alta en Magnus                   no está: hay que codificarlo (la hoja trae una ficha por artículo, sin repetir los que están en varias listas)
++  Derivar a Ingeniería                    no es un artículo sino un símbolo o algo «a definir» (K5, Q3, «falta definir…»): es naranja
++  Confirmar con la exportación            solo con la API: no figura, pero la API no ve todo Magnus, así que no se lo puede declarar inexistente
++
++Si viene una planilla con las anotaciones de una persona (columna «Observacion»), se comprueba cada anotación contra Magnus y se marca en
++qué coincide y en qué no. La fuente de los artículos es intercambiable (exportaciones hoy, API de Magnus cuando devuelva todos los artículos)."""
++import base64
++import io
++import json
++import re
++import time
++from collections import Counter, defaultdict
++from datetime import datetime
++
++from openpyxl import Workbook
++from openpyxl.styles import Alignment, Font, PatternFill
++from openpyxl.utils import get_column_letter
++
++from . import cruce_magnus, exportar_listas, magnus_articulos as ma, zstats
++from .config import settings
++from .permissions import require
++
++MAX_DETALLE = 500
++MAX_EXPORTACIONES = 8
++
++A_QUITAR = "Quitar el amarillo (ya está en Magnus)"
++A_PONER = "Poner el código en la lista (ya existe en Magnus)"
++A_CAMBIAR = "Cambiar el código en la lista"
++A_CONFIRMAR = "Confirmar si ya existe"
++A_ALTA = "Dar de alta en Magnus"
++A_ING = "Derivar a Ingeniería"
++A_NOVISTO = "Confirmar con la exportación (la API no lo ve)"
++ACCIONES = [A_QUITAR, A_PONER, A_CAMBIAR, A_CONFIRMAR, A_ALTA, A_ING, A_NOVISTO]
++AREA = {A_QUITAR: "Quien mantiene la lista", A_PONER: "Quien mantiene la lista", A_CAMBIAR: "Quien mantiene la lista", A_CONFIRMAR: "Abastecimiento",
++        A_ALTA: "Abastecimiento", A_ING: "Ingeniería", A_NOVISTO: "Abastecimiento"}
++NIVEL_TEXTO = {"exacto": "Mismo código", "recortado": "Mismo código con espacios o mayúsculas distintos", "formato": "Mismo código con espacios o guiones distintos",
++               "ceros": "Mismo código con ceros a la izquierda distintos", "en_detalle": "El código figura en la descripción de un artículo de Magnus",
++               "parecido": "Descripción parecida", "none": "No encontrado"}
++_A_DEFINIR = re.compile(r"(?i)\b(falta\s+definir|a\s+definir|sin\s+definir|reutilizad\w*|por\s+definir)\b")
++
++
++class CruceAmarillosError(ValueError):
++    """Problema con los archivos o con la fuente: el mensaje se le muestra a la persona."""
++
++
++# --------------------------------------------------------------------------------------------------------------- índice guardado
++def _ruta_indice():
++    return settings.data_dir / "magnus_indice.json"
++
++
++def guardar_indice(fichas, info):
++    """Guarda la última exportación leída para no tener que subirla de nuevo en cada cruce. Es una foto: se muestra de qué día es."""
++    try:
++        settings.data_dir.mkdir(parents=True, exist_ok=True)
++        tmp = _ruta_indice().with_suffix(".tmp")
++        tmp.write_text(json.dumps({"info": info, "fichas": list(fichas.values())}, ensure_ascii=False), encoding="utf-8")
++        tmp.replace(_ruta_indice())
++    except OSError:
++        pass                                     # no guardar no impide el cruce
++
++
++def cargar_indice():
++    """(fichas, info) del último guardado, o (None, None)."""
++    try:
++        d = json.loads(_ruta_indice().read_text(encoding="utf-8"))
++        return {f["codigo"]: f for f in d["fichas"]}, d["info"]
++    except (OSError, ValueError, KeyError, TypeError):
++        return None, None
++
++
++def estado_fuentes():
++    """Para la pantalla: qué fuentes hay para cruzar."""
++    fichas, info = cargar_indice()
++    try:
++        from . import magnus_api
++        api = bool(getattr(magnus_api, "leer_articulos", None))
++    except ImportError:
++        api = False
++    return {"guardado": info if fichas else None, "api": api}
++
++
++def _leer_exportaciones(adjuntos):
++    if not isinstance(adjuntos, list) or not adjuntos:
++        raise CruceAmarillosError("Falta subir las exportaciones de Magnus.")
++    if len(adjuntos) > MAX_EXPORTACIONES:
++        raise CruceAmarillosError(f"Subiste {len(adjuntos)} archivos: el máximo es {MAX_EXPORTACIONES} (productos y insumos, cada uno de compra y de venta).")
++    lecturas = []
++    for i, adj in enumerate(adjuntos, 1):
++        ruta, tmp, nombre = cruce_magnus._guardar_tmp(adj, f"la exportación {i}")
++        try:
++            try:
++                filas = ma.filas_de_archivo(ruta)
++            except Exception as e:
++                raise CruceAmarillosError(f"No se pudo abrir «{nombre}»: {type(e).__name__}. ¿Está dañado o protegido con clave?")
++            try:
++                lecturas.append(ma.leer_exportacion(filas, nombre))
++            except ma.ExportError as e:
++                raise CruceAmarillosError(str(e))
++        finally:
++            import shutil
++            shutil.rmtree(tmp, ignore_errors=True)
++    fichas, repetidos = ma.juntar(lecturas)
++    tipos = Counter(l["tipo"] for l in lecturas)
++    avisos = []
++    if not tipos.get("compra"):
++        avisos.append("No subiste ninguna exportación «enfoque compra»: el costo de compra queda vacío.")
++    if not tipos.get("venta"):
++        avisos.append("No subiste ninguna exportación «enfoque venta»: el costo de venta queda vacío.")
++    if tipos.get("sin_costo"):
++        avisos.append("Una exportación no trae columna de costo unitario: sirve para saber si el código existe, no para los costos.")
++    fechas = sorted({l["fecha"][:10] for l in lecturas if l["fecha"]})
++    if len(fechas) > 1:
++        avisos.append("Las exportaciones son de días distintos (" + ", ".join(fechas) + "): conviene sacarlas el mismo día.")
++    info = {"fuente": "exportaciones", "cobertura": "completa", "guardado": datetime.now().strftime("%d/%m/%Y %H:%M"), "avisos": avisos,
++            "archivos": [{"nombre": l["nombre"], "tipo": l["tipo"], "fecha": l["fecha"], "articulos": len(l["fichas"])} for l in lecturas],
++            "repetidos": repetidos[:50]}
++    return fichas, info
++
++
++def _fuente(params):
++    """(fichas, info) según lo que se pidió: exportaciones subidas, la última guardada o la API."""
++    fuente = str(params.get("fuente") or "").strip().lower()
++    subidas = params.get("exportaciones")
++    if not fuente:
++        fuente = "exportaciones" if subidas else "guardado"
++    if fuente == "exportaciones":
++        fichas, info = _leer_exportaciones(subidas)
++        guardar_indice(fichas, info)
++        return fichas, info
++    if fuente == "guardado":
++        fichas, info = cargar_indice()
++        if not fichas:
++            raise CruceAmarillosError("Todavía no hay una exportación guardada: subí las exportaciones de Magnus (compra y venta, de productos y de insumos).")
++        return fichas, dict(info, fuente="guardado", avisos=list(info.get("avisos", [])) + [f"Se usó la exportación guardada el {info.get('guardado', '?')}: es una foto, no lo que hay hoy en Magnus."])
++    if fuente == "api":
++        try:
++            from . import magnus_api
++            leer = getattr(magnus_api, "leer_articulos", None)
++        except ImportError:
++            leer = None
++        if leer is None:
++            raise CruceAmarillosError("La lectura de artículos por la API de Magnus todavía no está disponible en este portal. Por ahora usá las exportaciones.")
++        fichas = leer()
++        return fichas, {"fuente": "api", "cobertura": "parcial", "guardado": datetime.now().strftime("%d/%m/%Y %H:%M"), "archivos": [],
++                        "avisos": ["La API solo ve los artículos marcados «mostrar en web»: un código que no aparece puede existir igual en Magnus."]}
++    raise CruceAmarillosError(f"Fuente desconocida «{fuente}».")
++
++
++# ----------------------------------------------------------------------------------------------------------------- filas amarillas
++_CAMPOS = {"obs": ("observacion", "observaciones", "anotacion"), "familia": ("familia",), "producto": ("producto",), "fila": ("fila en la planilla", "fila"),
++           "codigo": ("codigo", "cod", "cod."), "detalle": ("detalle", "descripcion"), "cantidad": ("cantidad", "cant"), "archivo": ("archivo",),
++           "carpeta": ("carpeta del producto (ruta completa)",), "ruta": ("archivo (ruta completa)",)}
++
++
++def filas_desde_portal(user, familia=""):
++    """Las filas amarillas del último recorrido guardado de Z: (sin abrir ninguna planilla)."""
++    require(user, "zstats_exportar")
++    if not exportar_listas.habilitada():
++        raise CruceAmarillosError("Esta PC no tiene habilitada la lectura de las listas (EXPORTAR_LISTAS=1 en backend\\.env). Subí la planilla de amarillos que bajaste de «Listas: naranja y amarillo».")
++    filas, meta = zstats.filas_con_lineas(user, familia)
++    if filas is None:
++        raise CruceAmarillosError(meta.get("mensaje") or "Todavía no hay un recorrido de las carpetas.")
++    out = []
++    for r in sorted(filas, key=lambda r: (r["fam"].lower(), r["prod"].lower())):
++        for x in sorted((x for x in r.get("lin", []) if x[1] == "a"), key=lambda x: x[0]):
++            out.append({"obs": "", "familia": r["fam"], "producto": r["prod"], "fila": x[0], "codigo": str(x[2] or ""), "detalle": str(x[3] or x[5] or ""),
++                        "cantidad": x[4], "archivo": r.get("arch", ""), "carpeta": r.get("carp", ""), "ruta": r.get("ruta", "")})
++    return out, {"origen": "último recorrido de Z:", "datos_de": str(meta.get("actualizado", "")).replace("T", " "), "incompleto": bool(meta.get("incompleto"))}
++
++
++def filas_desde_planilla(adj):
++    """La planilla de amarillos bajada del portal (hoja «Amarillos - Abastecimiento»), con o sin la columna «Observacion» de quien la revisó."""
++    filas, nombre = cruce_magnus._leer_filas(adj, "la lista de amarillos")
++    ini = next((i for i, f in enumerate(filas[:15]) if any(ma._n(c) in _CAMPOS["codigo"] for c in f) and any(ma._n(c) in _CAMPOS["detalle"] for c in f)), None)
++    if ini is None:
++        raise CruceAmarillosError(f"En «{nombre}» no encontré las columnas «Código» y «Detalle». Subí la planilla que se baja de «Listas: naranja y amarillo».")
++    cab = [ma._n(c) for c in filas[ini]]
++    idx = {k: next((j for j, c in enumerate(cab) if c in v), None) for k, v in _CAMPOS.items()}
++    out = []
++    for f in filas[ini + 1:]:
++        def g(k):
++            j = idx.get(k)
++            return str(f[j]).strip() if j is not None and j < len(f) else ""
++        if not (g("codigo") or g("detalle")):
++            continue
++        out.append({"obs": g("obs"), "familia": g("familia"), "producto": g("producto"), "fila": g("fila"), "codigo": g("codigo"), "detalle": g("detalle"),
++                    "cantidad": g("cantidad"), "archivo": g("archivo"), "carpeta": g("carpeta"), "ruta": g("ruta")})
++    if not out:
++        raise CruceAmarillosError(f"«{nombre}» no tiene filas.")
++    return out, {"origen": f"planilla «{nombre}»", "datos_de": "", "incompleto": False}
++
++
++# ------------------------------------------------------------------------------------------------------------------ clasificación
++def categoria_obs(obs):
++    """Lo que anotó una persona -> categoría. None si no hay anotación o no se entiende."""
++    t = ma._n(obs)
++    if not t:
++        return None
++    if "naranja" in t:
++        return "naranja"
++    if "espacios" in t:
++        return "espacios"
++    if t.startswith("poner en la lista") or "poner en la lista" in t:
++        return "poner"
++    if "no lo encontre" in t or "no encontre" in t:
++        return "no_encontrado"
++    if "existe" in t:
++        return "existe"
++    return "otra"
++
++
++def _ficha_corta(f):
++    return {"codigo": f["codigo"].strip(), "detalle": f.get("detalle", ""), "linea": f.get("linea", ""), "sub_linea": f.get("sub_linea", ""), "rubro": f.get("rubro", ""),
++            "costo_compra": f.get("costo_compra"), "costo_venta": f.get("costo_venta"), "existencia": f.get("existencia"), "estado_prov": f.get("estado_prov", ""),
++            "con_espacios": f["codigo"] != f["codigo"].strip()}
++
++
++def _avisos_ficha(f):
++    av = []
++    if f.get("costo_compra") is not None and not f["costo_compra"] and not f.get("costo_venta"):
++        av.append("Sin costo cargado en Magnus")
++    elif f.get("costo_compra") == 0:
++        av.append("Sin costo de compra")
++    if f.get("costo_compra") and f.get("costo_venta") and f["costo_venta"] < f["costo_compra"] * 0.999:
++        av.append("Costo de venta menor que el de compra")
++    if f.get("estado_prov") in ("Suspendido", "Cerrado"):
++        av.append(f"Proveedor habitual {f['estado_prov'].lower()}")
++    if f["codigo"] != f["codigo"].strip():
++        av.append("El código en Magnus tiene espacios o caracteres invisibles al final")
++    return av
++
++
++def _es_simbolo(codigo, detalle):
++    c, d = ma.recortado(codigo), ma.recortado(detalle)
++    return bool(_A_DEFINIR.search(detalle or "")) or (bool(c) and c == d)
++
++
++def clasificar(fila, ix, parcial=False):
++    """Una fila amarilla -> dict con la acción y todo lo que la respalda."""
++    cod, det = fila["codigo"], fila["detalle"]
++    r = {"accion": None, "nivel": "none", "codigo_a_usar": "", "magnus": [], "avisos": [], "motivo": ""}
++    if _es_simbolo(cod, det):
++        r.update(accion=A_ING, motivo="No es un artículo: es un símbolo o algo que Ingeniería todavía tiene que definir.")
++        return r
++    b = ix.buscar(cod, det)
++    r["nivel"] = b["nivel"]
++    fichas = [ix.fichas[c] for c in b["codigos"]]
++    r["magnus"] = [_ficha_corta(f) for f in fichas]
++    if b["nivel"] == "exacto":
++        r.update(accion=A_QUITAR, codigo_a_usar=fichas[0]["codigo"].strip(), motivo="El código existe en Magnus tal cual está en la lista.")
++        r["avisos"] = _avisos_ficha(fichas[0])
++    elif b["nivel"] in ("recortado", "formato", "ceros"):
++        if len(fichas) == 1:
++            r.update(accion=A_CAMBIAR, codigo_a_usar=fichas[0]["codigo"].strip(), motivo=f"{NIVEL_TEXTO[b['nivel']]}: en Magnus se escribe «{fichas[0]['codigo'].strip()}».")
++            r["avisos"] = _avisos_ficha(fichas[0])
++        else:
++            r.update(accion=A_CONFIRMAR, motivo=f"{NIVEL_TEXTO[b['nivel']]} en {len(fichas)} artículos de Magnus: hay que elegir cuál es.")
++    elif b["nivel"] == "en_detalle":
++        r.update(accion=A_CONFIRMAR, codigo_a_usar=fichas[0]["codigo"].strip() if len(fichas) == 1 else "",
++                 motivo="El código de la lista figura dentro de la descripción de " + ("este artículo" if len(fichas) == 1 else f"{len(fichas)} artículos") + " de Magnus (suele ser el código del fabricante).")
++    elif b["nivel"] == "parecido":
++        r.update(accion=A_CONFIRMAR, motivo=f"Hay {len(fichas)} artículo(s) con una descripción parecida (parecido {b['puntaje']:.0%}): puede ser el mismo con otro código.")
++    else:
++        if parcial:
++            r.update(accion=A_NOVISTO, motivo="No figura en lo que devuelve la API, que no ve todo Magnus.")
++        else:
++            r.update(accion=A_ALTA, motivo="No está en Magnus ni por código ni por descripción." + ("" if cod.strip() else " La lista no trae código."))
++    r["puntaje"] = b["puntaje"]
++    return r
++
++
++def verificar_anotacion(fila, res, cat, ix):
++    """Compara lo que anotó una persona con lo que dice Magnus. Devuelve (veredicto, detalle)."""
++    if not cat:
++        return "", ""
++    a, n = res["accion"], res["nivel"]
++    esp = res["magnus"][0] if res["magnus"] else None
++    if cat == "existe":
++        if a == A_QUITAR:
++            return "Coincide", "Existe en Magnus con ese código."
++        if a == A_CAMBIAR:
++            return "Coincide a medias", f"Existe, pero con otra escritura: en Magnus es «{res['codigo_a_usar']}»."
++        return "No coincide", "Ese código no está en Magnus." + (" Hay algo parecido: revisar." if a == A_CONFIRMAR else "")
++    if cat == "no_encontrado":
++        if a in (A_ALTA, A_NOVISTO):
++            return "Coincide", "Tampoco aparece en las exportaciones, ni por código ni por descripción."
++        if a == A_QUITAR:
++            return "No coincide", "Sí está en Magnus con ese mismo código: no hace falta darlo de alta."
++        if a == A_CAMBIAR:
++            return "No coincide", f"Sí existe: en Magnus se escribe «{res['codigo_a_usar']}» ({NIVEL_TEXTO[n].lower()})."
++        if a == A_CONFIRMAR:
++            return "A confirmar", "No está con ese código, pero hay un artículo que podría ser el mismo."
++        return "", ""
++    if cat in ("espacios", "poner"):
++        if a == A_QUITAR:
++            return "Coincide", "El código que dejó existe en Magnus: falta escribirlo en la lista."
++        if a == A_CAMBIAR:
++            return "No coincide", f"El código que dejó no es exactamente el de Magnus: usar «{res['codigo_a_usar']}»."
++        if a == A_CONFIRMAR:
++            return "A confirmar", "El código que dejó no está en Magnus, pero hay algo parecido."
++        return "No coincide", "El código que dejó NO está en Magnus: no se puede poner en la lista tal cual."
++    if cat == "naranja":
++        if a == A_ING:
++            return "Coincide", "Es un símbolo o algo sin definir: va a Ingeniería."
++        if a in (A_QUITAR, A_CAMBIAR):
++            return "No coincide", "Ese código sí existe en Magnus: puede no ser naranja."
++        return "A confirmar", "No está en Magnus; Ingeniería decide si es un artículo a codificar."
++    return "", ""
++
++
++def _accion_final(fila_cat, res):
++    """Si quien revisó dejó el código corregido y existe, la tarea es escribirlo en la lista (no quitar el color)."""
++    if fila_cat in ("espacios", "poner") and res["accion"] == A_QUITAR:
++        return A_PONER
++    return res["accion"]
++
++
++def _clave_alta(f):
++    return ma.formato(f["codigo"]) or ma.solo_alfanum(f["detalle"])[:60]
++
++
++def analizar(filas, ix, parcial=False):
++    """Clasifica todas las filas. Devuelve {"filas": [...], "altas": [...]} (altas sin repetir)."""
++    out, altas = [], {}
++    for f in filas:
++        res = clasificar(f, ix, parcial)
++        cat = categoria_obs(f.get("obs", ""))
++        accion = _accion_final(cat, res)
++        veredicto, det_v = verificar_anotacion(f, res, cat, ix)
++        item = dict(f, accion=accion, area=AREA.get(res["accion"], ""), nivel=res["nivel"], nivel_texto=NIVEL_TEXTO[res["nivel"]], codigo_a_usar=res["codigo_a_usar"],
++                    motivo=res["motivo"], magnus=res["magnus"], avisos=res["avisos"], cat_obs=cat, veredicto=veredicto, detalle_veredicto=det_v)
++        out.append(item)
++        if res["accion"] in (A_ALTA, A_NOVISTO):
++            k = _clave_alta(f)
++            a = altas.setdefault(k, {"codigo": f["codigo"].strip(), "detalle": f["detalle"], "cantidad": 0.0, "productos": [], "archivos": set(), "filas": 0, "obs": set()})
++            a["filas"] += 1
++            try:
++                a["cantidad"] += float(str(f.get("cantidad") or "0").replace(",", "."))
++            except ValueError:
++                pass
++            a["productos"].append(f["producto"])
++            if f.get("obs"):
++                a["obs"].add(f["obs"][:60])
++            if len(f["detalle"]) > len(a["detalle"]):
++                a["detalle"] = f["detalle"]
++            if not a["codigo"] and f["codigo"].strip():
++                a["codigo"] = f["codigo"].strip()
++    lista_altas = []
++    for k, a in altas.items():
++        vec = ix._parecidos(a["detalle"], 0.35, tope=3, codigo=a["codigo"]) if a["detalle"] else []
++        lineas = Counter(ix.fichas[c].get("linea", "") for c, _, _ in vec if ix.fichas[c].get("linea"))
++        sug = lineas.most_common(1)[0][0] if lineas else ""
++        lista_altas.append({"codigo": a["codigo"], "detalle": a["detalle"], "cantidad": a["cantidad"], "en_listas": a["filas"], "productos": sorted(set(a["productos"])),
++                            "linea_sugerida": sug, "casi": [dict(_ficha_corta(ix.fichas[c])) for c in ix.casi(a["codigo"])[:4]] if a["codigo"] else [], "parecidos": [dict(_ficha_corta(ix.fichas[c]), puntaje=p, mismos_valores=(cov is None or cov >= 0.75)) for c, p, cov in vec]})
++    lista_altas.sort(key=lambda a: (-a["en_listas"], a["detalle"].lower()))
++    return {"filas": out, "altas": lista_altas}
++
++
++# --------------------------------------------------------------------------------------------------------------------- Excel
++def _hoja(wb, nombre, cab, datos, anchos=None, titulo=None):
++    h = wb.create_sheet(nombre[:31])
++    h.append(cab)
++    for c in h[1]:
++        c.font = Font(bold=True, color="FFFFFF")
++        c.fill = PatternFill("solid", fgColor="1F3A5F")
++        c.alignment = Alignment(vertical="center", wrap_text=True)
++    n = 0
++    for d in datos:
++        h.append(list(d))
++        n += 1
++    for i in range(1, len(cab) + 1):
++        h.column_dimensions[get_column_letter(i)].width = (anchos[i - 1] if anchos and i <= len(anchos) else 22)
++    h.freeze_panes = "A2"
++    if n:
++        h.auto_filter.ref = f"A1:{get_column_letter(len(cab))}{n + 1}"
++    return h
++
++
++def _m(res, k):
++    return res["magnus"][0][k] if res["magnus"] else ""
++
++
++def _excel(r):
++    wb = Workbook()
++    ws = wb.active
++    ws.title = "Resumen"
++    t = r["totales"]
++    filas = [("Cruce de amarillos con Magnus", ""), ("Generado", time.strftime("%d/%m/%Y %H:%M")), ("Filas amarillas", f"{t['filas']} ({r['origen']})"), ("", "")]
++    filas += [("Qué hacer", "Filas")] + [(a, t["por_accion"].get(a, 0)) for a in ACCIONES] + [("", "")]
++    filas += [("Artículos distintos para dar de alta", t["altas"]), ("", "")]
++    if r["verificacion"]:
++        v = r["verificacion"]
++        filas += [("Anotaciones de quien revisó la lista", v["con_anotacion"]), ("   coinciden con Magnus", v["coincide"]), ("   coinciden a medias", v["a_medias"]),
++                  ("   NO coinciden con Magnus", v["no_coincide"]), ("   a confirmar", v["a_confirmar"]), ("", "")]
++    fi = r["fuente"]
++    filas += [("Fuente de los artículos", fi.get("fuente", "")), ("Cobertura", "completa" if fi.get("cobertura") == "completa" else "PARCIAL (la API no ve todo Magnus)"),
++              ("Artículos en Magnus", r["articulos_magnus"]), ("Guardado", fi.get("guardado", ""))]
++    for a in fi.get("archivos", []):
++        filas.append((f"   {a['tipo']}", f"{a['nombre']} · {a['articulos']} artículos · {a['fecha']}"))
++    filas.append(("", ""))
++    for a in r["avisos"]:
++        filas.append(("Aviso", a))
++    for f in filas:
++        ws.append(list(f))
++    ws["A1"].font = Font(bold=True, size=13)
++    ws.column_dimensions["A"].width = 46
++    ws.column_dimensions["B"].width = 90
++    for c in ws["A"]:
++        if c.value in ("Qué hacer",):
++            c.font = Font(bold=True)
++
++    filas_ = r["_filas"]
++    cab = ["Qué hacer", "Quién", "Código en la lista", "Código a usar (Magnus)", "Detalle en la lista", "Cantidad", "Producto", "Familia", "Fila", "Cómo se encontró", "Motivo",
++           "Artículo en Magnus", "Línea", "Costo compra", "Costo venta", "Existencia", "Avisos", "Lo que anotó quien revisó", "¿Coincide con Magnus?", "Detalle de la comparación", "Archivo", "Archivo (ruta completa)"]
++    anch = [34, 22, 24, 24, 50, 10, 30, 22, 7, 34, 60, 50, 24, 13, 13, 11, 40, 36, 18, 60, 40, 80]
++
++    def reg(x):
++        return [x["accion"], x["area"], x["codigo"], x["codigo_a_usar"], x["detalle"], x["cantidad"], x["producto"], x["familia"], x["fila"], x["nivel_texto"], x["motivo"],
++                _m(x, "detalle"), _m(x, "linea"), _m(x, "costo_compra"), _m(x, "costo_venta"), _m(x, "existencia"), "; ".join(x["avisos"]), x["obs"], x["veredicto"],
++                x["detalle_veredicto"], x["archivo"], x["ruta"]]
++    _hoja(wb, "Todas las filas", cab, [reg(x) for x in filas_], anch)
++    for nombre, acc in (("Quitar amarillo", (A_QUITAR,)), ("Código en la lista", (A_PONER, A_CAMBIAR)), ("A confirmar", (A_CONFIRMAR, A_NOVISTO)), ("Ingeniería", (A_ING,))):
++        sub = [x for x in filas_ if x["accion"] in acc]
++        if nombre == "Código en la lista":
++            _hoja(wb, nombre, ["Qué hacer", "Producto", "Fila", "Código que hay en la lista", "Código que tiene que quedar", "Archivo (ruta completa)", "Motivo"],
++                  [[x["accion"], x["producto"], x["fila"], x["codigo"], x["codigo_a_usar"], x["ruta"], x["motivo"]] for x in sub], [34, 34, 7, 26, 28, 80, 60])
++        elif nombre == "A confirmar":
++            filas_c = []
++            for x in sub:
++                for m in (x["magnus"] or [{}])[:3]:
++                    filas_c.append([x["accion"], x["producto"], x["fila"], x["codigo"], x["detalle"], x["motivo"], m.get("codigo", ""), m.get("detalle", ""), m.get("linea", ""), x["ruta"]])
++            _hoja(wb, nombre, ["Qué hacer", "Producto", "Fila", "Código en la lista", "Detalle en la lista", "Por qué", "Posible artículo (código)", "Posible artículo (descripción)", "Línea", "Archivo (ruta completa)"],
++                  filas_c, [34, 30, 7, 24, 46, 60, 24, 50, 24, 80])
++        else:
++            _hoja(wb, nombre, ["Producto", "Fila", "Código", "Detalle", "Cantidad", "Motivo", "Archivo (ruta completa)"],
++                  [[x["producto"], x["fila"], x["codigo"], x["detalle"], x["cantidad"], x["motivo"], x["ruta"]] for x in sub], [34, 7, 24, 60, 10, 60, 80])
++    altas = r["_altas"]
++    h = _hoja(wb, "Dar de alta", ["Código de la lista", "Descripción", "Cantidad total", "En cuántas listas", "Productos que lo usan", "Línea sugerida (por parecidos)",
++                                  "Artículos cercanos que ya están en Magnus (ojo con los valores)", "Códigos casi iguales en Magnus (¿error de tipeo?)", "Código definitivo en Magnus (completar)", "Hecho"],
++              [[a["codigo"], a["detalle"], a["cantidad"] or "", a["en_listas"], ", ".join(a["productos"][:12]) + (" …" if len(a["productos"]) > 12 else ""), a["linea_sugerida"],
++                " | ".join(f"{p['codigo']} – {p['detalle'][:50]} ({p['puntaje']:.0%}{'' if p['mismos_valores'] else ', valores distintos'})" for p in a["parecidos"]),
++                " | ".join(f"{p['codigo']} – {p['detalle'][:40]}" for p in a["casi"]), "", ""] for a in altas], [24, 60, 10, 10, 50, 28, 80, 50, 28, 8])
++    for fila in h.iter_rows(min_row=2):
++        fila[8].fill = PatternFill("solid", fgColor="FFF2CC")
++        fila[9].fill = PatternFill("solid", fgColor="FFF2CC")
++        for c in fila:
++            c.alignment = Alignment(vertical="top", wrap_text=True)
++    if r["verificacion"]:
++        sub = [x for x in filas_ if x["cat_obs"]]
++        _hoja(wb, "Verificación de anotaciones", ["¿Coincide?", "Lo que anotó", "Código", "Detalle", "Producto", "Fila", "Qué dice Magnus", "Qué hacer"],
++              [[x["veredicto"], x["obs"], x["codigo"], x["detalle"], x["producto"], x["fila"], x["detalle_veredicto"], x["accion"]] for x in sorted(sub, key=lambda x: (x["veredicto"] == "Coincide", x["producto"]))],
++              [18, 40, 24, 50, 30, 7, 70, 36])
++    cal = r["_calidad"]
++    if cal:
++        _hoja(wb, "Magnus - duplicados", ["Código A", "Descripción A", "Código B", "Descripción B", "Parecido"],
++              [[d["codigo_a"], d["detalle_a"], d["codigo_b"], d["detalle_b"], d["parecido"]] for d in cal["duplicados"]], [26, 55, 26, 55, 10])
++        _hoja(wb, "Magnus - códigos raros", ["Código (con sus espacios)", "Descripción"], [[repr(d["codigo"]), d["detalle"]] for d in cal["espacios_extremos"]], [30, 70])
++        _hoja(wb, "Magnus - stock sin costo", ["Código", "Descripción", "Existencia"], [[d["codigo"], d["detalle"], d["existencia"]] for d in cal["stock_sin_costo"]], [26, 70, 12])
++        _hoja(wb, "Magnus - venta distinta", ["Código", "Descripción", "Costo compra", "Costo venta", "Veces"],
++              [[d["codigo"], d["detalle"], d["compra"], d["venta"], d.get("veces", "")] for d in cal["venta_menor_compra"] + cal["diferencia_grande"]], [26, 70, 14, 14, 8])
++    buf = io.BytesIO()
++    wb.save(buf)
++    return buf.getvalue()
++
++
++# ------------------------------------------------------------------------------------------------------------------ punto de entrada
++def cruce(user, params):
++    """API: params = {"fuente": exportaciones|guardado|api, "exportaciones": [{name, base64}...], "lista": {name, base64} | None, "familia": ""}."""
++    require(user, "magnus")
++    if not isinstance(params, dict):
++        raise CruceAmarillosError("Faltan los datos.")
++    fichas, info = _fuente(params)
++    parcial = info.get("cobertura") == "parcial"
++    ix = ma.Indice(fichas)
++    if params.get("lista"):
++        filas, meta = filas_desde_planilla(params["lista"])
++    else:
++        filas, meta = filas_desde_portal(user, str(params.get("familia") or "")[:60])
++    if not filas:
++        raise CruceAmarillosError("No hay filas amarillas para cruzar.")
++    a = analizar(filas, ix, parcial)
++    rows, altas = a["filas"], a["altas"]
++    por_accion = Counter(x["accion"] for x in rows)
++    con_anot = [x for x in rows if x["cat_obs"]]
++    v = Counter(x["veredicto"] for x in con_anot)
++    verificacion = {"con_anotacion": len(con_anot), "coincide": v["Coincide"], "a_medias": v["Coincide a medias"], "no_coincide": v["No coincide"], "a_confirmar": v["A confirmar"]} if con_anot else None
++    avisos = list(info.get("avisos", []))
++    if meta.get("incompleto"):
++        avisos.append("El último recorrido de Z: quedó incompleto: faltan carpetas.")
++    if meta.get("datos_de"):
++        avisos.append(f"Las filas amarillas son del recorrido de {meta['datos_de']}: si alguien corrigió una lista después, no se ve hasta el próximo recorrido.")
++    if not parcial and len(info.get("archivos", [])) < 4:
++        avisos.append("Subiste menos de 4 exportaciones. Solo cuentan los artículos de las que subiste: si falta la de productos o la de insumos, códigos que sí existen figurarán como «Dar de alta».")
++    cal = ix.calidad() if not parcial else None
++    r = {"origen": meta["origen"], "fuente": {k: info.get(k) for k in ("fuente", "cobertura", "guardado", "archivos")}, "articulos_magnus": len(ix),
++         "totales": {"filas": len(rows), "por_accion": dict(por_accion), "altas": len(altas)}, "verificacion": verificacion, "avisos": avisos}
++    r["filas"] = [{k: x[k] for k in ("accion", "area", "codigo", "codigo_a_usar", "detalle", "producto", "fila", "nivel_texto", "motivo", "avisos", "obs", "veredicto", "detalle_veredicto")}
++                  | {"magnus": x["magnus"][:3]} for x in rows[:MAX_DETALLE]]
++    r["altas"] = altas[:MAX_DETALLE]
++    r["recortado"] = len(rows) > MAX_DETALLE or len(altas) > MAX_DETALLE
++    r["calidad"] = {k: len(v_) for k, v_ in cal.items()} if cal else None
++    r["_filas"], r["_altas"], r["_calidad"] = rows, altas, cal
++    xls = _excel(r)
++    for k in ("_filas", "_altas", "_calidad"):
++        r.pop(k)
++    r["informe"] = {"name": "cruce_amarillos_magnus.xlsx", "base64": base64.b64encode(xls).decode("ascii")}
++    return r
++
++
++def estado(user):
++    require(user, "magnus")
++    return estado_fuentes() | {"lista_del_portal": exportar_listas.habilitada()}
+diff --git a/backend/app/magnus_articulos.py b/backend/app/magnus_articulos.py
+new file mode 100644
+index 0000000..09932cd
+--- /dev/null
++++ b/backend/app/magnus_articulos.py
+@@ -0,0 +1,310 @@
++"""Índice de artículos de Magnus (código -> ficha) y búsqueda de un código aunque esté escrito distinto. SOLO LECTURA: no escribe en Magnus.
++
++De dónde sale el índice (se pueden combinar):
++  * Exportaciones de Magnus «Inventario de artículos valorizado» (Productos = líneas 1 a 499, Insumos = líneas 500 a 999). Magnus no deja sacar el costo de
++    compra y el de venta en el mismo archivo: se exportan dos veces (enfoque compra / enfoque venta) y acá se juntan por código. Es la fuente COMPLETA.
++  * La API de Magnus/Glowix (magnus_api.articulos): solo ve lo marcado «mostrar en web», así que puede no traer un artículo que sí existe en Magnus.
++    Por eso cada ficha lleva de qué fuente salió y, con la API sola, un código no encontrado NUNCA se declara inexistente (lo decide quien arma el cruce).
++
++Cómo se busca un código (de más a menos seguro; se corta en el primer nivel que encuentra algo):
++  exacto            igual, letra por letra
++  recortado         igual sin espacios de los costados, sin importar mayúsculas/minúsculas ni espacios repetidos
++  formato           igual si se ignoran espacios, guiones medios y bajos («ACA 70 MTC» = «ACA70MTC» = «ACA-70-MTC»). El punto y la barra SÍ cuentan:
++                    «ACC 2.5/1 MTC» y «ACC 25/1 MTC» son artículos distintos de Magnus
++  ceros             igual si además se ignoran los ceros a la izquierda de cada número («092» = «92»)
++  en_detalle        el código figura escrito dentro de la descripción de algún artículo de Magnus (típico: el código del fabricante)
++  parecido          descripción muy parecida (palabras en común); es una pista, la tiene que confirmar una persona
++Si un nivel encuentra más de un artículo, no se elige uno solo: se devuelven todos y la persona decide.
++Aparte, casi(codigo) lista los códigos de Magnus que difieren en UNA letra o número: sirve como pista de un error de tipeo, pero NO se usa para decidir
++(«NXB-63 1P C32» y «NXB-63 2P C32» difieren en un carácter y son artículos distintos)."""
++import difflib
++import re
++import unicodedata
++from collections import defaultdict
++
++from . import magnus
++
++# --------------------------------------------------------------------------------------------------------- normalizaciones
++
++
++def _nfkc(x):
++    t = unicodedata.normalize("NFKC", str(x if x is not None else "")).replace("\u00a0", " ").replace("\u200b", "")
++    return re.sub(r"[\x00-\x1f\x7f]", " ", t)                      # caracteres de control invisibles (Magnus deja algunos al final de ciertos códigos)
++
++
++def recortado(c):
++    return re.sub(r"\s+", " ", _nfkc(c)).strip().upper()
++
++
++def formato(c):
++    """Sin espacios, guiones medios ni bajos. Deja el punto y la barra (cambian el artículo: 2.5 no es 25)."""
++    return re.sub(r"[\s\-_–—]+", "", recortado(c))
++
++
++def ceros(c):
++    """Como «formato», sin los ceros a la izquierda de cada número («094.71» -> «94.71»; «TC05» -> «TC5»)."""
++    return re.sub(r"(?<![0-9])0+(?=[0-9])", "", formato(c))
++
++
++def _sin_acentos(t):
++    return "".join(ch for ch in unicodedata.normalize("NFD", t) if unicodedata.category(ch) != "Mn")
++
++
++def solo_alfanum(texto):
++    return re.sub(r"[^A-Z0-9]", "", _sin_acentos(_nfkc(texto)).upper())
++
++
++_PARADA = set("DE LA EL LOS LAS PARA CON SIN POR UN UNA Y O A EN AL DEL P COD CODIGO TIPO MODELO MARCA".split())
++
++
++def palabras(texto):
++    """Palabras que sirven para comparar descripciones: sin acentos, en mayúsculas, sin conectores, y con los números pegados a su unidad."""
++    t = _sin_acentos(_nfkc(texto)).upper().replace(",", ".")
++    t = re.sub(r"(\d)\s*(MM2|MM|KV|KA|VCA|VCC|VAC|VDC|KVA|VA|HZ|UF|AMP|A|V|W|K|M)\b", r"\1\2", t)
++    return [w for w in re.findall(r"[A-Z0-9][A-Z0-9./+]*", t) if w not in _PARADA and len(w) > 1]
++
++
++# ------------------------------------------------------------------------------------------------------ lectura de exportaciones
++
++_CAB = {"codigo": ("cod. articulo", "cod articulo", "codigo articulo", "codigo"), "detalle": ("detalle articulo", "detalle", "descripcion"),
++        "linea": ("linea",), "sub_linea": ("sub linea",), "sub_rubro": ("sub rubro",), "rubro": ("rubro",), "estado_prov": ("estado proveed", "estado proveedor"),
++        "proveedor": ("razon social prov. habitual", "razon social prov habitual"), "existencia": ("existencia",), "moneda": ("moneda",)}
++
++
++def _n(t):
++    return _sin_acentos(_nfkc(t)).strip().lower()
++
++
++def numero(x):
++    """Número de una celda (texto o número). None si está vacía o no es un número. Acepta «1.234,56» y «1,234.56»."""
++    if x is None or x == "":
++        return None
++    if isinstance(x, (int, float)):
++        return float(x)
++    t = re.sub(r"[^\d,.\-]", "", str(x))
++    if not re.search(r"\d", t):
++        return None
++    if "," in t and "." in t:
++        t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
++    elif "," in t:
++        t = t.replace(",", ".")
++    try:
++        return float(t)
++    except ValueError:
++        return None
++
++
++def _filas_xls(path):
++    """Un .xls de Magnus leído directo (rápido). None si no se puede (entonces se usa el lector común del portal, que pasa por LibreOffice)."""
++    try:
++        import xlrd
++        hoja = xlrd.open_workbook(str(path), on_demand=True).sheet_by_index(0)
++        return [[magnus._texto(c) if not isinstance(c, str) else c for c in (hoja.cell_value(r, k) for k in range(hoja.ncols))] for r in range(hoja.nrows)]
++    except Exception:
++        return None
++
++
++def filas_de_archivo(path):
++    f = _filas_xls(path) if str(path).lower().endswith(".xls") else None
++    return f if f is not None else magnus.filas_export(path)
++
++
++class ExportError(ValueError):
++    """La exportación no tiene el formato esperado: el mensaje se le muestra a la persona."""
++
++
++def leer_exportacion(filas, nombre="exportación"):
++    """Filas de una exportación de Magnus -> {"tipo": compra|venta|sin_costo, "fichas": [...], "nombre", "fila_encabezado"}.
++    El encabezado se busca en las primeras 30 filas (Magnus pone antes la empresa, la fecha y el título del informe)."""
++    for i, fila in enumerate(filas[:30]):
++        cab = [_n(c) for c in fila]
++        if any(c in _CAB["codigo"] for c in cab) and any(c in _CAB["detalle"] for c in cab):
++            break
++    else:
++        raise ExportError(f"En «{nombre}» no encontré el encabezado con «Cod. Artículo» y «Detalle Artículo». ¿Es la exportación «Inventario de artículos valorizado»?")
++    idx = {}
++    for campo, nombres in _CAB.items():
++        idx[campo] = next((j for j, c in enumerate(cab) if c in nombres), None)
++    j_costo = next((j for j, c in enumerate(cab) if c.startswith("costo unitario")), None)
++    tipo = "sin_costo"
++    if j_costo is not None:
++        tipo = "venta" if "venta" in cab[j_costo] else "compra" if "compra" in cab[j_costo] else "sin_costo"
++    fecha = ""
++    for f0 in filas[:i]:
++        m = next((re.search(r"\d{1,2}/\d{1,2}/\d{4}(?:\s*-?\s*\d{1,2}:\d{2})?", str(c)) for c in f0 if re.search(r"\d{1,2}/\d{1,2}/\d{4}", str(c))), None)
++        if m:
++            fecha = m.group(0)
++            break
++    fichas = []
++    for n, f in enumerate(filas[i + 1:], start=i + 2):
++        def g(campo):
++            j = idx.get(campo)
++            return f[j] if j is not None and j < len(f) else ""
++        cod = _nfkc(g("codigo"))
++        if not cod.strip():
++            continue
++        fichas.append({"codigo": cod, "detalle": str(g("detalle")).strip(), "linea": str(g("linea")).strip(), "sub_linea": str(g("sub_linea")).strip(),
++                       "sub_rubro": str(g("sub_rubro")).strip(), "rubro": str(g("rubro")).strip(), "estado_prov": str(g("estado_prov")).strip(),
++                       "existencia": numero(g("existencia")), "costo": numero(f[j_costo]) if j_costo is not None and j_costo < len(f) else None,
++                       "tipo_costo": tipo, "fila": n, "archivo": nombre})
++    if not fichas:
++        raise ExportError(f"«{nombre}» no tiene artículos debajo del encabezado.")
++    return {"tipo": tipo, "fichas": fichas, "nombre": nombre, "fila_encabezado": i + 1, "fecha": fecha}
++
++
++def juntar(lecturas):
++    """Junta varias lecturas (compra y venta, productos e insumos) en un solo diccionario código -> ficha.
++    Ficha: codigo, detalle, linea, sub_linea, sub_rubro, rubro, existencia, costo_compra, costo_venta, estado_prov, fuente, archivos."""
++    out, repetidos = {}, []
++    for lec in lecturas:
++        vistos = set()
++        for f in lec["fichas"]:
++            c = f["codigo"]
++            if c in vistos:
++                repetidos.append({"codigo": c, "archivo": lec["nombre"], "fila": f["fila"]})
++                continue
++            vistos.add(c)
++            a = out.get(c)
++            if a is None:
++                a = out[c] = {k: f[k] for k in ("codigo", "detalle", "linea", "sub_linea", "sub_rubro", "rubro", "estado_prov", "existencia", "fila")}
++                a.update({"costo_compra": None, "costo_venta": None, "fuente": "exportacion", "archivos": []})
++            if lec["nombre"] not in a["archivos"]:
++                a["archivos"].append(lec["nombre"])
++            if f["tipo_costo"] == "compra":
++                a["costo_compra"] = f["costo"]
++            elif f["tipo_costo"] == "venta":
++                a["costo_venta"] = f["costo"]
++    return out, repetidos
++
++
++# ----------------------------------------------------------------------------------------------------------------- el índice
++
++def _a_una_letra(a, b):
++    """True si a y b difieren en exactamente una letra (cambiada, agregada o quitada)."""
++    if abs(len(a) - len(b)) > 1:
++        return False
++    if len(a) == len(b):
++        return sum(x != y for x, y in zip(a, b)) == 1
++    corto, largo = (a, b) if len(a) < len(b) else (b, a)
++    i = 0
++    while i < len(corto) and corto[i] == largo[i]:
++        i += 1
++    return corto[i:] == largo[i + 1:]
++
++
++class Indice:
++    """Búsqueda de códigos sobre un diccionario código -> ficha (ver juntar / magnus_api.articulos)."""
++
++    def __init__(self, fichas):
++        self.fichas = fichas
++        self._d = {k: defaultdict(list) for k in ("exacto", "recortado", "formato", "ceros")}
++        self._tokens = defaultdict(set)
++        self._pal = {}
++        self._compactos = []
++        for c, f in fichas.items():
++            self._d["exacto"][c].append(c)
++            self._d["recortado"][recortado(c)].append(c)
++            self._d["formato"][formato(c)].append(c)
++            self._d["ceros"][ceros(c)].append(c)
++            ws = set(palabras(f.get("detalle", "")) + palabras(c))
++            self._pal[c] = ws
++            for w in ws:
++                self._tokens[w].add(c)
++            self._compactos.append((c, solo_alfanum(f.get("detalle", ""))))
++        n = max(1, len(fichas))
++        self._rareza = {w: len(s) / n for w, s in self._tokens.items()}
++
++    def __len__(self):
++        return len(self.fichas)
++
++    def buscar(self, codigo, detalle="", min_parecido=0.55):
++        """{"nivel", "codigos": [...], "puntaje"}. nivel = none si no encontró nada."""
++        codigo = _nfkc(codigo)
++        if codigo.strip():
++            for nivel, clave in (("exacto", codigo), ("recortado", recortado(codigo)), ("formato", formato(codigo)), ("ceros", ceros(codigo))):
++                hit = self._d[nivel].get(clave)
++                if hit:
++                    return {"nivel": nivel, "codigos": list(hit), "puntaje": 1.0}
++            k = solo_alfanum(codigo)
++            if (len(k) >= 6 and re.search(r"\d", k) and re.search(r"[A-Z]", k)) or len(k) >= 7:
++                hit = [c for c, d in self._compactos if k in d]
++                if hit:
++                    return {"nivel": "en_detalle", "codigos": hit[:8], "puntaje": 0.9}
++        if detalle and detalle.strip():
++            # «parecido» solo si coinciden los valores y modelos (los tokens con números): un guardamotor de 4-6,3 A NO es el de 0,63-1 A
++            cand = [(c, s) for c, s, cov in self._parecidos(detalle, min_parecido, codigo=codigo) if (cov is None and s >= 0.7) or (cov is not None and cov >= 0.75)]
++            if cand:
++                return {"nivel": "parecido", "codigos": [c for c, _ in cand], "puntaje": cand[0][1]}
++        return {"nivel": "none", "codigos": [], "puntaje": 0.0}
++
++    def casi(self, codigo):
++        """Códigos de Magnus cuya clave «formato» difiere de la del código dado en una sola letra o número (cambiada, de más o de menos). Códigos de 8+ caracteres."""
++        k = formato(codigo)
++        if len(k) < 8:
++            return []
++        if not hasattr(self, "_por_largo"):
++            self._por_largo = defaultdict(list)
++            for clave, cods in self._d["formato"].items():
++                self._por_largo[len(clave)].append((clave, cods))
++        out = []
++        for n in (len(k) - 1, len(k), len(k) + 1):
++            for clave, cods in self._por_largo.get(n, ()):
++                if clave != k and _a_una_letra(k, clave):
++                    out.extend(cods)
++        return out
++
++    def _parecidos(self, detalle, minimo, tope=5, codigo=""):
++        """[(código, puntaje, cobertura)] de los artículos con descripción parecida. cobertura = qué parte de los valores y modelos (palabras con números)
++        de la consulta están también en el artículo; None si la consulta no tiene ninguno."""
++        ws = [w for w in dict.fromkeys(palabras(detalle) + palabras(codigo))]
++        q_num = {w for w in ws if re.search(r"\d", w)}
++        if len(ws) < 2:
++            return []
++        puntos = defaultdict(float)
++        for w in ws:
++            for c in self._tokens.get(w, ()):
++                puntos[c] += 1.0 / (0.02 + self._rareza.get(w, 1.0))     # una palabra rara (un modelo) pesa más que «CABLE»
++        if not puntos:
++            return []
++        top = sorted(puntos, key=puntos.get, reverse=True)[:40]
++        mio = solo_alfanum(detalle)
++        res = []
++        for c in top:
++            otros = self._pal[c]
++            comunes = len(set(ws) & otros)
++            jacc = comunes / max(1, len(set(ws) | otros))
++            cont = comunes / max(1, min(len(ws), len(otros)))
++            sec = difflib.SequenceMatcher(None, mio, solo_alfanum(self.fichas[c].get("detalle", ""))).ratio()
++            s = 0.4 * jacc + 0.3 * cont + 0.3 * sec
++            if s >= minimo and comunes >= 2:
++                res.append((c, round(s, 3), (len(q_num & otros) / len(q_num)) if q_num else None))
++        res.sort(key=lambda x: -x[1])
++        return res[:tope]
++
++    # ------------------------------------------------------------------------------------- calidad del catálogo (cruce masivo)
++    def calidad(self):
++        """Inconsistencias del propio catálogo de Magnus: códigos con espacios sobrantes, posibles duplicados (mismo código escrito distinto y
++        misma descripción), artículos con stock y sin costo, venta por debajo de compra. Solo con lo que traiga la fuente."""
++        r = {"espacios_extremos": [], "duplicados": [], "stock_sin_costo": [], "venta_menor_compra": [], "diferencia_grande": []}
++        for c, f in self.fichas.items():
++            if c != c.strip() or "  " in c or re.search(r"[\x00-\x1f\x7f\u00a0\u200b]", c):
++                r["espacios_extremos"].append({"codigo": c, "detalle": f.get("detalle", "")})
++            cc, cv, ex = f.get("costo_compra"), f.get("costo_venta"), f.get("existencia")
++            if ex and ex > 0 and not cc and not cv and (cc is not None or cv is not None):
++                r["stock_sin_costo"].append({"codigo": c, "detalle": f.get("detalle", ""), "existencia": ex})
++            if cc and cv and cv < cc * 0.999:
++                r["venta_menor_compra"].append({"codigo": c, "detalle": f.get("detalle", ""), "compra": cc, "venta": cv})
++            elif cc and cv and cv > cc * 1.10:
++                r["diferencia_grande"].append({"codigo": c, "detalle": f.get("detalle", ""), "compra": cc, "venta": cv, "veces": round(cv / cc, 2)})
++        vistos = set()
++        for k, cods in self._d["formato"].items():
++            if len(cods) < 2:
++                continue
++            for i, a in enumerate(cods):
++                for b in cods[i + 1:]:
++                    da, db = self.fichas[a].get("detalle", ""), self.fichas[b].get("detalle", "")
++                    sim = difflib.SequenceMatcher(None, solo_alfanum(da), solo_alfanum(db)).ratio()
++                    if sim >= 0.9 and (a, b) not in vistos:
++                        vistos.add((a, b))
++                        r["duplicados"].append({"codigo_a": a, "codigo_b": b, "detalle_a": da, "detalle_b": db, "parecido": round(sim, 2)})
++        return r
+diff --git a/backend/app/router.py b/backend/app/router.py
+index e56112a..c995327 100644
+--- a/backend/app/router.py
++++ b/backend/app/router.py
+@@ -3,7 +3,7 @@ FastAPI (main.py) y el servidor de prueba usan esta misma tabla."""
+ import re
+ import traceback
+ 
+-from . import agentes, assistant, borrado, cronos, cruce_magnus, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, informe_pedido, lexa, magnus, pase_azul, produccion, progreso, services, zstats
++from . import agentes, assistant, borrado, cronos, cruce_amarillos, cruce_magnus, cronos_equipos, cronos_fijas, derivaciones, engine, events, exportar_listas, informe_pedido, lexa, magnus, pase_azul, produccion, progreso, services, zstats
+ from .config import settings
+ from .permissions import PERMS, ROLES, PermissionDenied, require
+ from .security import make_token, read_token
+@@ -107,6 +107,8 @@ ROUTES = [
+     ("GET", r"/api/links", lambda u, m, q, b: services.links_report(u)),
+     ("POST", r"/api/links/repair", lambda u, m, q, b: services.links_repair(u, bool(b.get("dry_run", True)))),
+     ("POST", r"/api/cruce-magnus", lambda u, m, q, b: cruce_magnus.cruce(u, b)),
++    ("GET", r"/api/cruce-amarillos/estado", lambda u, m, q, b: cruce_amarillos.estado(u)),
++    ("POST", r"/api/cruce-amarillos", lambda u, m, q, b: cruce_amarillos.cruce(u, b)),
+     ("GET", r"/api/magnus", lambda u, m, q, b: magnus.estado(u)),
+     ("POST", r"/api/magnus/run", lambda u, m, q, b: magnus.ejecutar(u)),
+     ("GET", r"/api/magnus/informe", lambda u, m, q, b: magnus.informe(u, q.get("name", ""))),
+diff --git a/backend/app/static/index.html b/backend/app/static/index.html
+index b0abae4..0c979f3 100644
+--- a/backend/app/static/index.html
++++ b/backend/app/static/index.html
+@@ -269,8 +269,8 @@ const can = (p) => S.perms.includes(p);
+ const pl = (n, w) => `${n} ${n === 1 ? w : w === 'acceso directo' ? 'accesos directos' : w + 's'}`;
+ const fdate = (iso) => iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+ const base = (p) => String(p || '').split(/[\\/]/).pop();
+-const ICON = { borrado: 'trash', 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-magnus': 'swap', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
+-const TINT = { borrado: 't-rd', 'cruce-magnus': 't-in', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
++const ICON = { borrado: 'trash', 'listas-colores': 'layers', derivaciones: 'users', produccion: 'send', 'propuestas-agentes': 'sparkles', 'pase-azul': 'check-circle', asistente: 'sparkles', inicio: 'home', pedidos: 'clipboard', nuevo: 'swap', reemplazos: 'lightbulb', codigos: 'tag', armar: 'wrench', solicitudes: 'help', buscar: 'search', historial: 'clock', revisiones: 'layers', accesos: 'link', magnus: 'check-circle', 'cruce-magnus': 'swap', 'cruce-amarillos': 'layers', auditoria: 'shield', usuarios: 'users', estado: 'server', 'cr-tablero': 'timer', 'cr-mes': 'calendar', 'cr-grupos': 'briefcase', 'cr-grupo': 'users', 'cr-proyecto': 'briefcase', 'cr-tarea': 'clipboard', 'cr-informes': 'chart', 'cr-equipo': 'dollar', 'cr-auditoria': 'shield' };
++const TINT = { borrado: 't-rd', 'cruce-magnus': 't-in', 'cruce-amarillos': 't-am', 'listas-colores': 't-or', derivaciones: 't-tl', produccion: 't-in', 'propuestas-agentes': 't-or', 'pase-azul': 't-in', asistente: 't-or', inicio: 't-or', pedidos: 't-tl', nuevo: 't-or', reemplazos: 't-am', codigos: 't-tl', armar: 't-or', solicitudes: 't-am', buscar: 't-in', historial: 't-gr', revisiones: 't-gr', accesos: 't-tl', magnus: 't-in', auditoria: 't-in', usuarios: 't-or', estado: 't-gr', 'cr-tablero': 't-gr', 'cr-mes': 't-am', 'cr-grupos': 't-tl', 'cr-grupo': 't-tl', 'cr-proyecto': 't-or', 'cr-tarea': 't-am', 'cr-informes': 't-tl', 'cr-equipo': 't-am', 'cr-auditoria': 't-in' };
+ const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
+ const chip = (n, t, c = '') => `<span class="chip ${t} ${c}">${ic(n)}</span>`;
+ const head = (r, h, lead, right) => `<div class="phead">${chip(ICON[r], TINT[r])}<div class="pt"><h1>${h}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</div>`;
+@@ -402,7 +402,7 @@ function loginView(msg) {
+ const MODS = {
+   docs: { label: 'Códigos y documentación', short: 'Documentación', icon: 'file', perm: 'view', home: 'pedidos', nav: [
+     ['Trabajo', [['asistente', 'Lexa'], ['pedidos', 'Pedidos'], ['pase-azul', 'Pase a azul', 'pase_ver'], ['produccion', 'Aviso a Producción', 'produccion_ver'], ['propuestas-agentes', 'Propuestas de agentes', 'agente_ver'], ['nuevo', 'Cambiar un código'], ['reemplazos', 'Reemplazos posibles'], ['codigos', 'Códigos'], ['armar', 'Armar o leer un código'], ['solicitudes', 'Códigos que faltan'], ['buscar', 'Buscar en planillas'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
+-    ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['cruce-magnus', 'Cruce con Magnus (prueba)', 'magnus'], ['listas-colores', 'Listas: naranja y amarillo', 'zstats_exportar'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
++    ['Control', [['historial', 'Historial de cambios'], ['revisiones', 'Revisiones y obsoletos', 'revs'], ['accesos', 'Accesos directos', 'links'], ['magnus', 'Control contra Magnus', 'magnus'], ['cruce-magnus', 'Cruce con Magnus (prueba)', 'magnus'], ['cruce-amarillos', 'Cruce de amarillos con Magnus', 'magnus'], ['listas-colores', 'Listas: naranja y amarillo', 'zstats_exportar'], ['auditoria', 'Auditoría de cambios', 'audit']]]] },
+   cronos: { label: 'Cronos · Tiempos y tareas', short: 'Cronos', icon: 'timer', perm: 'crono', home: 'cr-tablero', nav: [
+     ['Mi trabajo', [['cr-tablero', 'Mi tablero'], ['cr-mes', 'Tareas del mes', 'crono_mes'], ['cr-grupos', 'Grupos y proyectos'], ['derivaciones', 'Consultas derivadas', 'derivar_ver']]],
+     ['Control', [['cr-informes', 'Informes y Excel'], ['cr-equipo', 'Equipo y valores hora', 'crono_admin'], ['cr-auditoria', 'Auditoría de tiempos']]]] },
+@@ -1232,6 +1232,47 @@ V['cruce-magnus'] = async () => head('cruce-magnus', 'Cruce con Magnus', 'Subí
+   <details><summary>Columnas a mano (opcional)</summary><p class="small muted">Por letra (B) o por el texto exacto del encabezado. Dejalo vacío para que se detecten solas.</p><div class="two"><div class="f"><label for="cc1">Magnus · código</label><input id="cc1" name="magnus_codigo"></div><div class="f"><label for="cc2">Magnus · precio</label><input id="cc2" name="magnus_precio"></div></div><div class="two"><div class="f"><label for="cc3">Magnus · descripción</label><input id="cc3" name="magnus_desc"></div><div class="f"><label for="cc4">Tu lista · código</label><input id="cc4" name="mio_codigo"></div></div></details>
+   <div class="acts"><button class="btn primary" type="submit">${ic('search')} Comparar</button></div></form></div><div id="crucebox">${CRUCE.r ? cruceResultado(CRUCE.r) : ''}</div>`;
+ 
++/* ---- Cruce de amarillos con Magnus: qué hay que hacer con cada fila amarilla de las listas (solo lee; no cambia planillas ni Magnus) ---- */
++const CRUCEAM = { r: null, est: null };
++const CAM_ORDEN = ['Quitar el amarillo (ya está en Magnus)', 'Poner el código en la lista (ya existe en Magnus)', 'Cambiar el código en la lista', 'Confirmar si ya existe', 'Dar de alta en Magnus', 'Derivar a Ingeniería', 'Confirmar con la exportación (la API no lo ve)'];
++const CAM_TINT = { 'Quitar el amarillo (ya está en Magnus)': ['check-circle', 't-gr'], 'Poner el código en la lista (ya existe en Magnus)': ['check-circle', 't-gr'], 'Cambiar el código en la lista': ['swap', 't-in'], 'Confirmar si ya existe': ['search', 't-am'], 'Dar de alta en Magnus': ['tag', 't-or'], 'Derivar a Ingeniería': ['users', 't-tl'], 'Confirmar con la exportación (la API no lo ve)': ['alert', 't-am'] };
++function cruceAmResultado(r) {
++  const t = r.totales, acc = t.por_accion || {};
++  const filasDe = (...nombres) => r.filas.filter((x) => nombres.includes(x.accion));
++  const magnusTxt = (x) => (x.magnus && x.magnus[0] ? `${x.magnus[0].codigo} · ${x.magnus[0].detalle}` : '');
++  const fv = r.verificacion;
++  return `<div class="tiles">${CAM_ORDEN.filter((a) => acc[a]).map((a) => tile(acc[a], a.toLowerCase(), CAM_TINT[a][0], CAM_TINT[a][1])).join('')}</div>`
++    + (r.avisos || []).map((a) => `<div class="notice">${esc(a)}</div>`).join('')
++    + (r.recortado ? '<div class="notice info">Acá se muestran las primeras 500 filas de cada lista. El Excel trae todo.</div>' : '')
++    + `<div class="panel">${h2i('clipboard', 'Resumen')}<p class="small muted">${t.filas} filas amarillas (${esc(r.origen)}) cruzadas con <b>${r.articulos_magnus}</b> artículos de Magnus${r.fuente && r.fuente.cobertura === 'completa' ? '' : ' (<b>cobertura parcial</b>: la API no ve todo Magnus)'}. Para dar de alta hay <b>${t.altas}</b> artículos distintos (varios aparecen en más de una lista).</p>`
++    + (fv ? `<p class="small">De las <b>${fv.con_anotacion}</b> filas con anotación de quien revisó: <b>${fv.coincide}</b> coinciden con Magnus, ${fv.a_medias} a medias, <b>${fv.no_coincide}</b> no coinciden y ${fv.a_confirmar} hay que confirmarlas.</p>` : '')
++    + `<div class="acts"><button class="btn primary" data-act="cruceamdl">${ic('arrow-right')} Descargar el Excel con todo</button></div></div>`
++    + (fv ? cruceTabla('Anotaciones que NO coinciden con Magnus (revisar primero)', [['Anotó', (x) => x.obs], ['Código en la lista', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle], ['Qué dice Magnus', (x) => x.detalle_veredicto], ['¿Coincide?', (x) => x.veredicto]],
++      r.filas.filter((x) => ['No coincide', 'A confirmar', 'Coincide a medias'].includes(x.veredicto)), 'Todas las anotaciones coinciden con Magnus.') : '')
++    + cruceTabla('Código para corregir en la lista', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código que hay', (x) => x.codigo, 'mono'], ['Código que tiene que quedar', (x) => x.codigo_a_usar, 'mono'], ['Qué hacer', (x) => x.accion]], filasDe('Cambiar el código en la lista', 'Poner el código en la lista (ya existe en Magnus)'), 'No hay códigos para corregir.')
++    + cruceTabla('Dar de alta en Magnus (sin repetir)', [['Código', (x) => x.codigo, 'mono'], ['Descripción', (x) => x.detalle], ['En listas', (x) => x.en_listas], ['Línea sugerida', (x) => x.linea_sugerida], ['Cercano en Magnus', (x) => (x.parecidos && x.parecidos[0] ? `${x.parecidos[0].codigo}${x.parecidos[0].mismos_valores ? '' : ' (valores distintos)'}` : '')]], r.altas, 'No hay artículos para dar de alta.')
++    + cruceTabla('Confirmar si ya existe', [['Código en la lista', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle], ['Posible artículo', magnusTxt], ['Por qué', (x) => x.motivo]], filasDe('Confirmar si ya existe', 'Confirmar con la exportación (la API no lo ve)'), 'Nada para confirmar.')
++    + cruceTabla('Quitar el amarillo (ya está en Magnus)', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código', (x) => x.codigo, 'mono'], ['Avisos', (x) => (x.avisos || []).join('; ')]], filasDe('Quitar el amarillo (ya está en Magnus)'), 'Ninguno.')
++    + cruceTabla('Para Ingeniería (naranja)', [['Producto', (x) => x.producto], ['Fila', (x) => x.fila], ['Código', (x) => x.codigo, 'mono'], ['Detalle', (x) => x.detalle]], filasDe('Derivar a Ingeniería'), 'Ninguno.')
++    + (r.calidad ? `<div class="panel">${h2i('shield', 'De paso: calidad del catálogo de Magnus')}<p class="small muted">${r.calidad.duplicados} posibles duplicados · ${r.calidad.espacios_extremos} códigos con espacios o caracteres invisibles · ${r.calidad.stock_sin_costo} artículos con stock y sin costo · ${r.calidad.diferencia_grande} con costo de venta muy distinto al de compra. El detalle está en el Excel.</p></div>` : '');
++}
++V['cruce-amarillos'] = async () => {
++  try { CRUCEAM.est = await api('GET', '/api/cruce-amarillos/estado'); } catch (e) { CRUCEAM.est = null; }
++  const est = CRUCEAM.est || {}, g = est.guardado;
++  return head('cruce-amarillos', 'Cruce de amarillos con Magnus', 'Para cada fila amarilla de las listas de materiales te digo qué hacer: quitar el color porque ya existe en Magnus, corregir el código, dar de alta o pasarlo a Ingeniería. Solo lee: no cambia planillas ni Magnus.')
++    + `<div class="panel"><form data-form="cruceam">
++    <div class="f"><label>Artículos de Magnus</label>
++      ${g ? `<label class="small"><input type="radio" name="fuente" value="guardado" checked> Usar la última exportación guardada (${esc(g.guardado || '')}; ${(g.archivos || []).length} archivos). Es una foto de ese día.</label>` : ''}
++      <label class="small"><input type="radio" name="fuente" value="exportaciones" ${g ? '' : 'checked'}> Subir exportaciones nuevas</label>
++      ${est.api ? '<label class="small"><input type="radio" name="fuente" value="api"> Leer directo de la API de Magnus (cobertura parcial)</label>' : ''}
++      <input id="cam_exps" name="exps" type="file" accept=".xlsx,.xls,.ods,.csv" multiple>
++      <div class="hint">Las 4 exportaciones «Inventario de artículos valorizado»: productos (líneas 1 a 499) e insumos (500 a 999), cada uno «enfoque compra» y «enfoque venta». Se guardan para la próxima vez.</div></div>
++    <div class="f"><label>Filas amarillas</label>
++      ${est.lista_del_portal ? '<label class="small"><input type="radio" name="origen" value="portal" checked> Las del último recorrido de Z:</label><label class="small"><input type="radio" name="origen" value="planilla"> Subir la planilla de amarillos (con anotaciones de quien la revisó)</label>' : '<div class="small muted">Subí la planilla de amarillos que se baja de «Listas: naranja y amarillo».</div>'}
++      <input id="cam_lista" name="lista" type="file" accept=".xlsx,.xls,.ods,.csv"></div>
++    <div class="acts"><button class="btn primary" type="submit">${ic('search')} Cruzar</button></div></form></div><div id="cruceambox">${CRUCEAM.r ? cruceAmResultado(CRUCEAM.r) : ''}</div>`;
++};
++
+ /* ---- Revisiones y obsoletos: qué se ejecuta lo elige la persona (casillas), los casos dudosos se deciden acá ---- */
+ const LIMP = { d: null, acc: new Set(), ven: new Set(), exc: new Set(), mover: {}, ign: new Set(), forzar: false };
+ const limpFecha = (x) => String(x || '').replace('T', ' ').slice(0, 16);
+@@ -1578,6 +1619,7 @@ document.addEventListener('click', (e) => {
+     if (a === 'pzrej') return modal(`${h2i('alert', 'Rechazar el pase')}<div class="f"><label for="pzm">Motivo (obligatorio)</label><input id="pzm"></div><div class="acts"><button class="btn bad" data-act="dopzrej" data-id="${id}">${ic('x')} Rechazar</button><button class="btn" data-act="mclose">${ic('arrow-left')} Volver</button></div>`);
+     if (a === 'dopzrej') { const m = $('#pzm').value.trim(); if (!m) return toast('Escribí el motivo.', true); await api('POST', `/api/pase-azul/${id}/rechazar`, { motivo: m }); closeModal(); toast('Propuesta rechazada'); return render(); }
+     if (a === 'magnusrun') { toast('Comparando… puede tardar un momento'); const r = await api('POST', '/api/magnus/run'); toast(`Listo: ${pl(r.faltan, 'código')} ${r.faltan === 1 ? 'falta' : 'faltan'} en Magnus`); return render(); }
++    if (a === 'cruceamdl') { const r = CRUCEAM.r && CRUCEAM.r.informe; if (!r) return; bajarXlsx(r); return; }
+     if (a === 'crucedl') { const r = CRUCE.r && CRUCE.r.informe; if (!r) return; bajarXlsx(r); return; }
+     if (a === 'magnusdl') { const r = await api('GET', '/api/magnus/informe?name=' + encodeURIComponent(t.dataset.name)); const bin = atob(r.base64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const el = document.createElement('a'); el.href = url; el.download = r.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); return; }
+     if (a === 'toggleuser') { await api('PATCH', '/api/users/' + encodeURIComponent(t.dataset.email), { active: t.dataset.active !== '1' }); return render(); }
+@@ -1684,6 +1726,23 @@ document.addEventListener('submit', (e) => {
+         $('#previewbox').scrollIntoView({ behavior: 'smooth' });
+         return;
+       }
++      case 'cruceam': {
++        const leer = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: file.name, base64: String(r.result).split(',')[1] }); r.onerror = no; r.readAsDataURL(file); });
++        const fuente = d.fuente || 'exportaciones', archivos = [...f.querySelector('[name=exps]').files], lf = f.querySelector('[name=lista]').files[0];
++        if (fuente === 'exportaciones' && !archivos.length) return toast('Elegí las exportaciones de Magnus.', true);
++        if (d.origen === 'planilla' && !lf) return toast('Elegí la planilla de amarillos.', true);
++        if (!d.origen && !lf && !(CRUCEAM.est && CRUCEAM.est.lista_del_portal)) return toast('Elegí la planilla de amarillos.', true);
++        if (archivos.some((a) => a.size > 20 * 1048576) || (lf && lf.size > 20 * 1048576)) return toast('Cada archivo puede pesar hasta 20 MB.', true);
++        const btn = f.querySelector('button[type=submit]'); const btnHtml = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Cruzando…';
++        try {
++          const body = { fuente };
++          if (fuente === 'exportaciones') body.exportaciones = await Promise.all(archivos.map(leer));
++          if (lf && d.origen !== 'portal') body.lista = await leer(lf);
++          CRUCEAM.r = await api('POST', '/api/cruce-amarillos', body);
++        } finally { btn.disabled = false; btn.innerHTML = btnHtml; }
++        $('#cruceambox').innerHTML = cruceAmResultado(CRUCEAM.r); $('#cruceambox').scrollIntoView({ behavior: 'smooth' });
++        return;
++      }
+       case 'cruce': {
+         const leer = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: file.name, base64: String(r.result).split(',')[1] }); r.onerror = no; r.readAsDataURL(file); });
+         const fm = f.querySelector('[name=magnus]').files[0], fp = f.querySelector('[name=mio]').files[0];
+diff --git a/backend/tests/test_cruce_amarillos.py b/backend/tests/test_cruce_amarillos.py
+new file mode 100644
+index 0000000..38fbe05
+--- /dev/null
++++ b/backend/tests/test_cruce_amarillos.py
+@@ -0,0 +1,244 @@
++"""Cruce de amarillos con Magnus: lectura de las exportaciones reales (compra + venta), búsqueda de códigos escritos distinto, clasificación de cada fila
++amarilla, comprobación de las anotaciones de quien revisó la lista, altas sin repetir y la exportación a Excel."""
++import base64
++import io
++
++import pytest
++from openpyxl import Workbook, load_workbook
++
++from app import cruce_amarillos as ca
++from app import magnus_articulos as ma
++from app.permissions import PermissionDenied
++
++U = {"role": "Sistemas", "name": "Prueba", "email": "p@servelec.test"}
++CAB = ["", "Linea", "Sub Linea", "Sub Rubro", "Rubro", "Cod. Artículo", "Detalle Artículo", "Cod. Prov. Habitual", "Razón Social Prov. Habitual", "Estado Proveed",
++       "Existencia", "Real", "Moneda", "Cotización"]
++
++
++def export(tipo, arts, fecha="18/12/2026 - 13:31"):
++    """Una exportación con el aspecto de la real: empresa y fecha arriba, título, encabezado en la fila 6, después los artículos."""
++    ws_rows = [["Servelec SRL", fecha], [], [], ["", "", "INVENTARIO DE ARTÍCULOS VALORIZADO"], [], CAB + [f"Costo Unitario {tipo}", "Empaque"]]
++    for cod, det, linea, costo, stock in arts:
++        ws_rows.append(["", linea, "", "", "", cod, det, 0, "", "Habilitado", stock, stock, "$", 1, costo, ""])
++    return ws_rows
++
++
++def adj(nombre, filas):
++    wb = Workbook()
++    ws = wb.active
++    for f in filas:
++        ws.append(f)
++    b = io.BytesIO()
++    wb.save(b)
++    return {"name": nombre, "base64": base64.b64encode(b.getvalue()).decode()}
++
++
++ARTS = [("ACA 70 MTC", "Terminal a compresión de aluminio 70mm2", "TERMINALES", 100, 5), ("CP050", "Caja de paso estanca IP56 100x150x80", "CAJAS", 50, 0),
++        ("AX-M 1R", "Auxiliar para ICM Chint NXM hasta 125A", "AUXILIARES", 0, 3), ("ACC 2.5/1 MTC", "Terminal compresión cobre 2,50 MM2", "TERMINALES", 10, 0),
++        ("ACC 25/1 MTC", "Terminal compresión cobre 25 MM2", "TERMINALES", 30, 0), ("GUA-0,63-1A", "GUARDAMOTOR - Reg: 0,63 - 1A - Icu: 100kA, Cod.NS2-25X 0,63-1A", "GUARDAMOTORES", 80, 1),
++        ("FIN-777", "Rele con modelo ABC-123 de 12V", "RELES", 40, 0), ("TAM0K9001AA", "Transformador de Aislacion 220/95Vca", "TRAFOS", 900, 0)]
++
++
++def exports():
++    compra = [(c, d, l, p, s) for c, d, l, p, s in ARTS]
++    venta = [(c, d, l, round(p * 1.02, 4), s) for c, d, l, p, s in ARTS]
++    return [adj("compra.xlsx", export("Compra", compra)), adj("venta.xlsx", export("Venta", venta))]
++
++
++def lista(filas):
++    cab = ["Observacion", "Familia", "Producto", "Fila en la planilla", "Código", "Detalle", "Cantidad", "Archivo", "Carpeta del producto (ruta completa)", "Archivo (ruta completa)"]
++    return adj("amarillos.xlsx", [cab] + [list(f) + [""] * (10 - len(f)) for f in filas])
++
++
++def fila(obs, cod, det, prod="P1", n=1, cant=1):
++    return [obs, "FAM", prod, n, cod, det, cant, "lista.ods", "Z:\\carpeta", "Z:\\carpeta\\lista.ods"]
++
++
++def fichas():
++    lecturas = [ma.leer_exportacion(ma.filas_de_archivo_prueba(e), e["name"]) if False else None for e in []]
++    return lecturas
++
++
++def indice():
++    import tempfile
++    from pathlib import Path
++    lecs = []
++    for e in exports():
++        with tempfile.TemporaryDirectory() as d:
++            p = Path(d) / "x.xlsx"
++            p.write_bytes(base64.b64decode(e["base64"]))
++            lecs.append(ma.leer_exportacion(ma.filas_de_archivo(p), e["name"]))
++    f, _ = ma.juntar(lecs)
++    return ma.Indice(f)
++
++
++# ---------------------------------------------------------------------------------------------------------------- lectura
++def test_exportacion_real_compra_y_venta_se_juntan():
++    ix = indice()
++    f = ix.fichas["ACA 70 MTC"]
++    assert f["costo_compra"] == 100 and f["costo_venta"] == 102 and f["existencia"] == 5 and f["linea"] == "TERMINALES"
++    assert len(ix) == len(ARTS)
++
++
++def test_exportacion_sin_encabezado_conocido_da_error_claro():
++    with pytest.raises(ma.ExportError, match="Cod. Artículo"):
++        ma.leer_exportacion([["a", "b"], [1, 2]], "raro.xls")
++
++
++def test_fecha_y_tipo_de_la_exportacion():
++    lec = ma.leer_exportacion(export("Venta", ARTS[:1]), "v.xlsx")
++    assert lec["tipo"] == "venta" and lec["fecha"].startswith("18/12/2026")
++
++
++# --------------------------------------------------------------------------------------------------------------- búsqueda
++def test_niveles_de_busqueda():
++    ix = indice()
++    assert ix.buscar("ACA 70 MTC")["nivel"] == "exacto"
++    assert ix.buscar("  aca  70 mtc ")["nivel"] == "recortado"
++    b = ix.buscar("ACA70MTC")
++    assert b["nivel"] == "formato" and b["codigos"] == ["ACA 70 MTC"]
++    assert ix.buscar("AX-M1R")["codigos"] == ["AX-M 1R"]
++    b = ix.buscar("CP50")
++    assert b["nivel"] == "ceros" and b["codigos"] == ["CP050"]
++    assert ix.buscar("NO-EXISTE-999")["nivel"] == "none"
++
++
++def test_el_punto_y_la_barra_distinguen_articulos():
++    """«ACC 2.5/1 MTC» y «ACC 25/1 MTC» son artículos distintos: no se confunden ni se marcan como duplicados."""
++    ix = indice()
++    assert ix.buscar("ACC 2.5/1 MTC")["codigos"] == ["ACC 2.5/1 MTC"]
++    assert ix.buscar("ACC2.5/1MTC")["codigos"] == ["ACC 2.5/1 MTC"]
++    assert not ix.calidad()["duplicados"]
++
++
++def test_codigo_dentro_de_la_descripcion():
++    ix = indice()
++    b = ix.buscar("NS2-25X 0,63-1A")
++    assert b["nivel"] == "en_detalle" and b["codigos"] == ["GUA-0,63-1A"]
++
++
++def test_parecido_exige_los_mismos_valores():
++    """Un guardamotor de 4-6,3 A NO es el de 0,63-1 A aunque la descripción se parezca casi toda."""
++    ix = indice()
++    b = ix.buscar("XX-1", "GUARDAMOTOR - Reg: 4 - 6,3A - Icu: 100kA, Cod. NS2-25X 4-6,3A")
++    assert b["nivel"] == "none"
++    b = ix.buscar("XX-2", "Rele con modelo ABC-123 de 12V")
++    assert b["nivel"] == "parecido" and b["codigos"] == ["FIN-777"]
++
++
++def test_casi_es_solo_una_pista():
++    ix = indice()
++    assert ix.casi("TAM0K90001AA") == ["TAM0K9001AA"]
++    assert ix.buscar("TAM0K90001AA")["nivel"] == "none"       # no decide por sí solo
++
++
++def test_calidad_del_catalogo():
++    arts = [("AB-1 X", "Algo 10mm", "L", 5, 0), ("AB1X", "Algo 10mm", "L", 5, 0), ("SINCOSTO", "Algo", "L", 0, 7), ("  ESPACIO", "Otro", "L", 1, 0)]
++    lec = ma.leer_exportacion(export("Compra", arts), "c.xlsx")
++    ix = ma.Indice(ma.juntar([lec])[0])
++    q = ix.calidad()
++    assert [(d["codigo_a"], d["codigo_b"]) for d in q["duplicados"]] == [("AB-1 X", "AB1X")]
++    assert [d["codigo"] for d in q["stock_sin_costo"]] == ["SINCOSTO"]
++    assert [d["codigo"] for d in q["espacios_extremos"]] == ["  ESPACIO"]
++
++
++# ---------------------------------------------------------------------------------------------------------- clasificación
++def test_cruce_completo_acciones_y_verificacion():
++    filas = [fila("EN AMARILLO PERO EXISTE", "ACA 70 MTC", "Terminal"),
++             fila("NO LO ENCONTRE EN MG", "AX-M1R", "Auxiliar para ICM Chint NXM hasta 125A"),
++             fila("EN AMARILLO PERO EXISTE", "CP50", "Caja de paso"),
++             fila("PONER EN LA LISTA DE MATERIALES", "ACA 70 MTC", "Terminal"),
++             fila("PONER EN LA LISTA DE MATERIALES", "NXC-330AC/DC", "Contactor 330A 3P"),
++             fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P1", 5, 2),
++             fila("NO LO ENCONTRE EN MG", "TF60-IP20-W", "Tira LED 60 unid por metro, 12Vcc 4,5W", "P2", 7, 3),
++             fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "K5", "K5"),
++             fila("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA", "", "PdS V1 (Falta definir valores)"),
++             fila("NO LO ENCONTRE EN MG", "", "Rele con modelo ABC-123 de 12V")]
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista(filas)})
++    acc = [x["accion"] for x in r["filas"]]
++    assert acc == [ca.A_QUITAR, ca.A_CAMBIAR, ca.A_CAMBIAR, ca.A_PONER, ca.A_ALTA, ca.A_ALTA, ca.A_ALTA, ca.A_ING, ca.A_ING, ca.A_CONFIRMAR]
++    assert r["filas"][1]["codigo_a_usar"] == "AX-M 1R" and r["filas"][2]["codigo_a_usar"] == "CP050"
++    # lo que dijo Fabri contra lo que dice Magnus
++    ver = [x["veredicto"] for x in r["filas"]]
++    assert ver == ["Coincide", "No coincide", "Coincide a medias", "Coincide", "No coincide", "Coincide", "Coincide", "Coincide", "Coincide", "A confirmar"]
++    assert r["verificacion"] == {"con_anotacion": 10, "coincide": 6, "a_medias": 1, "no_coincide": 2, "a_confirmar": 1}
++    # el artículo que está en dos listas se da de alta una sola vez
++    tira = [a for a in r["altas"] if a["codigo"] == "TF60-IP20-W"]
++    assert len(tira) == 1 and tira[0]["en_listas"] == 2 and tira[0]["cantidad"] == 5 and tira[0]["productos"] == ["P1", "P2"]
++    assert r["totales"]["altas"] == 2                         # la tira LED y NXC-330AC/DC
++
++
++def test_sin_anotaciones_tambien_funciona_y_avisa_del_costo():
++    filas = [fila("", "ACA 70 MTC", "Terminal"), fila("", "FIN-777", "Rele")]
++    ar = [a for a in ARTS if a[0] != "FIN-777"] + [("FIN-777", "Rele con modelo ABC-123 de 12V", "RELES", 0, 0)]
++    comp = adj("c.xlsx", export("Compra", ar))
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": [comp], "lista": lista(filas)})
++    assert [x["accion"] for x in r["filas"]] == [ca.A_QUITAR, ca.A_QUITAR]
++    assert r["verificacion"] is None
++    assert any("costo de venta" in a for a in r["avisos"])
++    assert "Sin costo cargado en Magnus" in r["filas"][1]["avisos"]
++
++
++def test_excel_de_resultado():
++    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lista([fila("NO LO ENCONTRE EN MG", "ZZZ-1", "Algo nuevo")])})
++    wb = load_workbook(io.BytesIO(base64.b64decode(r["informe"]["base64"])))
++    assert {"Resumen", "Todas las filas", "Dar de alta", "Verificación de anotaciones", "Magnus - duplicados"} <= set(wb.sheetnames)
++    assert wb["Dar de alta"]["A2"].value == "ZZZ-1"
++    assert "_filas" not in r and "_altas" not in r
++
++
++# ------------------------------------------------------------------------------------------------------------------ fuentes
++def test_la_ultima_exportacion_queda_guardada_y_se_puede_reusar():
++    lst = lista([fila("", "ACA 70 MTC", "Terminal")])
++    assert ca.estado(U)["guardado"] is None
++    ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": lst})
++    assert ca.estado(U)["guardado"]["archivos"][0]["tipo"] in ("compra", "venta")
++    r = ca.cruce(U, {"fuente": "guardado", "lista": lst})
++    assert r["filas"][0]["accion"] == ca.A_QUITAR and any("foto" in a for a in r["avisos"])
++
++
++def test_sin_nada_guardado_pide_las_exportaciones():
++    with pytest.raises(ca.CruceAmarillosError, match="subí las exportaciones"):
++        ca.cruce(U, {"fuente": "guardado", "lista": lista([fila("", "A", "B")])})
++
++
++def test_la_api_todavia_no_esta_y_lo_dice():
++    with pytest.raises(ca.CruceAmarillosError, match="API de Magnus todavía no está disponible"):
++        ca.cruce(U, {"fuente": "api", "lista": lista([fila("", "A", "B")])})
++
++
++def test_con_la_api_un_codigo_no_visto_nunca_se_declara_inexistente(monkeypatch):
++    from app import magnus_api
++    monkeypatch.setattr(magnus_api, "leer_articulos", lambda: {"ACA 70 MTC": {"codigo": "ACA 70 MTC", "detalle": "Terminal", "fuente": "api"}}, raising=False)
++    r = ca.cruce(U, {"fuente": "api", "lista": lista([fila("", "ACA 70 MTC", "Terminal"), fila("", "NO-ESTA", "Cosa rara de 7mm")])})
++    assert [x["accion"] for x in r["filas"]] == [ca.A_QUITAR, ca.A_NOVISTO]
++    assert r["calidad"] is None and any("mostrar en web" in a for a in r["avisos"])
++
++
++def test_exportacion_equivocada_da_error_claro():
++    with pytest.raises(ca.CruceAmarillosError, match="no encontré el encabezado"):
++        ca.cruce(U, {"fuente": "exportaciones", "exportaciones": [adj("otra.xlsx", [["Código", "Precio"], ["A", 1]])], "lista": lista([fila("", "A", "B")])})
++
++
++def test_planilla_de_amarillos_equivocada():
++    with pytest.raises(ca.CruceAmarillosError, match="«Código» y «Detalle»"):
++        ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": adj("x.xlsx", [["a", "b"], [1, 2]])})
++
++
++def test_sin_permiso_no_cruza():
++    with pytest.raises(PermissionDenied):
++        ca.cruce({"role": "Administración", "name": "x", "email": "x"}, {"fuente": "guardado"})
++
++
++def test_las_filas_del_portal_estan_apagadas_por_defecto():
++    ex = exports()
++    with pytest.raises(ca.CruceAmarillosError, match="EXPORTAR_LISTAS"):
++        ca.cruce(U, {"fuente": "exportaciones", "exportaciones": ex})
++
++
++def test_categoria_de_las_anotaciones_de_fabri():
++    c = ca.categoria_obs
++    assert c("EN AMARILLO PERO EXISTE") == "existe" and c("NO LO ENCONTRE EN MG") == "no_encontrado"
++    assert c("ENTIENDO QUE ES UN NARANJA PARA INGENIERIA") == "naranja" and c("PONER EN LA LISTA DE MATERIALES") == "poner"
++    assert c("ESTE TENIA ESPACIOS ENTRE MEDIO (AHORA EL CODIGO QUE DEJE PUESTO ES EL CORRECTO) HABRIA QUE PONERLE EN LA LISTA DE MATERIALES") == "espacios"
++    assert c("") is None
+diff --git a/docs/CRUCE_AMARILLOS.md b/docs/CRUCE_AMARILLOS.md
+new file mode 100644
+index 0000000..44a36e0
+--- /dev/null
++++ b/docs/CRUCE_AMARILLOS.md
+@@ -0,0 +1,32 @@
++# Cruce de amarillos con Magnus (18/12/2026)
++
++Pantalla **Control → Cruce de amarillos con Magnus** (`/api/cruce-amarillos`). Solo **lee**: no cambia planillas ni escribe en Magnus. Requiere el permiso `magnus`.
++
++## Para qué sirve
++Para cada fila amarilla de las listas de materiales dice qué hacer, usando el catálogo real de Magnus:
++
++| Acción | Cuándo |
++|---|---|
++| Quitar el amarillo | El código ya existe tal cual en Magnus |
++| Poner / cambiar el código en la lista | Existe, pero escrito distinto (espacios, `-`, `_`, ceros: `AX-M1R` → `AX-M 1R`, `CP50` → `CP050`) |
++| Confirmar si ya existe | Hay un candidato dudoso (otro valor, otra variante): lo decide una persona |
++| Dar de alta en Magnus | No existe. Se lista **una sola vez** por artículo aunque esté en varias listas, con línea sugerida y cercanos |
++| Derivar a Ingeniería | Es un designador (`K5`, `Q3`…) o «falta definir»: es naranja |
++
++Si la planilla trae una columna de **Observación** (como la de Fabri), también compara lo que anotó la persona contra lo que dice Magnus (Coincide / a medias / No coincide / A confirmar).
++
++## De dónde salen los artículos
++1. **Exportaciones** (completas). Las 4 «Inventario de artículo valorizado»: productos (líneas 1–499) e insumos (500–999), cada uno con enfoque compra y enfoque venta (Magnus no deja exportar costo y precio juntos: se cruzan por código). Se guarda la última subida (`data/magnus_indice.json`) para no volver a cargarlas; es una foto de ese día.
++2. **API de Magnus** (objetivo de SERVPORT). Se enchufa con `magnus_api.leer_articulos()` (lo hace el chat «Magnus API»). Hasta que exista, la opción da error claro. **Cobertura parcial**: la API solo ve lo marcado «mostrar en web» (1.317 de 2.368 en la medición de Maxi), así que con ella un código no visto no se declara inexistente: queda como «Confirmar con la exportación».
++3. Midió cuánto ve la API: `scripts/cobertura_api_magnus.py` (credenciales solo desde `backend\.env`).
++
++## Cómo busca un código (en orden)
++exacto → recortado (espacios de los bordes) → formato (ignora espacios, `-`, `_`) → ceros (ignora ceros a la izquierda) → dentro de la descripción → parecido (solo si coinciden los valores numéricos/modelo).
++El `.` y la `/` **no** se ignoran: `ACC 2.5/1 MTC` y `ACC 25/1 MTC` son artículos distintos. Una diferencia de un solo carácter es solo una pista en el Excel, nunca decide (`NXB-63 1P C32` ≠ `NXB-63 2P C32`).
++
++## Hallazgos sobre el catálogo (hoja «Magnus - …» del Excel)
++Duplicados probables (`PMT_PDDTAB` / `PMT PDDTAB`), códigos con espacios o caracteres invisibles, artículos con stock y sin costo, y costo de venta muy distinto al de compra.
++
++## Pendiente
++- Conectar `leer_articulos()` cuando el chat de la API tenga el cliente de solo lectura (campos de `getproductsv2` sin documentar: no se inventaron).
++- Las altas siguen siendo a mano en Magnus (la API no documenta alta de artículos en el ERP).
+diff --git a/scripts/cobertura_api_magnus.py b/scripts/cobertura_api_magnus.py
+new file mode 100644
+index 0000000..35f0211
+--- /dev/null
++++ b/scripts/cobertura_api_magnus.py
+@@ -0,0 +1,113 @@
++"""Mide cuántos artículos de las exportaciones de Magnus ve la API (solo LEE: hace GET a /getproductsv2, nunca escribe).
++
++Sirve para decidir si el cruce de amarillos puede leer directo de la API o si todavía hace falta subir las exportaciones.
++La API solo devuelve los productos marcados «mostrar en web»; este script dice cuántos de tus artículos quedan afuera.
++
++Las credenciales NO van en el comando ni en el chat: se leen de las variables del archivo backend\\.env de esta PC
++    MAGNUS_API_URL    -> URL de datos, p. ej. https://tienda.servelec.com.ar/developer/api/v2
++    MAGNUS_API_TOKEN  -> token de acceso vigente (dura 1 hora; se pide con el recurso de emisión de la guía de Maxi)
++El script nunca muestra ni guarda el token.
++
++Uso (PowerShell COMÚN):
++    cd C:\\servport\\backend
++    .\\.venv\\Scripts\\python.exe ..\\scripts\\cobertura_api_magnus.py                 # prueba con 5 páginas
++    .\\.venv\\Scripts\\python.exe ..\\scripts\\cobertura_api_magnus.py --paginas 200     # recorre todo el catálogo (20 productos por página)
++    .\\.venv\\Scripts\\python.exe ..\\scripts\\cobertura_api_magnus.py --campo-codigo NOMBRE   # si el campo del código no se detecta solo
++
++Compara contra «la última exportación guardada» (la que dejó el Cruce de amarillos en backend\\data\\magnus_indice.json).
++"""
++import argparse
++import json
++import os
++import sys
++import urllib.error
++import urllib.parse
++import urllib.request
++from pathlib import Path
++
++RAIZ = Path(__file__).resolve().parent.parent / "backend"
++sys.path.insert(0, str(RAIZ))
++CANDIDATOS = ["product_id", "Product_Id", "ProductId", "code", "Code", "sku", "SKU", "codigo", "Codigo", "id", "Id"]
++
++
++def cargar_env():
++    """Lee backend\\.env sin mostrarlo (solo las variables MAGNUS_API_* que no estén ya en el entorno)."""
++    f = RAIZ / ".env"
++    if not f.exists():
++        return
++    for linea in f.read_text(encoding="utf-8", errors="replace").splitlines():
++        linea = linea.strip()
++        if linea.startswith("MAGNUS_API_") and "=" in linea and not linea.startswith("#"):
++            k, v = linea.split("=", 1)
++            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
++
++
++def pedir(url, token, pagina):
++    q = urllib.parse.urlencode({"Pagenumber": pagina, "Pagesize": 20})
++    req = urllib.request.Request(f"{url.rstrip('/')}/getproductsv2?{q}", headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
++    try:
++        with urllib.request.urlopen(req, timeout=30) as r:
++            return json.loads(r.read().decode("latin-1"))        # la API responde en latin-1
++    except urllib.error.HTTPError as e:
++        sys.exit(f"La API contestó {e.code}. " + ("El token venció o no sirve: pedí uno nuevo." if e.code == 401 else "Probá más tarde."))
++    except OSError as e:
++        sys.exit(f"No pude conectar con la API: {e.__class__.__name__}")
++
++
++def productos(resp):
++    """La estructura de la respuesta no está documentada acá: se acepta una lista, o un diccionario con una lista adentro."""
++    if isinstance(resp, list):
++        return resp
++    if isinstance(resp, dict):
++        for v in resp.values():
++            if isinstance(v, list) and v and isinstance(v[0], dict):
++                return v
++    return []
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("--paginas", type=int, default=5, help="cuántas páginas leer (20 productos cada una). Default 5.")
++    ap.add_argument("--campo-codigo", help="nombre del campo que trae el código del artículo (si no se detecta solo)")
++    a = ap.parse_args()
++    cargar_env()
++    url, token = os.getenv("MAGNUS_API_URL", ""), os.getenv("MAGNUS_API_TOKEN", "")
++    if not url or not token:
++        sys.exit("Faltan MAGNUS_API_URL y MAGNUS_API_TOKEN en backend\\.env (o en el entorno). No los pegues en el chat.")
++    from app import cruce_amarillos as ca, magnus_articulos as ma
++    fichas, _info = ca.cargar_indice()
++    if not fichas:
++        sys.exit("No hay una exportación guardada para comparar: corré antes el Cruce de amarillos con las exportaciones.")
++    mios = {ma.formato(c) for c in fichas}
++
++    vistos, campo, primero = set(), a.campo_codigo, None
++    for pag in range(1, a.paginas + 1):
++        lista = productos(pedir(url, token, pag))
++        if not lista:
++            print(f"Página {pag}: vacía. Fin del catálogo.")
++            break
++        if primero is None:
++            primero = lista[0]
++            print("Campos que trae cada producto (revisalos, no se inventó ninguno):")
++            print("  " + ", ".join(sorted(primero.keys())))
++            if not campo:
++                campo = next((c for c in CANDIDATOS if c in primero), None)
++            if not campo:
++                sys.exit("No pude detectar el campo del código. Volvé a correr con --campo-codigo NOMBRE (uno de los de arriba).")
++            print(f"Campo de código usado: {campo}  (ejemplo: {primero.get(campo)!r})\n")
++        for p in lista:
++            if p.get(campo):
++                vistos.add(ma.formato(str(p[campo])))
++    if not vistos:
++        sys.exit("La API no devolvió ningún código.")
++    en_api = len(vistos & mios)
++    print(f"Leídos de la API: {len(vistos)} códigos distintos.")
++    print(f"Artículos de tus exportaciones: {len(mios)}. Los que la API ve: {en_api} ({100 * en_api / len(mios):.1f}%).")
++    print(f"En la API y no en tus exportaciones: {len(vistos - mios)}.")
++    if a.paginas < 200:
++        print("\nOjo: se leyeron solo algunas páginas; para el número final usá --paginas 200.")
++    print("Si el porcentaje es bajo, la API no alcanza para el cruce de amarillos: se sigue con las exportaciones.")
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.43.0
+
