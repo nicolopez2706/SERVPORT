@@ -341,6 +341,16 @@ class Settings:
         return os.getenv("GOOGLE_ESCRIBIR", "").strip() == "1"
 
     @property
+    def google_unidad(self):
+        """GOOGLE_UNIDAD: nombre de la unidad compartida de Google Drive con las listas (por defecto Doc_Productos)."""
+        return os.getenv("GOOGLE_UNIDAD", "").strip() or "Doc_Productos"
+
+    @property
+    def google_indice(self):
+        """GOOGLE_INDICE=0 deja las planillas de Google Sheets fuera del índice de búsqueda (por defecto entran si hay credenciales)."""
+        return os.getenv("GOOGLE_INDICE", "").strip() != "0"
+
+    @property
     def n8n_agentes_url(self):
         """N8N_AGENTES_URL: dirección del webhook del flujo multi-agente de n8n (workflows/servport-agentes.json). Vacío = sin agentes."""
         return os.getenv("N8N_AGENTES_URL", "").strip()

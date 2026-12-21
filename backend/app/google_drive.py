@@ -101,15 +101,27 @@ def _msg_error(raw):
         return "sin detalle"
 
 
+ESPERAS_REINTENTO = (2, 5, 10, 20, 40)         # segundos: Google contesta 429 si se pasa del cupo por minuto, y 5xx si está ocupado
+
+
+def _dormir(seg):                              # los tests lo reemplazan para no esperar
+    time.sleep(seg)
+
+
 def _api(metodo, url, params=None, cuerpo=None):
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params, doseq=True)
-    cab = {"Authorization": "Bearer " + _token()}
     datos = None
     if cuerpo is not None:
         datos = json.dumps(cuerpo).encode("utf-8")
-        cab["Content-Type"] = "application/json"
-    cod, raw = _pedir_http(metodo, url, datos, cab)
+    for espera in ESPERAS_REINTENTO + (None,):
+        cab = {"Authorization": "Bearer " + _token()}
+        if datos is not None:
+            cab["Content-Type"] = "application/json"
+        cod, raw = _pedir_http(metodo, url, datos, cab)
+        if cod not in (429, 500, 502, 503, 504) or espera is None or (metodo != "GET" and cod != 429):
+            break                              # una escritura solo se repite ante 429 (Google no la hizo); ante 5xx no se sabe y no se repite
+        _dormir(espera)
     if cod == 404:
         raise LookupError("Google no encuentra ese archivo, o la cuenta de servicio no tiene acceso (hay que compartírselo).")
     if cod == 403:
@@ -192,7 +204,135 @@ def resolver(dato):
     return id_desde_ruta(dato) if re.search(r"[\\/]", dato) else ""
 
 
+# ------------------------------------------------------------------ mapa de la unidad compartida (para resolver accesos directos sin una consulta por carpeta)
+MIME_HOJA = "application/vnd.google-apps.spreadsheet"
+MIME_CARPETA = "application/vnd.google-apps.folder"
+ARBOL_TTL = 300
+_arbol = {"momento": 0.0, "datos": None}
+
+
+def _norm_nombre(n):
+    return re.sub(r"\s+", " ", str(n or "")).strip().lower()
+
+
+def arbol(forzar=False):
+    """Todas las carpetas y planillas de Google de la unidad compartida (GOOGLE_UNIDAD), en una sola lista paginada. SOLO LECTURA.
+    -> {"unidad": id, "nombre": nombre, "items": {id: {"name", "mime", "parents", "modified"}}, "hijos": {(id_padre, nombre): [ids]}}"""
+    with _lock:
+        if not forzar and _arbol["datos"] and time.time() - _arbol["momento"] < ARBOL_TTL:
+            return _arbol["datos"]
+    nombre = settings.google_unidad
+    r = _api("GET", DRIVE + "/drives", {"pageSize": 100, "fields": "drives(id,name)"})
+    unidad = next((d["id"] for d in r.get("drives", []) if _norm_nombre(d["name"]) == _norm_nombre(nombre)), "")
+    if not unidad:
+        vistas = ", ".join(d["name"] for d in r.get("drives", [])) or "ninguna"
+        raise LookupError(f"La cuenta de servicio no ve la unidad compartida «{nombre}» (ve: {vistas}). "
+                          "Revisá que sea miembro de la unidad o el nombre en GOOGLE_UNIDAD.")
+    items, token = {}, ""
+    while True:
+        params = {"corpora": "drive", "driveId": unidad, "includeItemsFromAllDrives": "true", "supportsAllDrives": "true", "pageSize": 1000,
+                  "q": f"trashed = false and (mimeType = '{MIME_CARPETA}' or mimeType = '{MIME_HOJA}')",
+                  "fields": "nextPageToken,files(id,name,mimeType,parents,modifiedTime)"}
+        if token:
+            params["pageToken"] = token
+        r = _api("GET", DRIVE + "/files", params)
+        for f in r.get("files", []):
+            items[f["id"]] = {"name": f.get("name", ""), "mime": f.get("mimeType", ""), "parents": f.get("parents") or [], "modified": f.get("modifiedTime", "")}
+        token = r.get("nextPageToken", "")
+        if not token:
+            break
+    hijos = {}
+    for i, it in items.items():
+        for padre in it["parents"]:
+            hijos.setdefault((padre, _norm_nombre(it["name"])), []).append(i)
+    datos = {"unidad": unidad, "nombre": nombre, "items": items, "hijos": hijos}
+    with _lock:
+        _arbol.update(momento=time.time(), datos=datos)
+    return datos
+
+
+def ruta_en_drive(file_id, ar):
+    """'04 - SISTEMAS_CC/RIT4H2MA/RIT4H2MA_L2V2R1' (carpetas desde la raíz de la unidad) o '' si el archivo no está en el mapa."""
+    partes, actual, vistos = [], file_id, set()
+    while actual in ar["items"] and actual not in vistos:
+        vistos.add(actual)
+        it = ar["items"][actual]
+        partes.append(it["name"])
+        actual = it["parents"][0] if it["parents"] else ""
+    return "/".join(reversed(partes)) if actual == ar["unidad"] else ""
+
+
+def _id_en_arbol(dato, ar):
+    """Ruta de Drive para escritorio ('G:\\Unidades compartidas\\Doc_Productos\\…\\X.gsheet') -> id, usando el mapa. '' si no se puede."""
+    partes = [x for x in re.split(r"[\\/]+", str(dato)) if x]
+    if partes and re.fullmatch(r"[A-Za-z]:", partes[0]):
+        partes = partes[1:]
+    if len(partes) < 3 or partes[0].lower() not in ("unidades compartidas", "shared drives") or _norm_nombre(partes[1]) != _norm_nombre(ar["nombre"]):
+        return ""
+    padre = ar["unidad"]
+    for k, nombre in enumerate(partes[2:]):
+        if k == len(partes) - 3:
+            nombre = re.sub(r"\.(gsheet|gdoc|gslides)$", "", nombre, flags=re.I)
+        hallados = ar["hijos"].get((padre, _norm_nombre(nombre)), [])
+        if len(hallados) != 1:
+            return ""
+        padre = hallados[0]
+    return padre
+
+
+def resolver_rapido(dato, ar=None):
+    """Como resolver(), pero primero busca en el mapa de la unidad (sin consultas extra). Devuelve el id o ''."""
+    dato = str(dato or "")
+    i = id_desde_texto(dato)
+    if i:
+        return i
+    if re.search(r"\.(gsheet|gdoc)$", dato, re.I):
+        i = id_desde_gsheet(dato)
+        if i:
+            return i
+    if ar:
+        i = _id_en_arbol(dato, ar)
+        if i:
+            return i
+    return resolver(dato)
+
+
+def metadatos(file_id):
+    """{"id", "name", "mime", "modified"} de un archivo (también fuera de la unidad, si se lo compartieron al robot). SOLO LECTURA."""
+    r = _api("GET", f"{DRIVE}/files/{file_id}", {"fields": "id,name,mimeType,modifiedTime,trashed", "supportsAllDrives": "true"})
+    if r.get("trashed"):
+        raise LookupError("el archivo de Google está en la papelera")
+    return {"id": r.get("id", file_id), "name": r.get("name", ""), "mime": r.get("mimeType", ""), "modified": r.get("modifiedTime", "")}
+
+
 # ------------------------------------------------------------------ lectura
+HOJA_CONTROL = "Control de cambios"           # igual que engine.CTL_SHEET: no entra al índice
+
+
+def celdas(file_id):
+    """Todas las celdas con texto de TODAS las hojas (menos «Control de cambios»), como el índice de los archivos locales:
+    [(hoja, 'B12', texto)]. Una sola consulta por planilla. SOLO LECTURA."""
+    r = _api("GET", f"{SHEETS}/{file_id}", {"includeGridData": "true",
+                                            "fields": "sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue))))"})
+    out = []
+    for h in r.get("sheets", []):
+        titulo = h.get("properties", {}).get("title", "")
+        if titulo == HOJA_CONTROL:
+            continue
+        for bloque in h.get("data", []):
+            f0, c0 = int(bloque.get("startRow", 0)), int(bloque.get("startColumn", 0))
+            for i, rd in enumerate(bloque.get("rowData", [])):
+                for j, c in enumerate(rd.get("values", [])):
+                    t = str(c.get("formattedValue", "") or "").strip()
+                    if t:
+                        out.append((titulo, f"{_col_letra(c0 + j)}{f0 + i + 1}", t))
+    return out
+
+
+def url_de(file_id):
+    return f"https://docs.google.com/spreadsheets/d/{file_id}"
+
+
 def _hex(c):
     if not c:
         return None

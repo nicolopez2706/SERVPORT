@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import codificacion, engine, events, limpieza, progreso
+from . import codificacion, engine, events, google_drive, limpieza, progreso
 from .config import settings
 from .db import asignaciones, connect
 from .permissions import PermissionDenied, SERVICE_ROLE, can, require, ROLES
@@ -350,7 +350,10 @@ def preview(user, params):
     both = set(f["file"] for fs in sim["folders"].values() for f in fs) & set(f["file"] for fs in dest["folders"].values() for f in fs)
     if both:
         warnings.append(f"{_pl(len(both), 'archivo')} ya {'usa' if len(both) == 1 else 'usan'} los dos códigos. Después del cambio puede haber líneas duplicadas.")
-    if sim.get("drive_files"):
+    if sim.get("google_files"):
+        warnings.append(f"{_pl(sim['google_files'], 'planilla')} de Google Sheets {'tiene' if sim['google_files'] == 1 else 'tienen'} este código. "
+                        "Todavía NO se modifican desde un pedido: van a quedar con el código anterior (cambialas a mano por ahora).")
+    if sim.get("drive_files") and not google_drive.configurado():
         warnings.append(f"{_pl(sim['drive_files'], 'archivo')} {'tiene' if sim['drive_files'] == 1 else 'tienen'} su planilla gemela en Google Sheets. "
                         "Esas copias todavía NO se modifican desde el portal: van a quedar con el código anterior hasta que se conecte Google.")
     if sim["skipped"]:
@@ -713,7 +716,8 @@ def _execute(con, oid, approver, reintento=False):
         event(con, oid, "sistema", f"Reintento: quedan {len(todo)} archivos por aplicar ({len(hechos)} ya estaban hechos).")
         con.commit()
     else:
-        antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs)
+        antes = sum(len(f["cells"]) for fol, fs in json.loads(o["sim"])["folders"].items() if fol in params["scope"] for f in fs
+                    if not f.get("google"))        # las de Google Sheets todavía no se modifican desde un pedido
         if fresh["total_cells"] != antes:
             event(con, oid, "sistema", f"Se volvió a simular y cambió el resultado: {fresh['total_cells']} celdas "
                                        f"(antes {antes}). Se usa la simulación nueva.")

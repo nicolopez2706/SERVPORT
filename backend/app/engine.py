@@ -1093,7 +1093,7 @@ def _drive_twin(root, d, p):
 
 
 # Tramos del 0 a 100 % del índice de planillas: así la barra es una sola, sube de corrido y no vuelve a cero al pasar de una etapa a la otra.
-_TRAMO_CARPETAS, _TRAMO_ACCESOS, _TRAMO_LEER = (0, 35), (35, 50), (50, 100)
+_TRAMO_CARPETAS, _TRAMO_ACCESOS, _TRAMO_LEER = (0, 35), (35, 50), (50, 95)   # 95-100: planillas de Google Sheets
 
 
 def _avance_indice(etapa, hecho=None, total=None, tramo=None):
@@ -1124,9 +1124,110 @@ def scan_full(root):
     data, errors = index_files(ok, d["index"].sigs, _avance)
     for p, why in errors.items():
         skipped.append({"file": to_rel(root, p), "why": why})
+    gdata, gskip, d["google"] = indexar_google(root, d)
+    skipped.extend(gskip)
     if gen == _GEN[0]:
         _DISC[str(root)] = (time.monotonic(), d)
-    return {p: data[p] for p in ok if p in data}, skipped, d
+    res = {p: data[p] for p in ok if p in data}
+    res.update(gdata)
+    return res, skipped, d
+
+
+# ---------------------------------------------------------------- planillas de Google Sheets en el índice
+# Cada acceso directo de Z: que apunta a un Google Sheets entra al índice como una planilla más, con una ruta «virtual»: la carpeta del acceso
+# directo + el nombre del archivo en Drive terminado en .gsheet (p. ej. «…\\RIT4H2MA\\RIT4H2MA_L2V2R1.gsheet»). Así la búsqueda, los códigos,
+# el control contra Magnus, Lexa y la simulación de pedidos la ven igual que a un .xlsx de esa carpeta. Esa ruta NO existe en el disco:
+# para leer o cambiar la planilla se usa d["google"][clave]["id"]. Si dos accesos directos apuntan a la misma planilla, entra una vez.
+GOOGLE_EXT = ".gsheet"
+
+
+def es_google(p):
+    return Path(str(p)).suffix.lower() == GOOGLE_EXT
+
+
+def google_de(d, p):
+    """Datos de la planilla de Google detrás de una ruta virtual (o None): {"id", "url", "nombre", "lnks": [rutas de los accesos directos]}."""
+    return (d or {}).get("google", {}).get(_nk(p))
+
+
+def indexar_google(root, d, avance=True):
+    """-> ({ruta virtual: celdas}, omitidos, {clave: datos}). Sin credenciales de Google (o con GOOGLE_INDICE=0) no hace nada.
+    Lee solo las planillas que cambiaron en Drive desde la última vez (firma = fecha de modificación de Drive). SOLO LECTURA."""
+    from . import google_drive as G
+    global _DIRTY
+    enlaces = sorted((l for l in d.get("links", []) if l.get("status") == "drive"), key=lambda l: _nk(l["lnk"]))
+    if not enlaces or not settings.google_indice or not G.configurado():
+        return {}, [], {}
+    _load_cache()
+    root = Path(root)
+    omitidos, info, por_id, res = [], {}, {}, {}
+    try:
+        ar = G.arbol()
+    except Exception as e:                       # sin el mapa igual se intenta uno por uno (más lento)
+        ar = None
+        print(f"[portal] Google: no se pudo leer el mapa de la unidad ({str(e)[:160]}); se resuelve acceso por acceso", flush=True)
+
+    def _omitir(lugar, why):
+        try:
+            omitidos.append({"file": to_rel(root, lugar), "why": "Google Sheets: " + why})
+        except ValueError:
+            pass
+    n = len(enlaces)
+    for k, l in enumerate(enlaces):
+        if avance and k % 10 == 0:
+            _avance_indice("Leyendo las planillas de Google Sheets", k, n, (95, 100))
+        lnk = Path(l["lnk"])
+        dato = l.get("drive_id") or l.get("raw") or ""
+        if str(dato).lower().endswith((".gdoc", ".gslides")):
+            continue                             # documentos y presentaciones: tampoco se indexan los locales
+        try:
+            fid = G.resolver_rapido(dato, ar)
+        except Exception as e:
+            fid, err = "", str(e)[:160]
+        else:
+            err = "no se pudo saber a qué archivo de Google apunta el acceso directo"
+        if not fid:
+            _omitir(lnk.parent / (l.get("drive_name") or lnk.name), err)
+            continue
+        if fid in por_id:                        # otro acceso directo a la misma planilla: se anota y no se lee dos veces
+            por_id[fid]["lnks"].append(str(lnk))
+            continue
+        meta = (ar or {}).get("items", {}).get(fid)
+        try:
+            if meta is None:
+                m = G.metadatos(fid)
+                meta = {"name": m["name"], "mime": m["mime"], "modified": m["modified"]}
+        except Exception as e:
+            _omitir(lnk.parent / (l.get("drive_name") or lnk.name), str(e)[:160])
+            continue
+        if meta["mime"] and meta["mime"] != G.MIME_HOJA:
+            continue
+        nombre = re.sub(r"\.gsheet$", "", l.get("drive_name") or meta["name"] or fid, flags=re.I).strip() + GOOGLE_EXT
+        vp = lnk.parent / nombre
+        dato_g = {"id": fid, "url": G.url_de(fid), "nombre": meta["name"] or nombre[:-len(GOOGLE_EXT)], "lnks": [str(lnk)],
+                  "drive": G.ruta_en_drive(fid, ar) if ar else ""}
+        por_id[fid] = dato_g
+        info[_nk(vp)] = dato_g
+        sg = ("google", fid, meta["modified"])
+        hit = _CACHE.get(str(vp))
+        if hit and hit[0] == sg:
+            res[vp] = hit[1]
+            continue
+        bad = _FAILED.get(str(vp))
+        if bad and bad[0] == sg:
+            _omitir(vp, bad[1])
+            continue
+        try:
+            cells = G.celdas(fid)
+            _CACHE[str(vp)] = (sg, cells); res[vp] = cells; _DIRTY = True
+            _FAILED.pop(str(vp), None)
+        except Exception as e:
+            why = f"no se pudo leer ({type(e).__name__}: {str(e)[:120]})"
+            _FAILED[str(vp)] = (sg, why)
+            _omitir(vp, why)
+    with _IDX_LOCK:
+        save_cache()
+    return res, omitidos, info
 
 
 def _snap_archivo():
@@ -1146,7 +1247,7 @@ def _guardar_recorrido(root, data, skipped, d):
                "via": {k: [{"lnk": str(l["lnk"]), "kind": l["kind"], "status": l["status"], "raw": l["raw"]} for l in v] for k, v in d["via"].items()},
                "drive_dir": {k: [{"lnk": str(l["lnk"]), "drive_name": l.get("drive_name"), "drive_id": l.get("drive_id")} for l in v]
                              for k, v in d["drive_dir"].items()},
-               "bases": [str(b) for b in d["index"].bases]}
+               "bases": [str(b) for b in d["index"].bases], "google": d.get("google", {})}
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         tmp = _snap_archivo().with_suffix(".json.tmp")
         tmp.write_text(json.dumps(doc, ensure_ascii=False, default=str), encoding="utf-8")
@@ -1177,7 +1278,7 @@ def _snapshot_de_disco(root):
         via = {k: [{"lnk": Path(l["lnk"]), "kind": l["kind"], "status": l["status"], "raw": l["raw"]} for l in v] for k, v in doc.get("via", {}).items()}
         drive_dir = {k: [{"lnk": Path(l["lnk"]), "drive_name": l.get("drive_name"), "drive_id": l.get("drive_id")} for l in v]
                      for k, v in doc.get("drive_dir", {}).items()}
-        d = {"files": list(data), "links": [], "via": via, "index": idx, "drive_dir": drive_dir, "desde_disco": True}
+        d = {"files": list(data), "links": [], "via": via, "index": idx, "drive_dir": drive_dir, "desde_disco": True, "google": doc.get("google", {})}
         _SNAP_EPOCH.setdefault(key, float(doc.get("epoch") or 0))
         hit = (time.monotonic() - max(0.0, time.time() - _SNAP_EPOCH[key]), data, doc.get("omitidos", []), d)
         _SNAP_VIEJO[key] = hit
@@ -1310,16 +1411,21 @@ def _build_sim(root, code, data, skipped, d):
             v = _via_entries(root, d, p)
             if v:
                 e["via"] = v
-            g = _drive_twin(root, d, p)
-            if g:
-                e["drive"] = g
+            gs = google_de(d, p)
+            if gs:
+                e["google"] = {"id": gs["id"], "url": gs["url"], "nombre": gs["nombre"]}
+            elif not d.get("google"):            # con Google conectado la gemela ya está en el índice como planilla propia
+                g = _drive_twin(root, d, p)
+                if g:
+                    e["drive"] = g
             folders.setdefault(rel_folder(root, p), []).append(e)
     folders = {k: sorted(v, key=lambda x: x["file"]) for k, v in sorted(folders.items())}
     return {"code": code, "folders": folders,
             "total_cells": sum(len(f["cells"]) for fs in folders.values() for f in fs),
             "total_files": sum(len(fs) for fs in folders.values()), "skipped": skipped,
             "links_total": sum(len(f.get("via", [])) for fs in folders.values() for f in fs),
-            "drive_files": sum(1 for fs in folders.values() for f in fs if f.get("drive"))}
+            "drive_files": sum(1 for fs in folders.values() for f in fs if f.get("drive")),
+            "google_files": sum(1 for fs in folders.values() for f in fs if f.get("google"))}
 
 
 def simulate(root, code, ttl=0):

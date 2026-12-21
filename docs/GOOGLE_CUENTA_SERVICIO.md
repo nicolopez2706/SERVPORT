@@ -9,8 +9,8 @@ de Google con permisos propios y revocables.
 
 | | Lectura | Edición |
 |---|---|---|
-| Planillas de Google Sheets (las de los accesos directos) | Sí | Sí, **solo** la columna «Código Magnus», **solo** tras aprobar una persona una propuesta, con el interruptor `GOOGLE_ESCRIBIR=1`, verificando antes que la celda no haya cambiado, y registrando el valor anterior (Drive además guarda el historial de versiones) |
-| Archivos locales en `Z:` / `S:` | Sí | **No**: el portal nunca modifica `Z:` ni `S:` (si querés cambiar esa regla lo hablamos aparte) |
+| Planillas de Google Sheets (las de los accesos directos) | Sí: colores (listas naranja/amarillo, pase a azul) y, desde la fase 1, también el **índice**: búsqueda, catálogo de códigos, control contra Magnus, Lexa y simulación de pedidos | **Solo** la columna «Código Magnus», **solo** tras aprobar una persona una propuesta de agente, con el interruptor `GOOGLE_ESCRIBIR=1`, verificando antes que la celda no haya cambiado y registrando el valor anterior (Drive además guarda el historial de versiones). Los **pedidos** todavía no modifican Sheets: lo avisan (fase 2) |
+| Archivos locales en `Z:` / `S:` | Sí | `S:` nunca. `Z:` solo lo que ya hacían los pedidos aprobados y la limpieza (con respaldo y deshacer), según los permisos de la cuenta de Windows |
 
 ## Paso a paso (lo hace Nico; yo no veo ni toco la clave)
 
@@ -34,7 +34,7 @@ Si Google dice que la creación de claves está bloqueada por una política de l
 que la permita para este proyecto (política `iam.disableServiceAccountKeyCreation`).
 
 **Paso 6 — Darle acceso a la unidad compartida `Doc_Productos`.** En Google Drive → *Unidades compartidas* → `Doc_Productos` → *Administrar miembros* →
-pegar el mail del robot (paso 4) → rol **Colaborador** (puede leer y editar archivos, no puede borrar ni mover) → *Enviar*.
+pegar el mail del robot (paso 4) → rol **Gestor de contenido** (puede leer, editar, mover y mandar a la papelera; no administra la unidad ni sus miembros) → *Enviar*. Decisión del 16/12: el robot tiene que poder hacer en Drive lo mismo que el portal hace con los archivos locales.
 Si Drive dice que no se puede agregar a alguien de fuera de la organización, el administrador de Workspace tiene que permitir compartir
 con externos para esa unidad (la cuenta de servicio cuenta como externa). Si en algún caso hay planillas fuera de esa unidad (en "Mi unidad" de alguien),
 compartir esa carpeta o archivo con el mismo mail.
@@ -45,7 +45,8 @@ compartir esa carpeta o archivo con el mismo mail.
 GOOGLE_CREDENCIALES=C:\servport_secretos\google-servport.json
 GOOGLE_ESCRIBIR=0
 ```
-`GOOGLE_ESCRIBIR=0` deja todo en **solo lectura**. Reiniciar el portal después de cambiar el `.env`.
+`GOOGLE_ESCRIBIR=0` deja todo en **solo lectura**. Opcionales: `GOOGLE_UNIDAD=Doc_Productos` (nombre exacto de la unidad, si fuera otro) y
+`GOOGLE_INDICE=0` (saca las planillas de Google del índice de búsqueda si algo anduviera mal; por defecto entran). Reiniciar el portal después de cambiar el `.env`.
 Después de cambiar `requirements.txt` (se agregó `cryptography`) instalar dependencias (PowerShell COMÚN, dentro de `backend`): `pip install -r requirements.txt`.
 
 **Paso 8 — Probar la conexión** (PowerShell COMÚN, dentro de `backend`):
@@ -67,6 +68,17 @@ No recorre las carpetas OBSOLETO.
 **Paso 10 — Habilitar la edición (cuando todo lo anterior esté bien).** En el `.env`: `GOOGLE_ESCRIBIR=1` y reiniciar el portal.
 Aun así el portal **no edita solo**: un agente deja una *propuesta de corrección*; una persona de Ingeniería/Gerencia/Sistemas la **aprueba** en
 «Propuestas de agentes»; recién ahí se escribe, y solo si la celda sigue diciendo lo que el agente vio.
+
+## Qué hace el índice con Google (fase 1)
+- Cada acceso directo de `Z:\Doc_Productos` que apunta a un Google Sheets entra al índice como una planilla más, en la carpeta del acceso
+  directo y con el nombre del archivo de Drive terminado en `.gsheet` (por ejemplo `MODULOS/MDA100/LDM-MDA100.gsheet`). Esa ruta no existe en el disco:
+  el portal sabe a qué planilla de Google corresponde.
+- Se leen **todas las hojas** (menos «Control de cambios»), igual que con los archivos locales. Si dos accesos directos apuntan a la misma planilla, entra una vez.
+- Para no gastar el cupo de Google, primero se baja en una sola lista el mapa de carpetas y planillas de la unidad (con la fecha de modificación) y
+  solo se vuelven a leer las planillas que cambiaron en Drive. Si Google responde «demasiadas consultas» (429), se espera y se reintenta.
+- Una planilla que no se pudo leer aparece en «omitidos» con el motivo, empezando por «Google Sheets:».
+- En un pedido, las planillas de Google que tienen el código se muestran con la etiqueta «Google Sheets» (enlace para abrirla) y un aviso:
+  todavía **no** se modifican desde un pedido (fase 2).
 
 ## Seguridad
 - La clave es de **solo este robot**: si se filtra, en Google Cloud → la cuenta → *Claves* → eliminar la clave, y crear otra. O quitar al robot de los miembros de la unidad: pierde el acceso al instante.

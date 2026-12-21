@@ -407,7 +407,11 @@ def _desde_google(fila, mejor, local):
     nombre = mejor[1] or mejor[2].name
     fila["via_acceso"] = str(mejor[2])
     try:
-        fid = google_drive.resolver(mejor[3])
+        try:
+            ar = google_drive.arbol()                # mapa de la unidad (se reusa 5 minutos): evita una consulta por carpeta
+        except Exception:
+            ar = None
+        fid = google_drive.resolver_rapido(mejor[3], ar)
         if not fid:
             raise LookupError("no se pudo saber a qué archivo de Google apunta el acceso directo")
         r = google_drive.analizar(fid)
