@@ -86,3 +86,51 @@ def test_xls_con_el_mismo_nombre_en_carpetas_distintas_no_se_pisan(tmp_path, mon
     conv = engine.convert_to_xlsx([a, b, c], tmp_path / "out")
     assert [conv[p].read_text() for p in (a, b, c)] == ["A", "B", "C"]          # antes los tres terminaban en out/LDM.xlsx y quedaba el último
     assert len(set(llamadas)) == 3
+
+
+def test_la_busqueda_trae_como_abrir_cada_resultado(cred):
+    engine, services, G, goo, docs, _ = cred
+    import base64
+    items = {i["file"]: i for i in engine.search_full(docs, "DIS206AA")["items"]}
+    loc = items["MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx"]
+    assert loc["tipo"] == "local" and loc["ruta"] == str(docs / "MODULOS/MDA100/MDA100_L1V1R0_14-07-22.xlsx") and loc["carpeta"] == str(docs / "MODULOS/MDA100")
+    goo_ = items["MODULOS/MDA100/LDM-MDA100.gsheet"]
+    assert goo_["tipo"] == "google" and goo_["url"].endswith(HOJA) and goo_["acceso"].endswith("LDM-MDA100.gsheet - Acceso directo.lnk")
+    assert goo_["drive"] == "Doc_Productos/06 - MODULOS/MDA/MDA100/LDM-MDA100"
+    u = {"email": "ing@x", "role": "Ingeniería"}
+    copia = services.search_file(u, loc["file"])
+    assert base64.b64decode(copia["base64"]) == (docs / loc["file"]).read_bytes() and copia["name"] == "MDA100_L1V1R0_14-07-22.xlsx"
+    assert services.search_file(u, goo_["file"])["url"].endswith(HOJA)
+    import pytest
+    for malo in ("../fuera.xlsx", "MODULOS/MDA100/LDM-MDA100.gsheet - Acceso directo.lnk"):
+        with pytest.raises((ValueError, LookupError)):
+            services.search_file(u, malo)
+    from app import router
+    from app.security import make_token
+    st, r = router.dispatch("GET", "/api/search/archivo", {"rel": loc["file"]}, token=make_token("ing@x"))
+    assert st == 200 and r["name"] == "MDA100_L1V1R0_14-07-22.xlsx"
+
+
+def test_planilla_suelta_en_la_raiz_de_drive_no_rompe_codigos(cred, monkeypatch):
+    """Captura del 21/12: la pantalla Códigos decía «drive_virtual\\Doc_Productos está fuera de las carpetas configuradas»."""
+    import json
+    engine, services, G, goo, docs, _ = cred
+    monkeypatch.setenv("GOOGLE_DRIVE_COMPLETO", "1")
+    original = goo.__call__
+
+    def con_suelta(metodo, url, cuerpo=None, cab=None):
+        st, b = original(metodo, url, cuerpo, cab)
+        if "/drive/v3/files" in url and "/drive/v3/files/" not in url:
+            j = json.loads(b)
+            j["files"].append({"id": "SUELTA1", "name": "Planilla suelta", "mimeType": "application/vnd.google-apps.spreadsheet", "parents": ["U1"], "modifiedTime": "2026-12-20T10:00:00.000Z"})
+            b = json.dumps(j).encode()
+        return st, b
+    monkeypatch.setattr(G, "_pedir_http", con_suelta)
+    goo.filas["SUELTA1"] = [["Código"], ["RAIZ0001"]]
+    G._arbol.update(momento=0.0, datos=None)
+    engine.reset_cache()
+    u = {"email": "ing@x", "role": "Ingeniería"}
+    fila = next(r for r in services.catalog_list(u) if r["code"] == "RAIZ0001")
+    assert fila["cells"] == 1
+    assert services.code_info(u, "RAIZ0001")["where"][0]["folder"] == "@Drive"
+    assert engine.from_rel(docs, "@Drive") == engine.drive_base()

@@ -84,7 +84,7 @@ Pantalla *Asistente*: entiende frases en español («cambiar X por Y», «qué c
 - **Un cambio de planillas a la vez**: si dos personas aprueban pedidos al mismo tiempo, el portal los ejecuta uno después del otro; y dos aprobaciones del mismo pedido ejecutan una sola vez.
 
 ## Control contra Magnus
-*Control → Control contra Magnus*. Se exporta Magnus a una planilla o CSV y se pone la ruta en `MAGNUS_EXPORT`. El portal detecta las columnas (o se indican con `MAGNUS_COL_CODIGO` / `MAGNUS_COL_DESC`), compara con las planillas y el catálogo y deja un informe Excel: *Faltan en Magnus*, *Descripción distinta*, *Solo en Magnus*. Solo informa. `app/magnus.py`.
+Desde la pantalla: *Control → Cruce con Magnus*, opción «Todos los códigos de las planillas» (usa las exportaciones subidas al portal; trae lo que falta en Magnus, lo escrito distinto, la descripción distinta y lo que está solo en Magnus). La vieja pantalla «Control contra Magnus» redirige ahí. Para el aviso semanal de n8n (`POST /api/magnus/run`) se exporta Magnus a una planilla o CSV y se pone la ruta en `MAGNUS_EXPORT`. El portal detecta las columnas (o se indican con `MAGNUS_COL_CODIGO` / `MAGNUS_COL_DESC`), compara con las planillas y el catálogo y deja un informe Excel: *Faltan en Magnus*, *Descripción distinta*, *Solo en Magnus*. Solo informa. `app/magnus.py`.
 
 ## Respaldo
 `python respaldo.py DESTINO [--n8n CARPETA]` copia base, `.env`, `secret.key` y datos de n8n; `--restaurar CARPETA` vuelve atrás. Detalle en `..\docs\INSTALACION_OFICINA.md`.

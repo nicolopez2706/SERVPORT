@@ -98,6 +98,7 @@ ROUTES = [
     ("GET", r"/api/conv", lambda u, m, q, b: services.list_conv(u)),
     ("GET", r"/api/conv/([^/]+)/([^/]+)", lambda u, m, q, b: services.get_conv(u, m[0], m[1])),
     ("GET", r"/api/search", lambda u, m, q, b: services.search(u, q.get("q", ""))),
+    ("GET", r"/api/search/archivo", lambda u, m, q, b: services.search_file(u, q.get("rel", ""))),
     ("GET", r"/api/revisions", lambda u, m, q, b: services.revision_status(u, q.get("forzar") in ("1", "true", "si"))),
     ("GET", r"/api/cleanup/preview", lambda u, m, q, b: services.cleanup_preview(u)),
     ("GET", r"/api/cleanup/comparar", lambda u, m, q, b: services.cleanup_compare(u, q.get("id", ""))),

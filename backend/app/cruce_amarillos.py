@@ -244,6 +244,28 @@ def filas_desde_codigos(adj, cols=None):
 
 
 # ------------------------------------------------------------------------------------------------------------------ color real de la fila
+def filas_desde_todos():
+    """Todos los códigos que usan las planillas (Z: y Drive) más los del catálogo del portal. Reemplaza a la vieja pantalla «Control contra Magnus»,
+    que hacía esta misma comparación pero solo con el archivo de MAGNUS_EXPORT."""
+    from . import engine
+    from .db import connect
+    usados = engine.code_usage(settings.docs_root)
+    con = connect()
+    try:
+        cat = {r["code"]: (r["desc"] or "") for r in con.execute("SELECT code, desc FROM catalog")}
+    finally:
+        con.close()
+    out = []
+    for cod in sorted(set(usados) | set(cat)):
+        u = usados.get(cod)
+        donde = (f"{u['cells']} celda(s) en {u['folders']} carpeta(s)" if u else "") + (" y catálogo del portal" if u and cod in cat else ("catálogo del portal" if not u else ""))
+        out.append({"obs": "", "familia": "", "producto": donde, "fila": "", "codigo": cod, "detalle": cat.get(cod) or (u["desc"] if u else ""), "cantidad": "",
+                    "archivo": donde, "carpeta": "", "ruta": "", "color": ""})
+    if not out:
+        raise CruceAmarillosError("Todavía no hay códigos en las planillas ni en el catálogo: esperá a que termine el índice de planillas.")
+    return out, {"origen": "todos los códigos de las planillas y del catálogo", "datos_de": "", "incompleto": False, "modo": "codigos"}
+
+
 def _dentro_de_docs(ruta):
     """Solo se abren listas que están dentro de la carpeta de documentos del portal (nunca un archivo cualquiera de la PC)."""
     try:
@@ -888,7 +910,9 @@ def cruce(user, params):
     fichas, info = _fuente(params)
     parcial = info.get("cobertura") == "parcial"
     ix = ma.Indice(fichas)
-    if params.get("lista") and params.get("lista_tipo") == "codigos":
+    if params.get("lista_tipo") == "todos":
+        filas, meta = filas_desde_todos()
+    elif params.get("lista") and params.get("lista_tipo") == "codigos":
         filas, meta = filas_desde_codigos(params["lista"], params.get("columnas") if isinstance(params.get("columnas"), dict) else {})
     elif params.get("lista"):
         filas, meta = filas_desde_planilla(params["lista"])

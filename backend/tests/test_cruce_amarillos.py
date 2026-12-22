@@ -547,3 +547,21 @@ def test_lista_de_codigos_sin_encabezado_y_columna_a_mano():
     assert r["totales"]["filas"] == 2 and r["totales"]["altas"] == 1
     with pytest.raises(ValueError):                                              # sin datos (el mensaje se le muestra a la persona)
         ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista": adj("z.xlsx", [["", ""]]), "lista_tipo": "codigos"})
+
+
+def test_todos_los_codigos_de_las_planillas_reemplazan_al_control_contra_magnus(tmp_path, monkeypatch):
+    """La vieja pantalla «Control contra Magnus» comparaba todos los códigos de las planillas y del catálogo: ahora es una opción del Cruce."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    from app import db, engine
+    db.init_db()
+    con = db.connect()
+    con.execute("INSERT INTO catalog(code, desc) VALUES('ZZZ-9', 'Solo en el catálogo del portal')")
+    con.commit(); con.close()
+    monkeypatch.setattr(engine, "code_usage", lambda root: {"ACA 70 MTC": {"cells": 3, "folders": 2, "desc": "Terminal a compresión de aluminio 70mm2"},
+                                                            "CP50": {"cells": 1, "folders": 1, "desc": "Caja de paso"}})
+    r = ca.cruce(U, {"fuente": "exportaciones", "exportaciones": exports(), "lista_tipo": "todos"})
+    assert r["modo"] == "codigos" and r["origen"] == "todos los códigos de las planillas y del catálogo" and r["totales"]["filas"] == 3
+    assert _tabla(r, "altas")["filas"][0][0] == "ZZZ-9"                       # falta en Magnus
+    assert _tabla(r, "corregir")["total"] == 1 and "CP50" not in {f[0] for f in _tabla(r, "altas")["filas"]}   # escrito distinto que en Magnus (CP050)
+    assert "TAM0K9001AA" in {f[0] for f in _tabla(r, "fuera")["filas"]}       # solo en Magnus, como el viejo control
+    assert not any(a for t in r["tablas"] for a in (t["acciones"] or []))     # no hay listas que tocar: solo informa

@@ -1255,6 +1255,12 @@ def search(user, text):
     return engine.search_full(settings.docs_root, text)
 
 
+def search_file(user, rel):
+    """Botón «Abrir» de la búsqueda: la dirección de la planilla de Google, o una copia del archivo local."""
+    require(user, "view")
+    return engine.archivo_de_busqueda(settings.docs_root, rel)
+
+
 def revision_status(user, forzar=False):
     """Pantalla «Revisiones y obsoletos». No lee el contenido de las planillas ni resuelve accesos directos: una sola pasada
     por los nombres (antes recorría Z: dos veces y releía todo cada vez que se abría)."""

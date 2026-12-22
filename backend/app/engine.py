@@ -628,6 +628,8 @@ def es_de_drive(p):
 
 def to_rel(root, path):
     path = Path(path)
+    if _nk(path) == _nk(drive_base()):          # carpeta de una planilla suelta en la raíz de la unidad de Drive
+        return f"@{DRIVE_LABEL}"
     if es_de_drive(path):
         return f"@{DRIVE_LABEL}/" + str(path.relative_to(drive_base())).replace("\\", "/")
     for label, base in roots_list(root):
@@ -1720,20 +1722,63 @@ def explain_skipped(skipped, soffice=None):
     return t
 
 
+def _acceso_rapido(root, d, p):
+    """Para los botones de la búsqueda: dónde está el archivo de verdad. Local: su ruta completa (para pegar en el Explorador) y su carpeta.
+    Google: la dirección web de la planilla y, si tiene, el acceso directo de Z: que la abre."""
+    g = google_de(d, p) if es_google(p) else None
+    if g:
+        lnk = next((x["lnk"] for x in g.get("lnks", []) if x.get("lnk")), "")
+        return {"tipo": "google", "url": g.get("url", ""), "ruta": g.get("url", ""), "acceso": str(lnk),
+                "drive": (f"{settings.google_unidad}/{g['drive']}" if g.get("drive") else "")}
+    return {"tipo": "local", "ruta": str(p), "carpeta": str(Path(p).parent)}
+
+
 def search_full(root, text, limit=200):
     root, q = Path(root), text.strip().upper()
     data, skipped = scan(root, settings.scan_ttl)
+    d = _scan_snap(root, settings.scan_ttl or 300)[2] if any(es_google(p) for p in data) else None
     out = []
     for p, cells in data.items():
         if q not in _blob(p, cells):
             continue
         hits = [(s, c, t) for s, c, t in cells if q in t.upper()]
         if hits:
-            out.append({"file": to_rel(root, p), "folder": rel_folder(root, p),
+            out.append({"file": to_rel(root, p), "folder": rel_folder(root, p), **_acceso_rapido(root, d, p),
                         "hits": [{"sheet": s, "cell": c, "text": t[:120]} for s, c, t in hits[:5]], "count": len(hits)})
         if len(out) >= limit:
             break
     return {"items": out, "skipped": skipped, "skipped_note": explain_skipped(skipped)}
+
+
+MAX_DESCARGA_BUSQUEDA = 60 * 1024 * 1024
+
+
+def archivo_de_busqueda(root, rel):
+    """Para el botón «Abrir» de la búsqueda. Google: {"url"}. Local: una copia del archivo ({"name", "base64"}) para abrirla desde el navegador;
+    solo archivos de planilla dentro de las carpetas del portal. SOLO LECTURA."""
+    import base64
+    if not rel or "\x00" in rel:
+        raise ValueError("Falta elegir el archivo.")
+    root = Path(root)
+    p = from_rel(root, rel)
+    if es_google(p):
+        _, _, d = _scan_snap(root, settings.scan_ttl or 300)
+        g = google_de(d, p)
+        if not g:
+            raise LookupError("Esa planilla de Google ya no está en el índice: buscá de nuevo.")
+        return {"name": Path(p).name, "url": g.get("url", "")}
+    real = Path(os.path.realpath(p))
+    bases = [Path(os.path.realpath(b)) for _l, b in roots_list(root)]
+    if not any(b in real.parents for b in bases):
+        raise ValueError("Ese archivo está fuera de las carpetas del portal.")
+    if real.suffix.lower() not in EXTS:
+        raise ValueError("Solo se pueden abrir planillas desde acá.")
+    if not real.is_file():
+        raise LookupError("El archivo ya no está: buscá de nuevo.")
+    tam = real.stat().st_size
+    if tam > MAX_DESCARGA_BUSQUEDA:
+        raise ValueError(f"El archivo es muy grande para abrirlo desde acá ({tam // (1024 * 1024)} MB): usá «Copiar ruta» y abrilo desde el Explorador.")
+    return {"name": real.name, "base64": base64.b64encode(real.read_bytes()).decode("ascii"), "ruta": str(p)}
 
 
 def _split_coord(coord):
