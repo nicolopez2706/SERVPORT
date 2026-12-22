@@ -61,7 +61,7 @@ en el nodo HTTP, reemplazando `PEGAR_ACA_EL_TOKEN`. En la pantalla «Revisiones 
 
 `workflows/portal-magnus-semanal.json`: cada lunes a las 9:30 n8n le pide al portal (`POST /api/magnus/run`) que compare los códigos de las
 planillas y el catálogo con la exportación de Magnus (`MAGNUS_EXPORT` en `.env`) y, si hay diferencias, manda el aviso. El control solo
-**informa** (informe en Excel descargable desde *Control → Control contra Magnus*); no modifica planillas ni Magnus.
+**informa**; no modifica planillas ni Magnus. La pantalla «Control contra Magnus» se unificó con *Control → Cruce con Magnus* (opción «Todos los códigos de las planillas»), que usa las exportaciones subidas al portal; este flujo semanal sigue dependiendo de `MAGNUS_EXPORT`.
 
 ## Seguridad: lo que hay que saber
 
